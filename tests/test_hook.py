@@ -2206,6 +2206,46 @@ class UnsentTest(HookTest):
                                 at.rename(self.home / f"old-{number}-{what}-{str(entry)[-3:]}")
                             away.rename(at)
 
+    def test_every_client_and_a_session_of_the_version_before(self):
+        inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
+        self.repository("work/acme/inner")
+        (inner / "docs").mkdir()
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        link, away = self.home / "way", self.home / "away"
+        link.symlink_to(inner)
+        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (side, side, "secret", True))]
+        for number, (client, at, goes, entry, again) in enumerate((*cases, *((c, side, side, "secret", False) for c in hook.CLIENTS if c not in hook.RECALL_ONLY))):
+            for kept_facts in (True, False):
+                name, text = f"{number}-{kept_facts}", f"{ONE} {TWO} {number} {kept_facts}"
+                with self.subTest(client, at=at.relative_to(self.home), goes=goes.name, again=again, facts=kept_facts), patch.object(hook, "capture_on", return_value=True):
+                    self.config("{}")
+                    row = dict(claude(text), cwd=str(at))
+                    given = self.payload(client, **(dict(conversation_id=name, workspace_roots=[str(at)]) if client == "cursor" else dict(session_id=name, cwd=str(at))))
+                    if client in ("claude", "codex", "cursor"):
+                        turn = dict(type="turn_context", payload=dict(cwd=str(at)))
+                        rows = dict(claude=[row], cursor=[cursor(text)], codex=[turn, dict(type="event_msg", payload=dict(type="user_message", message=text)), turn])[client]
+                        given["transcript_path"] = self.transcript(client, *rows, name=f"{name}.jsonl")
+                    with patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(at)) if client == "devin" else {}), patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        if client in ("cursor", "devin"):
+                            self.call(client, dict(cursor="stop", devin="prompt")[client], dict(given, prompt=text))
+                        self.call(client, "end", dict(given, messages=[row]) if client == "opencode" else given)
+                    [file] = self.kept()
+                    if not kept_facts:
+                        file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "was"}))
+                    goes.rename(away)
+                    if again:
+                        goes.mkdir()
+                    self.config(json.dumps(dict(exclude=[entry])))
+                    hook.send_unsent()
+                    # Without the facts nobody can tell, so the page asks.
+                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts else [(True, False)]))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
+                    if again:
+                        goes.rename(self.home / f"old-{name}")
+                    away.rename(goes)
+
     def test_a_folder_that_is_gone_after_a_rename_and_in_a_profile(self):
         brain.remember("A note.", "acme")
         tree, base = self.home / "trees" / "branch", self.home / ".second-brain-github"
@@ -2265,11 +2305,11 @@ class UnsentTest(HookTest):
         self.config('{"exclude": ["client"]}')
         gone, at = str(self.home / "gone"), "2026-01-01T00:00:00+00:00"
 
-        def wait(name, folder, turn, **more):
+        def wait(name, folder, turn):
             file = self.folder / f"{name}.unsent"
             self.folder.mkdir(parents=True, exist_ok=True)
             file.write_text(json.dumps(dict(text=f"{ONE} {TWO} {name}", project="acme", client="claude", folder=str(folder), folders=[str(folder)], secrets=0, at=at,
-                                            had=f"{name}.had", marks=[name], first=True, forked=[], **hook.destination(), **more)))
+                                            had=f"{name}.had", marks=[name], first=True, forked=[], was={str(folder): excluded.facts(folder) if folder == self.project else None}, **hook.destination())))
             os.utime(file, (turn, turn))
             return file
         left = lambda ending: sorted(f.stem for f in self.folder.glob("*" + ending))

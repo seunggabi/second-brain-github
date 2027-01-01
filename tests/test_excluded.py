@@ -249,8 +249,7 @@ class World(test_hook.HookTest):
         turn = self.turn()
         file = hook.home() / "hooks" / f"{turn:024x}.review"
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(text="x", project=project, client="claude", folder=str(self.home / folder), folders=[str(self.home / folder)],
-                                        secrets=0, at=YESTERDAY)))
+        file.write_text(json.dumps(self.item(turn, project, folder)))
         try:
             dashboard.settle_capture(dict(key=file.stem, text=f"Approved {turn}"))
         except (ValueError, RuntimeError) as error:
@@ -383,8 +382,13 @@ class World(test_hook.HookTest):
 
     def item(self, turn, project, *folders, client="claude"):
         """Return a session as it waits on this computer."""
-        paths = [str(self.home / folder) for folder in folders]
-        return dict(text=f"{SAID} {turn}", project=project, client=client, folder=paths[0], folders=paths, secrets=0, at=YESTERDAY, **hook.destination())
+        paths, was = [str(self.home / folder) for folder in folders], {}
+        for path in paths:
+            try:
+                was[path] = None if excluded.gone(path) else excluded.facts(path)
+            except (RuntimeError, OSError):
+                was[path] = None
+        return dict(text=f"{SAID} {turn}", project=project, client=client, folder=paths[0], folders=paths, secrets=0, at=YESTERDAY, was=was, **hook.destination())
 
     def turn(self):
         self.turns += 1

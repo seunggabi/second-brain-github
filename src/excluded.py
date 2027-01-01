@@ -462,8 +462,8 @@ def gone(folder):
 
 
 def lost(folders, was):
-    """Return the first folder that is gone and of which nothing was kept, or ""."""
-    return next((f for f in folders if f not in was and gone(f)), "")
+    """Return the first folder of which nobody knows what it was, or "": None in was says so, or it is gone and not in was."""
+    return next((f for f in folders if (was[f] is None if f in was else gone(f))), "")
 
 
 def was_excluded(folder, listed, was):
@@ -475,11 +475,9 @@ def was_excluded(folder, listed, was):
     listed = listed or settings()
     if not (listed[0] or listed[1]):
         return False
-    if folder in was:
-        return matched(*was[folder], listed)
-    if gone(folder):
-        raise RuntimeError("A folder of this session is gone, so nobody can tell whether it is excluded.")
-    return False
+    if lost([folder], was):
+        raise RuntimeError("A folder of this session is gone, or nobody knows what it was, so nobody can tell whether it is excluded.")
+    return folder in was and matched(*was[folder], listed)
 
 
 def leaves_out(folders=(), names=(), listed=None, was=None):

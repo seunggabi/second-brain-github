@@ -3284,7 +3284,7 @@ def captured_sessions(page):
         # Of one that is gone nobody will ever know more, so the user may save it.
         away = places["two"].rename(places["two"].with_name("away"))
         page.evaluate("captured()")
-        expect(two).to_contain_text("Nobody can tell whether this is excluded, because this folder is gone: ")
+        expect(two).to_contain_text("Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ")
         expect(two).to_contain_text(places["two"].name)
         expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
         expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()

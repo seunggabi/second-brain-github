@@ -117,7 +117,7 @@ def discard_excluded():
         # One that nobody can judge stays, and the others go on.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
-            found = excluded.session(places(stored), (stored["project"], item["project"]), stored.get("was", ()))
+            found = excluded.session(places(stored), (stored["project"], item["project"]), known(stored))
         if found == "out":
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
@@ -656,6 +656,7 @@ def take(client, payload, folders):
         marks, was = {*map(digest_of, messages)}, {}
         for folder in (str(excluded.describe(folders[0])[0]), *folders):
             # For the day when the folder is gone. Without them the user decides.
+            was[folder] = None
             with contextlib.suppress(RuntimeError, ValueError, OSError):
                 was[folder] = excluded.facts(folder)
         taken_now = told | marks
@@ -1066,7 +1067,7 @@ def left_out(item):
     names = item["project"], name_now(item)
     if any(map(guard.find, (item["text"], *names))):
         return "out"
-    return excluded.session((item["folder"], *item["folders"]), names, item.get("was", ()))
+    return excluded.session((item["folder"], *item["folders"]), names, known(item))
 
 
 def unsent_files():
@@ -1229,7 +1230,7 @@ def may_send(file, item):
     except (RuntimeError, ValueError, OSError):
         if folder := excluded.unreadable(places(item)):
             raise RuntimeError(f"A session waits, because a folder of it cannot be read or its .git is damaged, so nobody can tell whether it is excluded: {folder}") from None
-        if not excluded.lost(places(item), item.get("was", ())):
+        if not excluded.lost(places(item), known(item)):
             raise
         # Nobody can tell by the folder any more, so the user decides.
         found = "gone"
@@ -1303,8 +1304,8 @@ def may_send(file, item):
         note(file, why="gone" if found else "review" if before else "rules")
         to_review(file)
         if found:
-            write_log(item["client"], "save", "A session waits for your decision in the dashboard, because a folder of it is gone, so nobody can tell "
-                      f"whether it is excluded: {excluded.lost(places(item), item.get('was', ()))}")
+            write_log(item["client"], "save", "A session waits for your decision in the dashboard, because a folder of it is gone, or an earlier version did not note what it was, so nobody can tell "
+                      f"whether it is excluded: {excluded.lost(places(item), known(item))}")
         elif not before:
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
                       "its project only under the new name.")
@@ -1326,6 +1327,11 @@ def places(item):
     return [item["folder"], *item.get("folders", ())]
 
 
+def known(item):
+    """Return the facts() of the folders of a waiting session. The version before kept none, so nobody knows what they were."""
+    return item["was"] if "was" in item else dict.fromkeys(places(item))
+
+
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
@@ -1342,9 +1348,9 @@ def waiting():
                 continue
             left = unread = gone = ""
             try:
-                left = excluded.leaves_out(places(item), (item["project"], name_now(item)), was=item.get("was", ()))
+                left = excluded.leaves_out(places(item), (item["project"], name_now(item)), was=known(item))
             except (RuntimeError, ValueError, OSError):
-                if not (unread := excluded.unreadable(places(item))) and not (gone := excluded.lost(places(item), item.get("was", ()))):
+                if not (unread := excluded.unreadable(places(item))) and not (gone := excluded.lost(places(item), known(item))):
                     raise
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),

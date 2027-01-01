@@ -60,7 +60,7 @@ A folder of a session that waits can be gone, such as a removed worktree or a di
 
 - **Nothing is excluded:** the session is saved as usual.
 - **Something is excluded:** the exclusions are compared with the paths and names that the folder had when the session ended, also those of its repository, of the repositories around it and of the links to it. If one is excluded, the session is removed, else it is saved. They count too when another folder has taken the place of the one that is gone.
-- **Nobody can tell:** sometimes these are not known, as for a session that an earlier version kept, or when a Cursor or Devin session went on in a folder that is gone. Then the session waits for your decision in the dashboard, which names the folder. Save it only if it does not belong to what you left out.
+- **Nobody can tell:** sometimes these are not known. An earlier version did not note them, so each session that it kept counts here while anything is excluded, also when its folder is still there. So does a Cursor or Devin session that went on in a folder that is gone. Then the session waits for your decision in the dashboard, which names the folder. Save it only if it does not belong to what you left out.
 
 ## After a note was deleted for good
 
