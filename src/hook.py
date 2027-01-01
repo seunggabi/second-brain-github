@@ -1141,7 +1141,16 @@ def unsent_files():
 
 def drop_unsent():
     for file in unsent_files()[:-UNSENT]:
-        give_up(file, f"more than {UNSENT} wait")
+        if not being_saved(file):
+            give_up(file, f"more than {UNSENT} wait")
+
+
+def being_saved(file):
+    """Tell whether a worker may be saving this session right now."""
+    claim = file.with_suffix(".saved")
+    with contextlib.suppress(FileNotFoundError):
+        return not claim.read_text("utf-8") and time.time() - claim.stat().st_mtime < ABANDONED
+    return False
 
 
 def kept_since(item):
@@ -1219,8 +1228,7 @@ def send_unsent():
             # Not when GitHub could not be reached: then this was no real try.
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
                 age = date.today() - kept_since(json.loads(file.read_text("utf-8")))
-                claim = file.with_suffix(".saved")
-                if age.days > UNSENT_DAYS and not (claim.exists() and time.time() - claim.stat().st_mtime < ABANDONED):
+                if age.days > UNSENT_DAYS and not being_saved(file):
                     give_up(file, f"it waited longer than {UNSENT_DAYS} days")
             if refusals == REFUSALS:
                 return

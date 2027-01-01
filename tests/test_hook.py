@@ -1626,6 +1626,19 @@ class UnsentTest(HookTest):
         hook.settle(item["key"], item["text"])
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
+    def test_the_limit_leaves_one_that_is_being_saved(self):
+        with patch.object(hook, "UNSENT", 1):
+            self.offline("s1")
+            [file] = self.kept()
+            file.with_suffix(".saved").touch()
+            self.offline("s2")
+            self.assertEqual((len(self.kept()), file.exists()), (2, True))
+            self.assertNotIn("removed", self.log())
+            # A worker that was stopped does not count.
+            os.utime(file.with_suffix(".saved"), (1, 1))
+            self.offline("s3")
+            self.assertEqual((len(self.kept()), file.exists()), (1, False))
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()
