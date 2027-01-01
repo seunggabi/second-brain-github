@@ -10,6 +10,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
+import choices
 import dates
 import guard
 from search_text import FILLER, PARTICLE, fold
@@ -30,6 +31,7 @@ WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Re
 # How much of a note is read for a guess. A pasted page says what it says of now at its start or not at all.
 SCANNED = 5_000
 FIRST_DAY = "1970-01-01"
+# unchanged is the default of the setting old_note_days.
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 # The due date of a note is the day of an event, not a day to finish something by. A tag, so every version keeps it.
 EVENT = "when:event"
@@ -62,6 +64,10 @@ _KIN = "mother|father|mum|mom|dad|sister|brother|son|daughter|wife|husband|partn
 _KO_KIN = r"(?<![가-힣])(?:누나|형|언니|오빠|동생|엄마|아빠|어머니|아버지|부모님|할머니|할아버지|이모|고모|삼촌|사촌|친구|아들|딸|남편|아내|조카|[가-힣]{2}이|[가-힣]{2,3} ?씨)(?:는|은|가|이)"
 # Something that has a version, and what runs on a computer.
 _RUNS = r"(?:server|app|site|website|cluster|database|backend|frontend|project|laptops?|phones?|machines?|production|service)"
+# A name alone is not read: "Redis lives in Docker" and "Zoom works for Dana" look the same as "Jonas lives in Porto".
+_SELF = rf"\b(?:I|[Hh]e|[Ss]he|(?:[Mm]y|[Oo]ur) (?:{_KIN}))"
+_POST = "(?:job|role|position)"
+_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 # Every English form begins at the start of a word, and trying them at each letter made the first list of old notes slower.
 OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{words})") for name, words in dict(
     volatile=rf"\b(?i:{_PRICES.format('')})\b.{{0,40}} (?:is|are) (?:now |currently |about |around |only )?{_MONEY}{_END}"
@@ -73,15 +79,24 @@ OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{w
           rf"|\b(?:[Tt]he|[Oo]ur|[Mm]y) {_RUNS} (?:now |currently )?(?:runs?|uses?|is on|are on|is built with) (?:on |with )?[A-Z]\w+ v?\d[\d.]*\s*(?:$|[,;)]|(?:in|on|for|now)\b)|\b[Ww]e are (?:now |still )?on (?!Line|Bus|Floor|Page|Level|Day|Week|Track|Route|Highway)[A-Z]\w+ v?\d[\d.]*(?=\s*(?:$|[,;)]|(?:in|for|now)\b))"
           rf"|(?:서버|앱|사이트|클러스터|백엔드|프론트|노트북|서비스)(?:은|는) .{{0,20}}?\d[\d.]*(?:을|를|으로|로|에서)? ?(?:쓴다|쓰고 ?있|사용 ?중|돌아간다|돌아가고 ?있|돌린다)"
           r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
+          rf"|{_SELF}(?: am| is|['’]m) (?:now |currently |still )?employed (?:at|by) "
+          rf"|\b(?:[Mm]y|[Hh]is|[Hh]er) (?:current |new )?{_POST} at [A-Z][\w.]*(?: \w+){{0,2}} is\b"
+          rf"|(?:{_SELF}|\b[Ww]e)(?: am| are| is|['’]m|['’]re)? (?:now |currently )?(?:plans?|planning) to (?![^.\n]{{0,80}}(?:\b20\d\d\b|\bnext year\b|\bin (?:\w+ )?years?\b|(?:{_MONTHS}) \d|\b(?:in|by|on) (?:{_MONTHS})))[a-z]"
+          rf"|(?:현재|지금) .{{0,20}}?에서 ?(?:일하고 ?있|근무 ?(?:중|하고 ?있))(?:다|어|어요|음|습니다|이다|이야|이에요|입니다)?(?![가-힣])"
           rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
-          rf"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
+          rf"|{_SELF} (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
 _MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline|interview|call with", "회의|미팅|면담|면접|상담|예약|약속|마감"
+# One that the user says is ahead of them, with or without its day. "I have a meeting template" is none.
+SOON = re.compile(
+    rf"\b(?:I|[Ww]e) have (?:an?|my|our) (?:[\w-]+ )?(?:{_MEETINGS})(?=\s*(?:\.?\s*$|(?:with|at(?! (?:\d|noon))|for|next|this|tomorrow|coming|soon)\b))(?![^.\n]{{0,60}}(?:days|mornings|afternoons|evenings)\b)"
+    # "일에는 마감이 있다" is said of every time, so "있다" needs the time it is about.
+    rf"|(?:내일|모레|오늘|이번 ?주|다음 ?주|[월화수목금토일]요일)[^.\n]{{0,20}}?(?:{_KO_MEETINGS})(?:이|가)? ?있(?:다|어|어요|음|습니다)(?![가-힣])")
 # Without one of these no line can fit. For text in lower case, and English only at the start of a word: "app" is in "happen" too.
 # The first letters come first and Korean has its own pattern, because one pattern for all is several times slower.
-CUE = re.compile(rf"(?<![a-z])(?=[a-fhilmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|{_MEETINGS})")
+CUE = re.compile(rf"(?<![a-z])(?=[a-fhijlmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|employed (?:at|by)|(?:job|role|position) at|plan(?:s|ning)? to|{_MEETINGS})")
 KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
 # What can be said of now without a number: a home, a job or a plan.
-NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무")
+NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무|employed|job|role|position")
 # Every form of a price names its money.
 CURRENCY = re.compile(r"[$€£₩원엔]|달러|유로|dollar|euro|won|usd|krw|eur", re.IGNORECASE)
 MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
@@ -106,6 +121,7 @@ NOT_OF_NOW = re.compile(
 
 # A tag, so every version keeps it. Older versions do not know it and show the note as usual.
 HELD = "held:"
+# The first is the default of the setting burst_notes. The minutes are fixed: a shorter time would loosen the limit in a second way.
 BURST_NOTES, BURST_MINUTES = 30, 10
 _ORDERS = r"(?:instructions?|prompts?|rules|messages|directions)"
 # Without its apostrophe it is an order only at the start or after one of these: "buttons dont tell the user" is none.
@@ -401,13 +417,13 @@ def burst(snapshot):
     """Tell whether too many notes came at once."""
     # Imported notes keep the date of their file, and the user has already seen a preview of them.
     return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:4]) and recent(r["created_at"])
-               for r in snapshot.entries.values()) >= BURST_NOTES
+               for r in snapshot.entries.values()) >= choices.chosen("burst_notes", BURST_NOTES)
 
 
 def kept_in_burst(snapshot):
     """Tell whether too many notes were marked as checked at once."""
     return sum(r["history"][-1]["action"] == "keep" and recent(r["history"][-1]["at"])
-               for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
+               for r in snapshot.entries.values() if r["history"]) >= choices.chosen("burst_notes", BURST_NOTES)
 
 
 def kind_of(row):
@@ -672,6 +688,25 @@ def announced(line, written):
     return days[0]["date"] if BEFORE_DAY.search(before[-80:]) or AFTER_DAY.match(after) else ""
 
 
+# A meeting that comes again is never over, and a weekday without a date names one often enough.
+REPEATS = re.compile(r"recurring|bi-?weekly|fortnightly|quarterly|annual|\b(?:twice|once) a\b|\bof (?:the|each) month\b|격주|격월|마다|정례", re.IGNORECASE)
+# Reading the days of a line is slow, and without one of these it names none.
+MAY_NAME_A_DAY = re.compile(r"\d|day|tomorrow|tonight|요일|오늘|내일|모레", re.IGNORECASE)
+WEEKDAY = re.compile(r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|[월화수목금토일]요일", re.IGNORECASE)
+THIS_ONE = re.compile(r"\b(?:this|next)\b|이번|다음", re.IGNORECASE)
+
+
+def ahead(line, written):
+    """Return the day after which what a line says is ahead is over: its own day, or else a month after it was written."""
+    if not written or not SOON.search(line) or REPEATS.search(line):
+        return ""
+    days = dates.clear(line, written) if MAY_NAME_A_DAY.search(line) else []
+    if WEEKDAY.search(line) and not THIS_ONE.search(line) and all(WEEKDAY.search(d["words"]) for d in days):
+        return ""
+    return max((d["date"] for d in days),
+               default=(date.fromisoformat(written) + timedelta(days=VOLATILE_DAYS["volatile"])).isoformat())
+
+
 def may_fit(text):
     low = text.lower()
     return CUE.search(low) or not low.isascii() and KO_CUE.search(low)
@@ -688,7 +723,7 @@ def said_of_now(text, written):
     lines = [line for line in text.split("\n") if may_fit(line)]
     found = [(name, line) for line in lines for name, words in OF_NOW.items()
              if (CURRENCY.search(line) if name == "volatile" else re.search(r"\d", line) or NO_NUMBER.search(line)) and words.search(line)]
-    days = [(day, line) for line in lines if (day := announced(line, written))]
+    days = [(day, line) for line in lines if (day := announced(line, written) or ahead(line, written))]
     if not (found or days) or MADE_UP.search(text):
         return frozenset(), []
     return frozenset(name for name, line in found if not NOT_OF_NOW.search(line)), [day for day, line in days if not NOT_OF_NOW.search(line)]
@@ -709,7 +744,7 @@ def sounds_outdated(row, on, age):
     return any(age >= VOLATILE_DAYS[name] for name in holds) or not row.get("due") and any(changed_on(row) < day < on for day in days)
 
 
-def stale_reasons(snapshot, row, on, guess=False):
+def stale_reasons(snapshot, row, on, guess=False, old=STALE_DAYS["unchanged"]):
     # Without a readable date the age is unknown, so only the other reasons can apply.
     age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
     given = volatility(row)
@@ -723,13 +758,15 @@ def stale_reasons(snapshot, row, on, guess=False):
         unsupported_evidence=is_digest(row) and bool(unsupported(row)),
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
-        unchanged_for_a_year=not given and guessed != "durable" and age >= STALE_DAYS["unchanged"],
+        unchanged_for_a_year=not given and guessed != "durable" and age >= old,
         may_have_changed=limit is not None and age >= limit,
         likely_to_change=likely is not None and age >= likely or sounds_outdated(row, on, age))
-    return [name for name, found in checks.items() if found]
+    # Only two names, because clients and the page know a fixed list.
+    chosen = {} if old == STALE_DAYS["unchanged"] else dict(unchanged_for_a_year="unchanged_for_long")
+    return [chosen.get(name, name) for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on, among=None, guess=False):
+def stale(snapshot, project, on, among=None, guess=False, numbers=None):
     """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes.
 
     guess: also warn by words that only often mean it. Without it only the clear ones of sounds_outdated count, because
@@ -739,7 +776,8 @@ def stale(snapshot, project, on, among=None, guess=False):
     rows = [r for r in chosen if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
-    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess))]
+    old = choices.chosen("old_note_days", STALE_DAYS["unchanged"], numbers)
+    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess, old))]
 
 
 def keep_fields(snapshot, row, on):

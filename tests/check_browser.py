@@ -1845,6 +1845,14 @@ def needs_a_look(page):
     expect(toast).to_contain_text("Saved.")
     page.keyboard.press("Escape")
     title(1)
+    # With other days than the default the reason has other words.
+    import choices
+    choices.write(choices.path, choices.RANGES, "old_note_days", 90)
+    with patch.object(store, "now", lambda: (datetime.now(timezone.utc) - timedelta(days=100)).isoformat()):
+        brain.remember("The fence is green", "home")
+    page.reload()
+    expect(row("fence")).to_contain_text("Not changed for as many days as you set.")
+    choices.path().unlink()
 
 
 def deleting(page):
@@ -3107,13 +3115,15 @@ def captured_sessions(page):
         places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
-            folder=str(places[name]), secrets=int(name == "one"), at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00")))
     try:
         page.reload()
         box = page.locator("#captured")
         expect(box.locator("h2")).to_contain_text("(3)")
         one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
         expect(one).to_contain_text("[A message with a possible secret left out]")
+        expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
+        expect(two).to_contain_text("Save it only if you still want it.")
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")
@@ -5463,11 +5473,12 @@ def draft_of_days_ago(page):
 
 def all_settings(page):
     """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
+    import choices
     import hook
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(13)
+    expect(box.locator("form")).to_have_count(18)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -5486,7 +5497,7 @@ def all_settings(page):
     days.get_by_role("button", name="Set back to default").click()
     expect(versions).to_have_value("50")
     assert store.versions_kept() == 50 and len(asked) == 2, asked
-    close = box.locator("form").filter(has_text="Least closeness in meaning")
+    close = box.locator("form").filter(has_text="Least closeness in meaning for a search")
     expect(close).to_contain_text("a higher number gives fewer and closer results")
     close.get_by_role("textbox").fill("40")
     close.get_by_role("button", name="Save").click()
@@ -5499,10 +5510,49 @@ def all_settings(page):
     expect(close.get_by_role("alert")).to_contain_text("10 to 60")
     close.get_by_role("button", name="Set back to default").click()
     expect(close.get_by_role("textbox")).to_have_value("20")
+    burst = box.locator("form").filter(has_text="Notes within 10 minutes")
+    for value, questions in (("20", 2), ("40", 3)):
+        burst.get_by_role("textbox").fill(value)
+        burst.get_by_role("button", name="Save").click()
+        expect(burst.get_by_role("textbox")).to_be_focused()
+        expect(burst.get_by_role("textbox")).to_have_value(value)
+        assert choices.chosen("burst_notes", None) == int(value) and len(asked) == questions, asked
+    assert "Let 40 notes" in asked[-1], asked
+    # Without a yes a looser limit stays as it was.
+    agree[0] = False
+    trigger = box.locator("form").filter(has_text="brings up a standing instruction")
+    for form, value, words in ((burst, "60", "Let 60 notes"), (trigger, "30", "from 30% closeness")):
+        form.get_by_role("textbox").fill(value)
+        with page.expect_event("dialog"):
+            form.get_by_role("button", name="Save").click()
+        expect(form.get_by_role("button", name="Save")).to_be_enabled()
+        assert words in asked.pop(), asked
+    assert choices.numbers() == dict(burst_notes=40), choices.numbers()
+    agree[0] = True
+    # A file that cannot be read is named, and a stricter number asks too, because the others in it are lost.
+    for broken in ("half", "closed"):
+        choices.path().write_text('{"burst_notes": 10, "snip' if broken == "half" else '{"burst_notes": 10}')
+        if broken == "closed":
+            choices.path().chmod(0)
+        page.reload()
+        expect(burst.get_by_role("alert")).to_contain_text("choices.json cannot be read")
+        for yes in (False, True):
+            agree[0] = yes
+            burst.get_by_role("textbox").fill("20")
+            with page.expect_event("dialog"):
+                burst.get_by_role("button", name="Save").click()
+            expect(burst.get_by_role("button", name="Save")).to_be_enabled()
+            assert "go back to their defaults" in asked.pop(), asked
+            assert choices.numbers() == (dict(burst_notes=20) if yes else {}), choices.numbers()
+        expect(burst.get_by_role("textbox")).to_have_value("20")
+        expect(burst.get_by_role("alert")).to_have_count(0)
+    # The other checks save many notes at once.
+    choices.path().unlink()
+    page.reload()
     rules = box.locator("form").filter(has_text="Which source")
     rules.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Nothing to save.")
-    assert sources.rules() is None and len(asked) == 2, asked
+    assert sources.rules() is None and len(asked) == 3, asked
     others = box.locator("form").filter(has_text="that others wrote")
     agree[0] = False
     others.get_by_role("checkbox").check()

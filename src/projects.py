@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 from collections import Counter
+from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -243,11 +244,16 @@ def exposed(snapshot, name, target, changed):
                 "or stop each one first with: cli.py set_standing_instruction ID stop"), keys
 
 
-def steps(change, message):
-    """Run change(snapshot) -> (whether it went on, changed notes) in as many commits as it takes. Return why it stopped, or None."""
+def steps(change, message, undo):
+    """Run change(snapshot) -> (whether it went on, changed notes) in as many commits as it takes. Return why it stopped, or None.
+
+    undo: the record in which change notes what it moves.
+    """
     try:
-        while store.mutate(change, message, owns=brain.MOVED):
-            pass
+        more = True
+        while more:
+            with store.checked(lambda *_, first=deepcopy(undo): taking_out(undo, first)):
+                more = store.mutate(change, message, owns=brain.MOVED)
     except (ValueError, RuntimeError) as error:
         return error
 
@@ -318,7 +324,7 @@ def delete(project, target="default", apply=False, seen=None):
     report.update(limit)
     if not apply or seen != report["seen"]:
         return report
-    error = steps(change, "Move project")
+    error = steps(change, "Move project", undo)
     if error and sizes() == start:
         raise error
     undo["stopped"] = bool(error)
@@ -373,6 +379,15 @@ def note(undo, snapshot, changed):
             item["revision"] = old["revision"]
 
 
+def taking_out(undo, first):
+    """Return what puts a record back as it was first, when a commit lost against another computer, which can have made the same change."""
+    def refused():
+        undo.clear()
+        undo.update(deepcopy(first), last=[])
+        keep(undo)
+    return refused
+
+
 # How many living notes tell whether a commit arrived. One is enough, but each can be deleted for good or lose its oldest versions.
 WITNESSES = 20
 
@@ -381,6 +396,17 @@ def arrived(item, rows):
     """Say whether the commit that moved a note is known to have arrived. A commit arrives as a whole."""
     return "seen" not in item or any(h["action"] == "move" and (h["before"].get("revision"), h["at"]) == (revision, at)
                                      for key, revision, at in item["seen"] if key in rows for h in rows[key]["history"])
+
+
+def judged(undo, rows):
+    """Take the question of arrived out of a record where the answer is yes, and return whether it did so.
+
+    The first commit of an undo can push the move out of the history of a witness, and the next one would then find none.
+    """
+    sure = [i for part in ("notes", "added") for i in undo[part].values() if "seen" in i and arrived(i, rows)]
+    for item in sure:
+        del item["seen"]
+    return bool(sure)
 
 
 def unsent(undo):
@@ -501,7 +527,7 @@ def permitted(snapshot, undo, changed):
     now, then = (brain.about_projects(s) for s in (snapshot, replace(snapshot, entries={**snapshot.entries, **back, **changed})))
     about = then.get(name) or dict(profile=None, archived=False)
     # Its own description, back without the mark, was taken out of the archive by the user since then.
-    if undo["archived"] and not about["archived"] and not (about["profile"] and about["profile"]["id"] in {*undo["notes"], *ids}):
+    if undo["archived"] and not (about["profile"] and (about["archived"] or about["profile"]["id"] in {*undo["notes"], *ids})):
         raise ValueError(f"{name} was archived, and its description did not come back, so its notes stay where they are.")
     # Each note where it is and where it goes, and not only the two names of the change.
     hidden = (organize.left_out(snapshot) | organize.excluded({name, target})) - ({target} if undo["widened"] else set())
@@ -540,12 +566,14 @@ def undelete(undo):
             or not name or name == target or any(len(m) != 3 for m in undo["marks"])):
         raise ValueError("Unknown choice.")
     snapshot = store.load()
+    if judged(undo, snapshot.entries) and known:
+        keep(undo)
     changed, _ = returning(snapshot, undo)
     opens, off = permitted(snapshot, undo, changed), switched_off(snapshot.entries, changed, undo)
     back = begun("back", target, name, snapshot, opposite(undo.get("key") or secrets.token_hex(16)))
     # Of the other project only what goes back now counts, and that is archived by its description alone.
     if back["archived"] and not one(back["key"]):
-        back["archived"] = brain.about_projects(snapshot)[target]["profile"]["id"] in tags
+        back["archived"] = (brain.about_projects(snapshot)[target]["profile"] or {}).get("id") in tags
 
     def described(items):
         if items:
@@ -565,15 +593,17 @@ def undelete(undo):
             if row and row.get("source") == new and digest.MARK.fullmatch(old) and any(h["action"] == "forget" or h["before"].get("source") == old for h in row["history"]):
                 changed[key] = brain.with_marks(brain.stepped(row), old)
         # The description first, for the same reason.
-        changed = dict(sorted(changed.items(), key=lambda pair: brain.PROFILE not in pair[1]["tags"]))
-        changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        changed = dict(sorted(changed.items(), key=lambda pair: not brain.names_project(pair[1])))
+        changed = {**changed, **brain.closing(snapshot, target)}
+        total, changed = len(changed), portability.first_batch(changed, store.FILES_PER_COMMIT)
         if changed:
+            changed = brain.opened(changed) if len(changed) < total else changed
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
             back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
             keep(back)
         return bool(changed), changed
-    error = steps(change, "Move project")
+    error = steps(change, "Move project", back)
     if isinstance(error, ValueError):
         raise error
     if error:
@@ -684,11 +714,17 @@ def rename(source, target, apply=False):
     # The original format has no history that could show what moved.
     if first.format == 2 and name and into and name != into:
         exists = any(into in brain.projects_of(r) for r in first.entries.values())
+        taken = any(r["project"] == into for r in first.entries.values())
         undo = begun("merge" if exists else "rename", name, into, first)
 
     def before(snapshot, rows):
+        # The preview showed a new name. Under one that somebody took since then, the project would leave the archive.
+        if not taken and any({brain.PROFILE, brain.ARCHIVED} <= {*snapshot.entries[k]["tags"]} and brain.ARCHIVED not in r["tags"] for k, r in rows.items()):
+            raise ValueError(f"There is a project {into} already.")
+        earlier = deepcopy(undo)
         note(undo, snapshot, rows)
         keep(undo)
+        return taking_out(undo, earlier)
     try:
         with store.checked(before if undo else None):
             made = brain.move_project(source, target, True)
@@ -793,7 +829,9 @@ def take_back(key, apply=False):
         more = dict(opens=permitted(snapshot, record, changed), switched_off=len(switched_off(snapshot.entries, changed, record)))
         about = restored(record["about"], snapshot.entries)
         going = [*changed, *(i["id"] for i in about[0])]
-        if apply and going:
+        # All notes can be back while the marks of a digest, which come last, are not.
+        if apply and (going or (one(opposite(key)) or {}).get("stopped")):
+            judged(record, snapshot.entries)
             done = undelete(record)
             if "stopped" in done:
                 return dict(applied=True, stopped=done["stopped"], **{k: done[k] for k in ("opens", "switched_off") if k in done})

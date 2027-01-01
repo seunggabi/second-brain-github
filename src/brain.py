@@ -25,13 +25,14 @@ from pydantic import ValidationError
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import activity
+import choices
 import dates
 import guard
 import memo
 import operations
 import search_text
 import store
-from search_text import LONG_NOTE, NEEDED, PART, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
+from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -350,7 +351,70 @@ def about_projects(snapshot):
             item["aliases"] += [a for a in aliases if a not in item["aliases"]]
             if PROFILE in row["tags"] and not item["profile"]:
                 item.update(profile=row, archived=ARCHIVED in row["tags"])
+    for name, was in half_moved(snapshot).items():
+        item = found.setdefault(name, dict(profile=None, aliases=[], archived=False))
+        # Not under aliases, because a name can lead to one project only.
+        item.update(earlier=was["aliases"], archived=item["archived"] or was["archived"] and not item["profile"])
     return found
+
+
+def names_project(row):
+    """Tell whether a note describes its project, or holds another name of it after a merge."""
+    return PROFILE in row["tags"] or any(t.startswith(ALIAS) for t in row["tags"])
+
+
+def begun(row):
+    """Return the moves in the history of a description that opened marked as not finished, and that closing did not end."""
+    past, states = row["history"], [*(h["before"] for h in row["history"]), row]
+    # Moves that changed nothing. The one of opened has the time of the move before it.
+    idle = [n for n, h in enumerate(past) if h["action"] == "move" and all(states[n].get(k) == states[n + 1].get(k) for k in ("project", "tags"))]
+    first = {n for n in idle if n and past[n - 1]["action"] == "move" and past[n - 1]["at"] == past[n]["at"]}
+    return [past[n - 1] for n in sorted(first) if not any(other > n for other in idle if other not in first)]
+
+
+def opened(rows):
+    """Return the notes of the first commit of a move that needs more. Their description says so in its history, without a new field or tag."""
+    out = {}
+    for key, row in rows.items():
+        past = row["history"]
+        if names_project(row) and not row.get("deleted_at") and past and past[-1]["action"] == "move" and past[-1]["before"]["project"] != row["project"]:
+            at, row = past[-1]["at"], stepped(row)
+            row["history"][-1]["at"] = at
+        out[key] = row
+    return out
+
+
+def closing(snapshot, name):
+    """Return the descriptions that left a project in a move which ends with this commit."""
+    # A move before this one, of another name, can still be open.
+    if half_moved(snapshot).keys() - {name}:
+        return {}
+    return {k: stepped(r) for k, r in snapshot.entries.items() if r["tags"] and names_project(r) and not r.get("deleted_at") and r["project"] != name
+            and any(h["before"]["project"] == name for h in begun(r))}
+
+
+def half_moved(snapshot):
+    """Return {project: dict(archived, aliases)} as it was when its description left for another name, if it still holds notes from before."""
+    left, found = {}, {}
+    for row in [r for r in snapshot.entries.values() if r["tags"] and names_project(r)]:
+        last = {h["before"]["project"]: h for h in begun(row) if names_project(h["before"])}
+        for name in last.keys() - {row["project"]}:
+            left.setdefault(name, []).append(last[name])
+    for row in [r for r in snapshot.entries.values() if r["project"] in left or r["tags"]] if left else ():
+        for name in left.keys() & projects_of(row):
+            # One that was saved, moved or added there since then begins a project of its own.
+            came = next((h["at"] for h in reversed(row["history"]) if name not in projects_of(h["before"])), row["created_at"])
+            for h in left[name]:
+                if not later(came, h["at"]):
+                    item = found.setdefault(name, dict(archived=False, aliases=set()))
+                    item["archived"] |= {PROFILE, ARCHIVED} <= {*h["before"]["tags"]}
+                    item["aliases"].update(tagged(h["before"], ALIAS))
+    return found
+
+
+def later(at, than):
+    at, than = read_time(at), read_time(than)
+    return bool(at and than and at > than)
 
 
 def named_project(snapshot, name):
@@ -1136,8 +1200,15 @@ def undoing(id, to_revision=0, expected_revision=0):
 
 # ---- reading ----
 
-def evidence(row, query, by_id=False):
-    """Say why recall found a note, and quote the line that shows it."""
+def snippet_length(numbers=None):
+    return choices.chosen("snippet_length", SNIPPET, numbers)
+
+
+def evidence(row, query, by_id=False, size=SNIPPET, least=None):
+    """Say why recall found a note, and quote the line that shows it.
+
+    size and least: snippet_length() and least_needed(), read once for all results.
+    """
     query, text = fold(query), fold(row["text"])
     score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
     exact, words, tags_only = score(fields), quoted(query)[1], False
@@ -1151,17 +1222,17 @@ def evidence(row, query, by_id=False):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= least_needed()["part" in row]:
+    elif row.get("similarity", 0) >= (least or least_needed())["part" in row]:
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
-            pieces = parts(row["part"], 200)
+            pieces = parts(row["part"], size)
             wanted, *close = embed([query, *pieces])
             return dict(snippet=" ".join(pieces[max(range(len(pieces)), key=lambda i: close[i] @ wanted)].split()), reason=reason)
     else:
         tags_only = not any(gram in text for gram in compared(query))
         reason = "shares part of the words" + (", only in the tags" if tags_only else "")
-    return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
+    return dict(snippet="" if tags_only else snippet(query, row["text"], size), reason=reason)
 
 
 def in_period(row, period):
@@ -1219,8 +1290,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     then says. With hops, linked memories too.
     dates: words such as "yesterday", "last week", "June 5" or 지난주 in the query put memories made, last changed or due then first,
     unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
-    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
-    plan or a version. standing_instruction: one of the project, or
+    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a job,
+    a plan, a version or a meeting without a date. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
     more_instructions: a second one of the same project that fits too.
     general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
@@ -1248,7 +1319,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    numbers = choices.numbers()
+    size, least = snippet_length(numbers), least_needed()
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size, least)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1256,7 +1329,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
-        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
+        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"], size),
                          reason="linked to a result") for k in edge]
     for row in results:
         if row["status"] == "draft":
@@ -1269,7 +1342,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["reason"] += ", replaced later"
         row.update(guessed(allowed[row["id"]], kind))
     if not as_of:
-        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
@@ -1289,11 +1362,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers):
         found["standing_instruction"] = rule[0]
         if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
             found["more_instructions"] = rule[1:]
-    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None)):
+    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
@@ -1503,9 +1576,16 @@ def carried(snapshot, source, target, stays=(), joins=""):
     joins: the project to which notes of others that were added to source belong then, or "" for only their own.
     """
     follow, spoilt = remarked(snapshot, source, target, stays)
+    about = {k for k, r in snapshot.entries.items() if r["project"] == source and names_project(r) and not r.get("deleted_at")}
     # What must stay outdated goes before the sources. The other digests go after them, but before those in the trash,
     # whose history does not show the move.
-    order = lambda r: 0 if r["id"] in spoilt else 2 if digests.is_digest(r) else 3 if r.get("deleted_at") else 1
+    def order(r):
+        # The description goes first, because half_moved reads in it that the notes left behind are archived.
+        if r["id"] in about:
+            return 1
+        if r["id"] in spoilt:
+            return 0 if about & {*digests.drawn_from(r)} else 2
+        return 4 if digests.is_digest(r) else 5 if r.get("deleted_at") else 3
     out = {}
     for key, row in sorted(snapshot.entries.items(), key=lambda pair: order(pair[1])):
         if key in stays:
@@ -1529,7 +1609,9 @@ def moved(snapshot, row, source, target):
         # The old name and, after a merge, the old project ID keep leading to these notes.
         about = about_projects(snapshot).get(target)
         merged = bool(about and about["profile"])
-        exists = any(r["project"] == target for r in snapshot.entries.values())
+        # Notes that an earlier commit of this move took there make no other project of it.
+        exists = any(r["project"] == target and not ((how := arrived(r)) and how["action"] == "move" and how["before"]["project"] == source
+                                                     and later(how["at"], row["created_at"])) for r in snapshot.entries.values())
         drop = {f"{ALIAS}{target}", *([PROFILE] if merged else []), *([ARCHIVED] if exists else [])}
         new = [f"{ALIAS}{source}"] if len(source) <= 128 - len(ALIAS) else []
         out["tags"] = clean_tags([t for t in out["tags"] if store.composed(t) not in drop] + new
@@ -1652,7 +1734,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
-        changed = carried(snapshot, source, target, joins=target)
+        changed = {**carried(snapshot, source, target, joins=target), **(closing(snapshot, source) if snapshot.format == 2 else {})}
         if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")
@@ -1678,11 +1760,14 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         total, spreads = len(changed), spread_exclusion(snapshot, changed, target)
         if snapshot.format == 2 and not proposals.active():
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+            changed = opened(changed) if len(changed) < total else changed
         if operation := operations.CURRENT.get():
             operation.resumes = True
             if not changed and operation.tries is None:
                 operation.refuse_repeat(snapshot)
-        return (dict(report(snapshot), **spreads), len(changed), total - len(changed)), changed
+        # The end of the move changes no note.
+        count = sum(any(r.get(f) != snapshot.entries[k].get(f) for f in ("project", "tags", "source")) for k, r in changed.items())
+        return (dict(report(snapshot), **spreads), count, total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)
     step = found
@@ -2069,19 +2154,24 @@ def save_digest(project: str, text: str, start: str, end: str,
 def review_stale(project: str = "", limit: int = 20) -> dict:
     """List memories that may be out of date, with the reasons. Let the user decide on each one.
 
-    likely_to_change is a guess from the words, such as a price or a meeting whose day has passed.
+    likely_to_change is a guess from the words, such as a price, a job, a meeting whose day has passed or one named
+    without a date.
+    unchanged_for_long: as unchanged_for_a_year, after the number of days that the user set, in old_after_days.
 
     Still true: keep. Changed: update. No longer true: set_status with deprecated.
     """
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, known_project(snapshot, project), today())
+    numbers = choices.numbers()
+    found = digests.stale(snapshot, known_project(snapshot, project), today(), numbers=numbers)
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
                     date=digests.changed_on(row), reasons=reasons, **hidden_mark(snapshot, row),
                     **digests.excerpt(shown(snapshot, row)["text"], 500), **store.mark(row))
+        if "unchanged_for_long" in reasons:
+            item["old_after_days"] = numbers["old_note_days"]
         if "sources_changed" in reasons:
             item["source_changes"] = digests.source_changes(snapshot, row)
         items.append(item)

@@ -409,7 +409,9 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
         profile, changed = item["profile"], {}
         row = profile or {**store.new_entry(f"Project: {name}", name), "tags": [brain.PROFILE]}
         tags = [t for t in row["tags"] if (wanted is None or not is_name(t)) and (archived is None or t != brain.ARCHIVED)]
-        tags = brain.clean_tags([*tags, *(brain.ALIAS + a for a in wanted or []), *([brain.ARCHIVED] if archived else [])])
+        # A project that is archived without a description is half renamed, see brain.half_moved.
+        closed = archived or archived is None and not profile and item["archived"]
+        tags = brain.clean_tags([*tags, *(brain.ALIAS + a for a in wanted or []), *([brain.ARCHIVED] if closed else [])])
         fields = dict(text=description.strip() or row["text"], tags=tags)
         if not profile:
             changed[row["id"]] = {**row, **fields}
