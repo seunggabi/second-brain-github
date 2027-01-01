@@ -7,6 +7,7 @@ to prepare the checkout. The search model of this project must be cached. No acc
 """
 import hashlib
 import json
+import math
 import os
 import platform
 import random
@@ -21,7 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS, TABLE, PROBE = ROOT / "benchmarks/results.json", ROOT / "docs/benchmark.md", ROOT / "benchmarks/probe.txt"
-COMMIT = "51af78bee3e3f7c275b86684a6ae0a095857bb01"
+# The tag installer-v4.2.8, upstream's release 4.2.8.
+COMMIT = "310f26075ed09c48b55d2ccfc2bd9ff3490891ed"
+# The kept scores of upstream were measured here. The sentence about the files is true for this pair only.
+SCORED = "51af78bee3e3f7c275b86684a6ae0a095857bb01"
 DATASET = dict(name="xiaowu0162/longmemeval-cleaned", file="longmemeval_s_cleaned.json",
                revision="98d7416c24c778c2fee6e6f3006e7a073259d48f",
                sha256="d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442")
@@ -101,7 +105,7 @@ def upstream(checkout):
                                          longmemeval=[q["id"] for q in stratified(longmemeval(checkout)[1], SAMPLE)])))
         subprocess.run(["node", "scripts/eval-run-ts.mjs", "test/eval/compare-search.ts", given, out], cwd=checkout, check=True,
                        env=dict(PATH=os.environ["PATH"], HOME=folder, WRANGLER_SEND_METRICS="false", CI="1"))
-        return json.loads(out.read_text())
+        return dict(json.loads(out.read_text()), commit=COMMIT)
 
 
 def speed(checkout):
@@ -167,6 +171,17 @@ def mean(rows, key, kind=""):
     return sum(values) / len(values)
 
 
+def better(gaps):
+    """Name a side only if the exact two-sided sign test over the questions that differ gives p < 0.05.
+
+    A gap is the score here minus the score upstream on one question.
+    """
+    wins, losses = sum(g > 1e-3 for g in gaps), sum(g < -1e-3 for g in gaps)
+    n = wins + losses
+    p = 2 * sum(math.comb(n, i) for i in range(min(wins, losses) + 1)) / 2 ** n
+    return "no clear difference" if p >= 0.05 else "here" if wins > losses else "upstream"
+
+
 def paired(ours, there):
     """Count the questions on which one side found more. The averages hide how few they are."""
     if not there:
@@ -183,14 +198,18 @@ def rows(saved):
     published = {"recall5": "0.850 (0.726 to 0.924)", "recall10": "0.893 (0.778 to 0.952)"}
     missing, out = "not measured", []
 
-    def add(name, ours, theirs, key, kind="", note="-"):
+    def add(name, ours, theirs, key, kind="", note="-", tuned=False):
         a, b = mean(theirs, key, kind) if theirs else None, mean(ours, key, kind)
-        better = "-" if a is None else "same" if round(a, 3) == round(b, 3) else "upstream" if a > b else "here"
-        out.append((name, missing if a is None else f"{a:.3f}", note, f"{b:.3f}", better))
+        named = "-"
+        if theirs:
+            found = {r["id"]: r[key] for r in theirs}
+            named = better([r[key] - found[r["id"]] for r in ours if r["kind"].startswith(kind)])
+            named += ", tuned on these questions" if tuned else ""
+        out.append((name, missing if a is None else f"{a:.3f}", note, f"{b:.3f}", named))
 
     for key, top in (("recall5", 5), ("recall10", 10)):
         add(f"LongMemEval \"s\", {SAMPLE} questions, recall in the first {top}", here["sample"], there and there["longmemeval"], key,
-            note=published[key])
+            note=published[key], tuned=True)
     for key, top in (("recall5", 5), ("recall10", 10)):
         add(f"LongMemEval \"s\", all {len(here['longmemeval'])} questions, recall in the first {top}", here["longmemeval"], None, key)
     for key, top, kind, name in ((*k, *n) for k in (("recall5", 5), ("recall10", 10)) for n in (
@@ -198,7 +217,8 @@ def rows(saved):
                        ("en words", "English, same words"), ("en meaning", "English, other words"),
                        ("en id", "English, codes and numbers"), ("cross", "question and note in different languages"))):
         n = sum(r["kind"] == kind for r in here["probe"])
-        add(f"Probe set, {name} ({n}), recall in the first {top}", here["probe"], there and there["probe"], key, kind)
+        add(f"Probe set, {name} ({n}), recall in the first {top}", here["probe"], there and there["probe"], key, kind,
+            tuned=kind in ("ko meaning", "cross"))
     for count in ("1000", "10000"):
         part = saved.get("speed", {})
         found, reason = part.get(count), f", {part['reason']}" if "reason" in part else ""
@@ -216,7 +236,7 @@ def short(saved):
     """Return the rows for the README: every row that upstream wins, and one row for each other subject."""
     found = rows(saved)
     chosen = ("50 questions", "all 500", "Korean, other", "English, other", "in different languages", "p95", "Empty home", "Accounts")
-    return [r for r in found if r[4] == "upstream" or "first 10" not in r[0] and any(word in r[0] for word in chosen)]
+    return [r for r in found if r[4].startswith("upstream") or "first 10" not in r[0] and any(word in r[0] for word in chosen)]
 
 
 def markdown(found):
@@ -228,6 +248,14 @@ def table():
     saved = json.loads(RESULTS.read_text("utf-8"))
     here, there = saved["quality"], saved.get("upstream")
     source = f"https://github.com/rahilp/second-brain-cloudflare/blob/{COMMIT}"
+    scored, kept = there.get("commit", COMMIT) if there else COMMIT, []
+    if scored != COMMIT:
+        assert scored == SCORED, "Run the part upstream again."
+        kept = [f"**The scores of upstream were measured at `{scored[:7]}`, not at this release.** They were kept after "
+                "comparing the names of all files that changed between the two. None is in `test/eval`, none is an evaluation "
+                "script, and `package.json` and its lock file are the same. In `src` four changed: `env.ts` (the version number), "
+                "`memory/validity.ts`, `when/input.ts` and `when/timezone.ts` (the reading of dates that a caller gives). The "
+                "evaluation gives none.", ""]
     kinds = sorted({r["kind"] for r in here["longmemeval"]})
     low, high = wilson(mean(here["sample"], "recall5"), SAMPLE)
     used = {r["id"] for r in here["sample"]}
@@ -235,11 +263,15 @@ def table():
     lines = [
         "# Search compared with upstream", "",
         "Generated by benchmarks/compare_upstream.py from benchmarks/results.json, which holds the rank of every question. Do not edit.", "",
-        f"Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare/tree/{COMMIT}) at `{COMMIT[:7]}`.", "",
+        f"Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare/tree/{COMMIT}) at `{COMMIT[:7]}`, "
+        "its release 4.2.8.", "",
+        *kept,
         *markdown(rows(saved)), "",
+        "For a row of questions, \"Better\" names a side only if the exact two-sided sign test over the questions on which the two differ gives p < 0.05. \"Tuned on these questions\" marks rows whose questions "
+        "were in view when a setting of this project was chosen.", "",
         f"Published numbers: the scores are from upstream's [LONGMEMEVAL.md]({source}/test/eval/LONGMEMEVAL.md), where they are called "
-        f"sample results, with the 95% interval in brackets. \"About two minutes\" is from its [README]({source}/README.md). This run of "
-        "upstream's code gave the same scores to three decimals, overall and for each type of question.", "",
+        f"sample results, with the 95% interval in brackets. \"About two minutes\" is from its [README]({source}/README.md). The run of "
+        f"upstream's code at `{scored[:7]}` gave the same scores to three decimals, overall and for each type of question.", "",
         "## What the numbers do not show", "",
         "- **Upstream was not measured on Cloudflare.** That needs an account. Its search code, its scoring code and the open BGE model "
         "weights ran on this computer through its own offline evaluation, which keeps vectors in memory. Upstream says itself that "
@@ -284,6 +316,7 @@ def table():
         "Wu et al., ICLR 2025. Not part of this repository.",
         f"- Probe set: [benchmarks/probe.txt](../benchmarks/probe.txt), SHA-256 `{here['probe_sha256']}`.",
         *[f"- `{name}`: {part['measured']}, {part['machine']}" + (f", load average {part['load_before']} at the start" if "load_before" in part else "")
+          + (". The code of this project has changed since." if part.get("stale") else "")
           for name, part in saved.items()], "",
         "## Repeat it", "", "Downloads about 1.8 GB for upstream. The search model of this project must be in the cache: "
         "one search by meaning in the installed server puts it there. Speed is left out when the computer is busy.", "",
