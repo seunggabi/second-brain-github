@@ -71,6 +71,7 @@
     "src/trash.py",
     "src/vault.py",
     "src/webpage.py",
+    "src/words.txt",
     "src/index.html",
     "src/korean.json",
     "src/spanish.json",

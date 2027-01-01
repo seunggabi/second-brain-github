@@ -258,6 +258,28 @@ class GuardTableTest(unittest.TestCase):
                 with self.subTest(ascii(blank) + text[:8]):
                     self.assertTrue(guard.find(text.format(blank)))
 
+    def test_a_name_passes_and_a_secret_inside_one_does_not(self):
+        names = ("Photo IMG_20261230_184512_HDR_panorama_edited_final2.jpg", "PXL_20261230_184512123_PORTRAIT_edited_final.jpg",
+                 "Recipe: Grandmas-1970s-Apple-Cake-With-3-Eggs-And-Cinnamon", "Viaje-A-Granada-En-Abril-De-2026-Con-Los-Abuelos",
+                 "Paper arXiv2612.01234v2-Attention-Is-Still-All-You-Need-In-2026",
+                 "ticket HOME-1234-Fix-The-Kitchen-Sink-Before-2027-01-15", "노트 2026-12-30-Minutes-Of-The-Board-Meeting을")
+        for text in names:
+            with self.subTest(text):
+                self.assertEqual(guard.find(text), [])
+                self.assertEqual(guard.redact(text), text)
+                guard.check(text)
+        name = "Notes-For-The-Kitchen-2026-12-30"
+        for secret in ("kqjxzwvb", "aB3dE5gH", "k3j5h2q9", "QWXZ-KJHV-PLMR", "abqd-efxh-ijkz-mnwp", "83920193", "8392-0193-7741",
+                       "Correct-Horse-Battery-Window7", "Password-Coffee", "My-Api-Key-Coffee", "aZ3kQ9xW" * 4):
+            for text in (f"{name}-{secret}", f"{secret}_{name}", f"Notes-For-The-{secret}-Kitchen-2026-12-30", f"{name}.{secret}.pdf"):
+                with self.subTest(text):
+                    self.assertEqual(guard.find(text), ["random token"])
+                    self.assertNotIn(f"{name}-{secret}", guard.redact(text))
+                    self.assertRaises(ValueError, guard.check, text)
+        # A row of words says nothing about a title, and neither does a year.
+        for text in ("Correct-Horse-Battery-Window-Orange-2024", "Coffee-Window-Garden-2026-Kitchen-River", "CorrectHorseBatteryWindowOrange2024"):
+            self.assertEqual(guard.find(text), ["random token"], text)
+
     def test_harmless(self):
         for text in HARMLESS:
             with self.subTest(text):

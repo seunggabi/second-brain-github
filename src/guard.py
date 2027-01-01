@@ -2,6 +2,7 @@
 import re
 import unicodedata
 from bisect import bisect
+from pathlib import Path
 
 # A token character, or a line break inside a token that was wrapped onto the next line.
 _B = r"(?:[\w-]|\n(?=[\w-]{0,80}\d))"
@@ -100,6 +101,48 @@ RESIDENT = re.compile(rf"(?<!\d){_BIRTH}[1-8]\d{{6}}(?!\d)")
 ID = re.compile(r"(?<!\w)(?:(?=[0-9df]*[abce])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})"
                 r"|(?=[0-9df-]{0,35}[abce])[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
 
+# Words of ordinary names. Words that announce a secret, such as key or password, are left out on purpose.
+NAME_WORDS = frozenset(Path(__file__).with_name("words.txt").read_text("utf-8").split())
+# Words that hold a title together. A passphrase from a generator is a row of words without them.
+JOINING = frozenset("a an and as at before by for from how in is of on or the to what why with your "
+                    "con como de del el en la las los para por que un una y".split())
+# Words that programs and people put around the name of a file or a task.
+AROUND = frozenset("copy cropped draft edited feature final fix img pxl rev reviewed scan screenshot signed version vid".split())
+# A full date, and a time of day behind it. Pixel phones add the milliseconds.
+DATED = re.compile(r"(?<=PXL_)20\d{6}_\d{9}(?![A-Za-z\d])|(?<!\d)(?:19|20)\d\d([-_.]?)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])"
+                   r"(?:[-_](?:[01]\d|2[0-3])([-_.]?)[0-5]\d\2[0-5]\d)?(?![A-Za-z\d])")
+
+
+def _is_name(text, start, end):
+    """Whether a long run is a name of known words, dates and short numbers, such as "Notes-For-The-Trip-2026-12-30".
+
+    Anything unsure is no name, because a hidden secret is worse than a refused note.
+    """
+    # What a dot joins to the run belongs to the name, so a secret there counts too.
+    whole = re.search(r"[\w.+-]{0,80}\Z", text[max(0, start - 80):start], re.ASCII)[0] + text[start:end]
+    whole += re.match(r"[\w.+-]{0,80}", text[end:end + 80], re.ASCII)[0]
+    whole = re.sub(r"\.(?:docx|jpe?g|pdf|png|pptx|xlsx)\Z", "", whole)
+    whole, dates = DATED.subn("-/-", whole)
+    digits = odd = row = joining = 0
+    for part in re.split(r"[-_.]+", whole):
+        words = re.fullmatch(r"([A-Z]?[a-z]+|[A-Z]+)([A-Z][a-z]+|[A-Z]+)?(\d{0,5})", part)
+        if part in ("", "/"):
+            row = 0 if part else row
+        elif part.isdigit():
+            digits += 0 if re.fullmatch(r"(?:19|20)\d\d", part) else len(part)
+        elif words and all({w.lower(), w.lower().removesuffix("s")} & NAME_WORDS for w in words.groups()[:2] if w):
+            odd += bool(words[3])
+            word = part.rstrip("0123456789").lower()
+            joining += word in JOINING
+            row = 0 if word in JOINING | AROUND else row + 1 + bool(words[2])
+        elif re.fullmatch(r"[A-Za-z]\d{0,4}|m4a|\d{1,5}(?:s|st|nd|rd|th|[a-z]|v\d)", part):
+            odd += 1
+        else:
+            return False
+        if row > 3 or digits > 6 or odd > 3:
+            return False
+    return bool(dates or joining)
+
 
 def _is_card(text):
     digits = [int(c) for c in text if c.isdigit()]
@@ -157,7 +200,7 @@ def _spans(name, text):
     for match in COMPILED[name].finditer(text):
         end = match.end()
         # Already hidden. Looking again would read the rest of a long line once per match.
-        if end <= covered:
+        if end <= covered or name == "random token" and _is_name(text, match.start(), end):
             continue
         if name in WITH_VALUE:
             if "v" in match.re.groupindex:

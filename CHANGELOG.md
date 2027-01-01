@@ -259,3 +259,4 @@ Intended differences from the first four tools:
 - Saving rejects text that looks like a credential or an identity number.
 - The check for secrets also finds a value after an option such as `--password` or `--token`, and inside a tag such as `<password>`.
 - A proposal can no longer date a move to the trash far in the past, which skipped the wait of the retention period.
+- A long name of everyday words, dates and short numbers, such as `IMG_20261230_184512_HDR_panorama_edited_final2.jpg` or `Fix-The-Kitchen-Sink-Before-2027-01-15`, is no longer refused as a random token. A name with an unusual word or with four words in a row still is.
