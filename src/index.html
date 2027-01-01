@@ -1894,9 +1894,11 @@ async function projectSummary(name, box) {
       })
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
   })
+  const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
     others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
-    digest && others(digest), digest && !digest.confirmed && el('div', {className:'row'}, button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
+    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }

@@ -661,6 +661,10 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     # Only the user ends a hold, and only here.
     settled = writer == USER and last == "release"
     waited = digest.is_held(row)
+    # The rule of This week. Not for undo, which only brings back what was confirmed before.
+    # Without the hold: releasing one that was confirmed before confirms nothing.
+    if owns != ANY and before and digest.is_proposal(digest.unheld(before)) and not digest.is_proposal(row) and digest.source_changes(snapshot, before):
+        raise ValueError("A source of this digest changed or is gone, so it cannot be confirmed. Reject it and write a new one.")
     # Here, because a status, an undo and an instruction can each bring a draft into use.
     if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
         raise ValueError(UNCONFIRMED)
