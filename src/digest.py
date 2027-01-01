@@ -76,26 +76,25 @@ OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{w
           rf"|\b(?:[Tt]he|[Oo]ur|[Mm]y) {_RUNS} (?:now |currently )?(?:runs?|uses?|is on|are on|is built with) (?:on |with )?[A-Z]\w+ v?\d[\d.]*\s*(?:$|[,;)]|(?:in|on|for|now)\b)|\b[Ww]e are (?:now |still )?on (?!Line|Bus|Floor|Page|Level|Day|Week|Track|Route|Highway)[A-Z]\w+ v?\d[\d.]*(?=\s*(?:$|[,;)]|(?:in|for|now)\b))"
           rf"|(?:서버|앱|사이트|클러스터|백엔드|프론트|노트북|서비스)(?:은|는) .{{0,20}}?\d[\d.]*(?:을|를|으로|로|에서)? ?(?:쓴다|쓰고 ?있|사용 ?중|돌아간다|돌아가고 ?있|돌린다)"
           r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
-          rf"|\b[A-Z][a-z]+ (?:now |still )?(?:lives in|works (?:at|for)) [A-Z][^.;]{{0,30}}? with (?:his|her) "
           rf"|{_SELF}(?: am| is|['’]m) (?:now |currently |still )?employed (?:at|by) "
           rf"|{_SELF} (?:now |currently )?(?:have|has|holds?) an? (?:new )?{_POST} at [A-Z]"
           rf"|\b(?:[Mm]y|[Hh]is|[Hh]er) (?:current |new )?{_POST} at [A-Z][\w.]*(?: \w+){{0,2}} is\b"
           rf"|(?:{_SELF}|\b[Ww]e)(?: am| are| is|['’]m|['’]re)? (?:now |currently )?(?:plans?|planning) to [a-z]"
           rf"|(?:현재|지금) .{{0,20}}?에서 ?(?:일하고 ?있|근무)|(?:재직|근무) ?중(?:이다|이야|이에요|입니다|\s*(?:$|[.,]))|(?<![가-힣])[내제] 직장은 "
-          rf"|[할갈볼낼딸될릴칠킬꿀] (?:계획|예정)(?:이다|이야|이에요|입니다|\s*(?:$|[.,]))"
+          rf"|[{dates._L_ENDING}](?<![말일월철설술실별울텔])(?<!마을)(?<!가을) (?:계획|예정)(?:이다|이야|이에요|입니다|\s*(?:$|[.,]))"
           rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
           rf"|{_SELF} (?:now |currently |still )?(?:lives? in|works? (?:at|for)) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
 _MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline|interview|call with", "회의|미팅|면담|면접|상담|예약|약속|마감"
 # One that the user says is ahead of them, with or without its day. "I have a meeting template" is none.
 SOON = re.compile(
-    rf"\b(?:I|[Ww]e) have (?:an?|my|our) (?:[\w-]+ )?(?:{_MEETINGS})(?=\s*(?:$|[.,;]|(?:with|at|for|on|next|this|tomorrow|coming|soon)\b))(?![^.\n]{{0,60}}days\b)"
+    rf"\b(?:I|[Ww]e) have (?:an?|my|our) (?:[\w-]+ )?(?:{_MEETINGS})(?=\s*(?:$|[.,;]|(?:with|at(?! (?:\d|noon))|for|on|next|this|tomorrow|coming|soon)\b))(?![^.\n]{{0,60}}(?:days|mornings|afternoons|evenings)\b)"
     rf"|\b(?:[Mm]y|[Oo]ur|[Tt]he) (?:[\w-]+ )?(?:{_MEETINGS})(?: (?:with|for) [^,;:]{{1,30}}?)? is (?:next|this) (?:week\b|month\b|\w+day\b)"
     # "일에는 마감이 있다" is said of every time, so "있다" needs the time it is about.
-    rf"|(?:{_KO_MEETINGS})(?:이|가)? ?잡혀 ?있"
+    rf"|(?:{_KO_MEETINGS})(?:이|가)? ?잡혀 ?있(?:다|어|어요|음|습니다)(?![가-힣])"
     rf"|(?:내일|모레|오늘|이번 ?주|다음 ?주|[월화수목금토일]요일(?!마다))[^.\n]{{0,20}}?(?:{_KO_MEETINGS})(?:이|가)? ?있(?:다|어|어요|음|습니다)(?![가-힣])")
 # Without one of these no line can fit. For text in lower case, and English only at the start of a word: "app" is in "happen" too.
 # The first letters come first and Korean has its own pattern, because one pattern for all is several times slower.
-CUE = re.compile(rf"(?<![a-z])(?=[a-fhijlmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|employed|job|role|position|plan(?:s|ning)? to|{_MEETINGS})")
+CUE = re.compile(rf"(?<![a-z])(?=[a-fhijlmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|employed (?:at|by)|(?:job|role|position) at|plan(?:s|ning)? to|{_MEETINGS})")
 KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|재직|직장|계획|예정|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
 # What can be said of now without a number: a home, a job or a plan.
 NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무|employed|job|role|position|재직|직장|계획|예정")
