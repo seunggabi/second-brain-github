@@ -1795,6 +1795,15 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual(self.captures(), [("acme-new", 1)])
 
+    def test_an_exclusion_of_a_name_in_between_counts(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-mid", apply=True)
+        brain.move_project("acme-mid", "acme-new", apply=True)
+        self.config('{"exclude": ["acme-mid"]}')
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
     def test_only_a_rename_with_something_to_follow_is_kept(self):
         brain.remember("A note.", "acme")
         brain.move_project("acme", "acme-new", apply=True)

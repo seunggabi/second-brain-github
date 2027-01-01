@@ -1318,7 +1318,7 @@ def all_renames():
         for entries in data.values():
             for item in entries.values():
                 date.fromisoformat(item["at"])
-                if not isinstance(item["to"], list) or not all(isinstance(n, str) for n in item["to"]):
+                if not all(isinstance(names, list) and all(isinstance(n, str) for n in names) for names in (item["to"], item.get("via", []))):
                     raise ValueError
         return data
     return {}
@@ -1345,6 +1345,9 @@ def record_rename(source, target):
         whole, kept = all_renames(), {}
         data = whole.setdefault(own, {})
         for item in data.values():
+            # The names in between are kept, because an exclusion of any of them counts.
+            if source in item["to"]:
+                item["via"] = [*item.get("via", []), source]
             item["to"] = [target if t == source else t for t in item["to"]]
         item = data.setdefault(source.casefold(), dict(to=[]))
         item.update(to=[*item["to"], target], at=today.isoformat())
@@ -1582,13 +1585,14 @@ def may_send(file, item):
             return hold_back(file, item, "an earlier name of its project is excluded only in doubt")
         if project != item["project"]:
             about = brain.about_projects(snapshot)
-            names = (project, *other_names(project, about))
+            between = renames().get(item["project"].casefold(), {}).get("via", [])
+            names = (project, *between, *other_names(project, about))
             if any(name_excluded(n, sure_settings()) for n in names):
                 file.unlink(missing_ok=True)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
             # Without an alias the earlier name is not among the other names.
-            if left_out(project, about) or left_out(item["project"], about):
+            if any(left_out(n, about) for n in (project, item["project"], *between)):
                 return hold_back(file, item, "a folder in an exclusion may hold its project under the new name")
             if about.get(project, {}).get("archived"):
                 return hold_back(file, item, "its project is archived under the new name")
@@ -1645,7 +1649,9 @@ def settle(key, text=None):
         snapshot = store.load()
         project = followed(item["project"], snapshot, item["at"])[0]
         # save() leaves these out without a word, and the text would be gone.
-        if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and left_out(project, brain.about_projects(snapshot)):
+        between = renames().get(item["project"].casefold(), {}).get("via", [])
+        about = brain.about_projects(snapshot)
+        if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and any(left_out(n, about) for n in (project, *between)):
             raise ValueError(refusal["excluded"])
         if not sources.allowed(item["client"], project, sources.rules()):
             raise ValueError(refusal["rules"])
