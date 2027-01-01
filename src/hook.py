@@ -1007,8 +1007,7 @@ def save(client, job):
     def sending(*_):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
         # When it cannot be written, nothing is sent, and the file waits for the next start.
-        if unsent.exists():
-            replace(unsent, json.dumps(dict(json.loads(unsent.read_text("utf-8")), sent=True)), follow=False)
+        mark_sent(unsent, True)
 
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
@@ -1040,12 +1039,22 @@ def save(client, job):
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
-    except BaseException:
-        claim.unlink(missing_ok=True)
+    except BaseException as error:
+        try:
+            # GitHub surely saved nothing, so the next try needs no decision of the user. If this cannot be written, it does.
+            if type(error) in REFUSED and not sent:
+                with contextlib.suppress(OSError, ValueError):
+                    mark_sent(unsent, False)
+        finally:
+            claim.unlink(missing_ok=True)
         raise
 
 
 # ---- sessions that could not be saved ----
+
+# The exact types, because Unconfirmed is a RuntimeError too. Offline comes only from a read, here after a conflict.
+REFUSED = (RuntimeError, limits.RateLimited, store.Conflict, store.Offline)
+
 
 def destination():
     """Name the repository and the account that a session was meant for. It must never go to another one."""
@@ -1057,6 +1066,11 @@ def was_sent(file):
     with contextlib.suppress(OSError, ValueError, AttributeError):
         return json.loads(file.read_text("utf-8")).get("sent") is True
     return False
+
+
+def mark_sent(file, sent):
+    if file.exists():
+        replace(file, json.dumps(dict(json.loads(file.read_text("utf-8")), sent=sent)), follow=False)
 
 
 def to_review(file):

@@ -1299,6 +1299,27 @@ class UnsentTest(HookTest):
             hook.send_unsent()
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
+    def test_a_save_that_was_surely_refused_is_tried_again(self):
+        for error in (RuntimeError("refused"), store.Conflict("changed"), hook.limits.RateLimited(time.time() + 60)):
+            with self.subTest(type(error).__name__), patch.object(store, "RETRIES", 1):
+                self.offline(type(error).__name__)
+                self.lose(error, arrives=False)
+                self.assertFalse(hook.was_sent(*self.kept()))
+                before = len(self.saved())
+                hook.send_unsent()
+                self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (before + 1, [], []))
+
+    def test_a_refusal_does_not_hide_an_earlier_lost_answer(self):
+        self.offline()
+        self.lose()
+        self.purge()
+        # GitHub refuses already the read, so nobody knows more than before.
+        with patch.object(store, "load", side_effect=RuntimeError("refused")):
+            hook.send_unsent()
+        self.assertTrue(hook.was_sent(*self.kept()))
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+
     def test_nothing_of_an_excluded_project_stays_here(self):
         for prepare in (lambda: self.hooked("start"), lambda: os.environ.update(BRAIN_REPO="user/other"), lambda: None):
             for remove in (hook.send_unsent, hook.discard_excluded):
