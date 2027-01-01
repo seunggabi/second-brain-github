@@ -80,6 +80,17 @@ class DigestTest(DigestCase):
                     confirm()
             brain.set_status(made, "deprecated")
 
+    def test_a_confirmed_digest_that_was_held_is_released_after_its_source_changed(self):
+        first = self.save("roof is fixed")
+        self.save("roof has a new gutter")
+        made = self.propose()
+        brain.set_status(made, "active")
+        self.edit(made, status="draft", tags=[digest.HELD + "instructions"])
+        brain.set_status(first, "deprecated")
+        row = brain.review_held()["items"][0]
+        brain.settle_held([brain.Source(id=made, revision=row["revision"])], "release")
+        self.assertEqual(brain.get(made)["status"], "active")
+
     def test_a_confirmed_digest_can_still_go_back_after_its_source_changed(self):
         first = self.save("roof is fixed")
         self.save("roof has a new gutter")
