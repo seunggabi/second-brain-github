@@ -1008,6 +1008,8 @@
   "'Summary'": "'요약'",
   "'Summary of the project'": "'프로젝트 요약'",
   "'Digest'": "'요약본'",
+  "'Reject the one left out'": "'빠진 요약 거절'",
+  "`An older digest, ${digest.start} to ${digest.end}`": "`이전 요약, ${digest.start}부터 ${digest.end} 전까지`",
   "`Newest digest, ${digest.start} to ${digest.end}`": "`최근 요약, ${digest.start}부터 ${digest.end} 전까지`",
   "' (a proposal, not confirmed)'": "' (확인하지 않은 제안)'",
   "'No summary note yet. It is a note with the status Confirmed and these tags: '": "'아직 요약 기억이 없습니다. 상태가 확인됨이고 다음 태그가 있는 기억입니다: '",

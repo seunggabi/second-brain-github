@@ -939,7 +939,13 @@ The first command only shows what would happen. Name files or folders inside the
 - `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
 - Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.
 
-A file whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project`, or of the file under another name, saves it.
+A file whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. Without a path after the vault that brings back every note of the vault that you deleted for good, so name the one file:
+
+```sh
+.venv/bin/python src/cli.py obsidian ~/Vault ideas.md --include-deleted --apply
+```
+
+The program sees this in the Git history of your repository. An import into another `--project`, or of the file under another name, saves it.
 
 ## Notion
 
