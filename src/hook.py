@@ -618,11 +618,12 @@ def origins(client, payload, path):
     return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
-def remember(client, payload, found):
+def remember(client, payload, found, fresh=()):
     """Keep what the folders of a session are, without any text. Return whether a later end can know it.
 
     The client keeps the messages, and can hand them over again when the session was discarded and another folder has taken
     the place of an excluded one. found: facts_of() them, [] for one that nobody knows, or None when they cannot be read.
+    fresh: folders that this end was the first to note, so that what it finds out replaces its own [].
     """
     file = session_files(client, payload)[1].with_suffix(".was")
     before = earlier_facts(file) if file.exists() else {}
@@ -630,7 +631,8 @@ def remember(client, payload, found):
         # A damaged one stays, because a new one would hide that folders are missing in it.
         return False
     # A folder that the session has left counts again when its messages are taken again.
-    was = before if found is None else {**before, **joined({folder: facts for folder, facts in found.items() if facts or facts == [] and folder not in before}, file)}
+    was = before if found is None else {**before, **joined({folder: facts for folder, facts in found.items() if facts or facts == [] and folder not in before}, file),
+                                            **{folder: found[folder] for folder in fresh if found.get(folder)}}
     if found is not None and was == before:
         with contextlib.suppress(OSError):
             os.utime(file)
@@ -657,9 +659,7 @@ def earlier_facts(file):
 
 def note_folders(client, payload):
     """Note every folder that the records of a session name, for its later ends. Return noted() of those that the client names."""
-    own, before, found = named(client, payload), {}, []
-    with contextlib.suppress(RuntimeError, ValueError, OSError):
-        before = noted(own) if own else {}
+    own, found = named(client, payload), []
     try:
         for folder in dict.fromkeys(CWD.findall(records(client, payload))[::-1]):
             with contextlib.suppress(ValueError):
@@ -669,12 +669,20 @@ def note_folders(client, payload):
     except (RuntimeError, ValueError):
         # Without a transcript nothing was typed that a later end could take.
         pass
+    fresh = []
     if found is not None:
-        found = [f for f in found if os.path.isabs(f) and f not in before]
+        found = list(dict.fromkeys([*own, *filter(os.path.isabs, found)]))
+        earlier = earlier_facts(session_files(client, payload)[1].with_suffix(".was")) or {}
+        fresh = [f for f in found if f not in earlier]
+    # Their names first: when the time is over while the facts are asked for, they stay as not known.
+    remember(client, payload, None if found is None else dict.fromkeys(found, []))
+    before = {}
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        before = noted(own) if own else {}
+    if found:
         # Asking takes about 2 ms for each, and some clients wait 1.5 seconds. The user is asked about the others.
-        known = {**facts_of(found[:NAMED]), **before}
-        found = {folder: known.get(folder) or [] for folder in (*known, *own, *found)}
-    remember(client, payload, found)
+        known = {**facts_of([f for f in found if f not in before][:NAMED]), **before}
+        remember(client, payload, {folder: known.get(folder) or [] for folder in (*known, *found)}, fresh)
     return before
 
 
@@ -1732,9 +1740,11 @@ def run(client, event, stream):
             payload = dict(payload, cwd=os.environ.get("DEVIN_PROJECT_DIR"))
         if not any(payload.get(key) for key in ("session_id", "conversation_id", "sessionId")):
             return None
-        # First, because a folder can be on its way out, and because nothing below may end the event before this.
-        folders, before = (), note_folders(client, payload) if event in ("end", "prompt") else {}
+        folders, before = (), {}
         try:
+            if event in ("end", "prompt"):
+                # First, because a folder can be on its way out, and because nothing below may end the event before this.
+                before = note_folders(client, payload)
             folders = workspaces(client, payload)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
             if event == "start":
@@ -1748,7 +1758,7 @@ def run(client, event, stream):
                 return stop(client, payload, folders)
         except BaseException as error:
             # The conversation can continue in another folder, where a later event would save all of it.
-            block(client, payload, folders, isinstance(error, OSError))
+            block(client, payload, folders or named(client, payload), isinstance(error, OSError))
             raise
         missing = excluded.settings()[3]
         if missing and event in ("start", "end"):
