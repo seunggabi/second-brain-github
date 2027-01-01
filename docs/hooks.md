@@ -211,7 +211,7 @@ A folder that was deleted counts as unknown. If the last folder of the session w
 A Cursor conversation is saved only if `stop` ran after every message and every event was in the same single project. It is **never** saved after one of these:
 
 - An event in an excluded folder, in a workspace with more than one project, in another project or without a full path of a folder.
-- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done.
+- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done. A `stop` that comes again for the same turn counts once, because Cursor names the turn in `generation_id`. This computer keeps only a hash of it. Without that name a repeated `stop` counts for one new message, as in earlier versions.
 - An earlier message that was changed or removed, for example when you go back and edit it.
 - A transcript that is suddenly in another file, or one that is missing, damaged or larger than 4 MB at the end.
 

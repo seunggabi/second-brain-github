@@ -3434,6 +3434,56 @@ class UnsentTest(HookTest):
                         # Nobody knows which turns the events stood for.
                         self.assertEqual((len(self.saved()), [all(m in i["text"] for m in typed) for i in asked]), (before, [True]))
 
+    def test_a_repeated_event_stands_for_no_other_turn(self):
+        """Cursor names each turn. Its event must not count a message from a turn without one, which could be in an excluded folder."""
+        app, other = self.repository("app"), self.repository("b")
+        sound = json.dumps(dict(exclude=[other]))
+
+        def run(name, *events):
+            """Each event: (kind, number of messages in the transcript, turn, folder). Return how often each message was saved, and asked about."""
+            typed = [f"{name} message {n} " + "x" * 120 for n in range(4)]
+            for kind, count, turn, folder in events:
+                path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{name}.jsonl")
+                given = self.payload("cursor", conversation_id=name, workspace_roots=[folder], transcript_path=path, user_email="someone@example.com",
+                                     **{} if turn is None else dict(generation_id=turn))
+                self.config("{" if kind == "broken" else sound)
+                locked = patch.object(hook, "all_typed", side_effect=OSError("locked")) if kind == "unread" else contextlib.nullcontext()
+                with locked, patch.object(hook, "capture_on", return_value=True):
+                    self.call("cursor", dict(broken="stop", unread="stop").get(kind, kind), given) if kind != "end" else self.finish("cursor", **given)
+                    self.config(sound)
+                    hook.send_unsent()
+            self.assertNotIn("someone@example.com", "".join(p.read_text("utf-8") for p in self.folder.iterdir()))
+            return [[sum(m in text for text in texts) for m in typed[:events[-1][1]]] for texts in ([r["text"] for r in self.saved()], [i["text"] for i in hook.waiting()])]
+        none = [[0] * 2] * 2
+        # The second message is from a turn without an event in the excluded folder, and the event of the first turn comes again.
+        for name, *events in (("plain", ("stop", 1, "t1", app), ("stop", 2, "t1", app)),
+                              ("after a start", ("start", 0, None, app), ("stop", 1, "t1", app), ("stop", 2, "t1", app)),
+                              ("after a doubt", ("broken", 1, "t1", app), ("stop", 2, "t1", app)),
+                              ("in a doubt", ("stop", 1, "t1", app), ("broken", 2, "t1", app)),
+                              ("both in a doubt", ("broken", 1, "t1", app), ("broken", 2, "t1", app)),
+                              ("other project", ("stop", 1, "t1", app), ("stop", 1, "t1", self.repository("c")), ("stop", 2, "t2", app))):
+            with self.subTest(name):
+                self.assertEqual(run(name, *events, ("end", 2, None, app)), none)
+        for name, *events in (("its own event", ("stop", 1, "t1", app), ("stop", 2, "t2", other), ("stop", 3, "t3", app)),
+                              ("no event", ("stop", 1, "t1", app), ("stop", 3, "t3", app)),
+                              ("unknown once", ("stop", 1, "t1", app), ("broken", 2, "t2", other), ("stop", 3, "t3", app)),
+                              ("count gone", ("stop", 3, "t3", app))):
+            with self.subTest(name):
+                self.assertEqual(run(name, *events, ("end", 3, None, app)), [[0] * 3] * 2)
+        with self.subTest("older turn"):
+            self.assertEqual(run("older", ("stop", 1, "t1", app), ("stop", 2, "t2", app), ("stop", 3, "t1", app), ("end", 3, None, app)), [[0] * 3] * 2)
+        # Without trouble it is saved once: with repeated events, and when the next message is there before the event comes again.
+        once = [[1] * 3, [0] * 3]
+        for name, turns in (("named", ("t1", "t2", "t3")), ("unnamed", (None,) * 3), ("damaged", (5, "", ["t"])), ("partly", (None, "t2", "t3"))):
+            for first in ("stop", "broken"):
+                for twice in (False, True):
+                    with self.subTest(name, first=first, twice=twice):
+                        events = [(first if n == 0 else "stop", n + 1, turn, app) for n, turn in enumerate(turns) for _ in range(1 + twice)]
+                        self.assertEqual(run(f"{name} {first} {twice}", *events, ("end", 3, None, app)), once)
+        with self.subTest("the next message is there already"):
+            events = [("stop", count, turn, app) for count, turn in ((1, "t1"), (2, "t1"), (2, "t2"), (3, "t2"), (3, "t3"))]
+            self.assertEqual(run("early", *events, ("end", 3, None, app)), once)
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
