@@ -937,13 +937,24 @@ def blocked(client, payload):
     return session_files(client, payload)[1].with_suffix(".blocked")
 
 
-def block(client, payload):
+def held(file, folders):
+    """Tell whether the folders leave this session out only in doubt. As in may_send, it is then not deleted."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+        listed = sure_settings()
+        return (any(map(excluded, folders)) and not any(excluded(f, listed) for f in folders)
+                and not kept_out(json.loads(file.read_text("utf-8")), listed))
+    return False
+
+
+def block(client, payload, folders=()):
     """Never save this conversation: Cursor's transcript does not show which text came from which folder, and Devin has none."""
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
-        for kept in (".prompts", ".unsent"):
-            session_files(client, payload)[2].with_suffix(kept).unlink(missing_ok=True)
+        file = session_files(client, payload)[2]
+        file.with_suffix(".prompts").unlink(missing_ok=True)
+        if not held(file.with_suffix(".unsent"), folders):
+            file.with_suffix(".unsent").unlink(missing_ok=True)
 
 
 def prompts(client, payload):
@@ -1578,7 +1589,7 @@ def run(client, event, stream):
             if event == "start" and (note := shared_note()):
                 write_log(client, event, note)
             if not folders or any(excluded(f) for f in folders):
-                return block(client, payload)
+                return block(client, payload, folders)
             if event == "stop":
                 return stop(client, payload, folders)
         except BaseException:

@@ -302,6 +302,37 @@ print(hook.raw_settings()["exclude"])"""))
         (self.base / "profiles/work/hooks.shared.json").write_text('{"hooks": "q", "shared": [["a"]], "doubt": [{}]}')
         self.assertIn("both", run("hook.shared_note(); hook.doubted(); print(hook.raw_settings()['exclude'])"))
 
+    def test_a_cursor_or_devin_session_in_a_folder_left_out_in_doubt_keeps_what_waits(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        (self.base / "hooks.json").write_text('{"exclude": ["a"]}')
+        (self.home / "a").mkdir()
+
+        def run(*arguments, **given):
+            done = self.run_python(*arguments, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes", DEVIN_PROJECT_DIR=str(self.home / "a"), **given)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+        run("-c", "import hook; hook.configure(include='a')")
+        for client in ("cursor", "devin"):
+            with self.subTest(client):
+                # The record of the version before, so the exclusion counts again only in doubt.
+                (self.base / "profiles/work/hooks.shared.json").write_text('["a"]')
+                payload = json.dumps(dict(session_id=client, **(dict(workspace_roots=[str(self.home / "a")]) if client == "cursor" else {})))
+                file = Path(run("-c", f"import hook, json; print(hook.session_files({client!r}, json.loads({payload!r}))[2])")).with_suffix(".unsent")
+                item = dict(client=client, text="x", project="p", folder=str(self.home), folders=[str(self.home)], at="2027-01-01T00:00:00")
+
+                def end():
+                    file.write_text(json.dumps(item))
+                    # A session that was turned away once is not looked at again.
+                    for mark in file.parent.glob("*.blocked"):
+                        mark.unlink()
+                    run("hook.py", "--client", client, "--event", "end", input=payload)
+                    return file.exists()
+                self.assertTrue(end())
+                # Excluded by the user in the program, it goes as before.
+                run("-c", "import hook; hook.configure(exclude='a')")
+                self.assertFalse(end())
+                run("-c", "import hook; hook.configure(include='a')")
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)
