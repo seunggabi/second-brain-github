@@ -105,6 +105,9 @@ class World(test_hook.HookTest):
                 store_of = self.home / f"{value}.git"
                 self.worktree(self.home / "trees" / "side", "side", store_of)
                 (store_of / "config").write_text("[core]\n\tbare = true\n")
+            elif step == "link":
+                for at, to in value:
+                    (self.home / at).symlink_to(self.home / to)
             elif step == "remove":
                 # Out of the way, as a removed worktree or a disk that is not plugged in.
                 (self.home / value).rename(self.home / f"away-{self.turn()}")
@@ -594,6 +597,13 @@ TABLE = [
         ("approve", "tools"): "error", ("list",): "broken", ("add", "new"): "refused"}) for text in ("", "[]", "null", '{"exclude": "acme"}')),
     Row("a folder with .git at the end", dict(exclude=["bare"]), {("recall", "work/bare.git"): "no", ("capture", "work/bare.git"): "no"}, repositories=("work/bare.git",)),
     Row("the name of a link", dict(exclude=["short"]), {("recall", "short", "acme"): "no", ("capture", "short"): "no", ("recall", "work/acme"): "yes"}),
+    # A link that leads to another link (#309).
+    Row("the name of a link in the middle", dict(exclude=["second"]), {
+        ("recall", "first", "acme"): "no", ("capture", "first/docs"): "no", ("recall", "second", "acme"): "no", ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes"},
+          steps=(("link", (("second", "work/acme"), ("first", "second"))),)),
+    Row("a link inside an excluded folder that leads out of it", dict(exclude=["~/clients"]), {
+        ("recall", "way", "tools"): "no", ("capture", "way"): "no", ("recall", "work/tools"): "yes", ("capture", "work/tools"): "yes"},
+          steps=(("link", (("clients/out", "work/tools"), ("way", "clients/out"))),)),
     Row("only the first name of a waiting session", dict(exclude=["zeta"], projects={"~/work/tools": "open"}), {("waiting", "zeta", "work/tools"): "deleted: send discard crowd review; stays: turn away"}),
     in_profile("the first name is left out, the later one only in doubt", dict(exclude=["open", "zeta"]), {("waiting", "zeta", "work/tools"): "deleted"},
       ("own", dict(exclude=[], projects={"~/work/tools": "open"})), ("record", ["open"])),

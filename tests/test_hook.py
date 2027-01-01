@@ -2633,7 +2633,11 @@ class UnsentTest(HookTest):
         (bare / "config").write_text("[core]\n\tbare = true\n")
         link, away = self.home / "way", self.home / "away"
         link.symlink_to(inner)
-        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (side, side, "secret", True))]
+        # A link that leads to another one.
+        first, second = self.home / "first", self.home / "second"
+        second.symlink_to(inner)
+        first.symlink_to(second)
+        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (first / "docs", second, "second", False), (first / "docs", second, str(second), False), (side, side, "secret", True))]
         for number, (client, at, goes, entry, again) in enumerate((*cases, *((c, side, side, "secret", False) for c in hook.CLIENTS if c not in hook.RECALL_ONLY))):
             for kept_facts in (True, False):
                 name, text = f"{number}-{kept_facts}", f"{ONE} {TWO} {number} {kept_facts}"
@@ -2657,8 +2661,8 @@ class UnsentTest(HookTest):
                         goes.mkdir()
                     self.config(json.dumps(dict(exclude=[entry])))
                     hook.send_unsent()
-                    # Without the facts nobody can tell, so the page asks.
-                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts else [(True, False)]))
+                    # Without the facts nobody can tell, so the page asks. What is left of the links still tells the path.
+                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts or entry == str(second) else [(True, False)]))
                     for item in hook.waiting():
                         hook.settle(item["key"])
                     if again:

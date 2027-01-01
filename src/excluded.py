@@ -438,9 +438,20 @@ def facts(folder):
     """Return (places, names) by which an entry can leave out a folder: its own, and those of its repositories and links."""
     given, folder, (root, project) = Path(folder), resolved(folder), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
-    # A folder opened through a symbolic link also goes by the name of the link.
-    links = [p for p in (given, *given.parents) if p.is_symlink()]
-    return [[str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
+    # A folder opened through symbolic links also goes by the name and the place of each.
+    ways, links = spellings(given)
+    return [[str(same_case(p)) for p in dict.fromkeys((folder, *roots, *ways))], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
+
+
+def spellings(path):
+    """Return (the path as it is given and after each link in it, these links)."""
+    ways, links = [path], []
+    # A real path has fewer: the system stops at 40 links or earlier.
+    while len(links) < 40 and (link := next((p for p in (*reversed(path.parents), path) if p.is_symlink()), None)):
+        links.append(link)
+        path = Path(os.path.normpath(link.parent / os.readlink(link))) / path.relative_to(link)
+        ways.append(path)
+    return ways, links
 
 
 def matched(places, known, listed):
