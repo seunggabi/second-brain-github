@@ -1645,6 +1645,12 @@ class UnsentTest(HookTest):
             self.offline("s3")
             self.assertEqual((len(self.kept()), file.exists()), (1, False))
 
+    def test_a_refusal_in_the_future_does_not_count(self):
+        self.offline()
+        for at, counts in ((5, 5), (time.time() + 9999, 0), ("x", 0), (None, 0)):
+            hook.note(*self.kept(), refused=at)
+            self.assertEqual(hook.refused_at(*self.kept()), counts)
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

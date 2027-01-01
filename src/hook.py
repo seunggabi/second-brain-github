@@ -1092,7 +1092,9 @@ def was_sent(file):
 def refused_at(file):
     """Return when this session was refused last, or 0."""
     with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
-        return float(json.loads(file.read_text("utf-8")).get("refused", 0))
+        at = float(json.loads(file.read_text("utf-8")).get("refused", 0))
+        # After a change of the clock a later time would keep this one last for good.
+        return at if at <= time.time() else 0
     return 0
 
 
