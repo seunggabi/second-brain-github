@@ -69,10 +69,22 @@ The text is saved again in these cases, because nothing tells that it was delete
 - The note was captured by a version before this one, and the record on this computer is gone.
 - The Git history was erased, or the notes were moved to another repository, and the record is gone.
 - A fork on another computer, or after 180 days, holds messages from a note that starts with `Later messages`. A name for that note could only come from its text, and a short text could be guessed from it.
-- A fork in another client. It is a session of its own, and the hooks do not know where it came from.
+- A fork in Cursor or Devin, or one in Claude Code or Codex whose transcript does not name the other session. The hooks do not know where it came from.
 - The repository has the original format, without a trash and a file for each note, and the record is gone.
 
 If that happens, delete the note again. To keep a project out for good, [leave it out](#leave-projects-out).
+
+## When a saved session goes on
+
+What is new in a saved session becomes a note of its own that starts with `Later messages`, when the session ends again. This computer keeps a list of hashes of the messages that it took, so this asks nothing and the first note stays as it is. It holds for Claude Code, Codex, Devin and OpenCode.
+
+- A session that was only opened again makes no note. Less than 100 characters wait until there is more. If the session never goes on, they are not saved.
+- What you discarded or deleted for good is on the list too, so it does not come back. A message with the same words as an earlier one of the session counts as taken.
+- **Forks in Claude Code and Codex** leave out what the other session took, if the transcript names that session. We know the field of Codex from its source code. For Claude Code it was not checked with a real fork. If it is not named, the fork can save the last messages once more.
+- **Devin** names no transcript, so a short new message stays in the `.prompts` file until the next end or for a week.
+- **Scripts** that go on with one session again and again, such as with `--resume`, can make a note for each run with a long prompt. That was not tried. Leave such a project [out](#leave-projects-out) if you do not want them.
+- **Cursor:** a saved session is not captured again. After its end nothing shows in which folder later messages were typed.
+- **Sessions saved before this version** have no such list. They are treated as in the next part.
 
 ## When a saved session goes on without its record
 
@@ -80,23 +92,23 @@ The record of a saved session is missing on another computer, or after the folde
 
 - If the notes hold all of them, nothing is saved again.
 - If not, the first message that they do not hold and all that follow it wait for your decision in the dashboard. They are not saved by themselves, because a later part that you deleted for good looks the same as new text. What you approve becomes a note of its own that starts with `Later messages`.
-- The same happens when a damaged note file was mended and the session went on meanwhile, and in OpenCode when only the list of saved messages is gone, for example after 180 days.
-- If you shortened a text before you saved it from the review, the part you took out is asked about once more.
+- A long message that is saved already is left out also behind a new one. A short one is shown, because it can be a new answer with the same words.
+- The same happens when a damaged note file was mended and the session went on meanwhile, and when only the list of taken messages is gone, for example after 180 days or for a session from before this version. If its note is not in the repository then, the session waits for your decision too, because it may have been deleted or left out by a rule. Here a short new message is asked about as well: this end starts the list anew, so the message would be lost.
+- If you shortened the first text of a session before you saved it from the review, the part you took out is asked about once more. Of a later part it is not, as long as the last three messages hold all of it.
 - A message of which no version of the note holds the exact words counts as new, for example after many changes or when the note was merged into another one. If you discard it, this computer does not ask about it again.
 - As in every note, only the last three messages are looked at. A message that only repeats an earlier one, with nothing new before it, counts as saved.
 
 What is not saved:
 
-- **Claude Code, Codex and Devin on the same computer:** a session that was saved here is not captured again when it goes on, so what comes later is not saved. Only OpenCode keeps later parts there.
 - **Cursor:** without its record nothing shows in which folder the messages were typed, so the session is not saved any more.
-- **OpenCode, after you discarded a session or while it waits for you:** if the list of its messages is gone, its next end saves nothing, and `hooks.log` says so. What comes after that is saved.
+- **After you discarded a session or while it waits for you:** if the list of its messages is gone, its next end saves nothing, and `hooks.log` says so. What comes after that is saved.
 
 ## Review before saving
 
 Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Settings** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
 
 - The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
-- A session that waits, was saved or was discarded is not captured again when it ends another time.
+- A session that waits, was saved or was discarded is not captured again when it ends another time. Only [what is new in it](#when-a-saved-session-goes-on) is.
 - The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it, without a time limit.
 - **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
 - Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
@@ -117,7 +129,7 @@ Turn recall on with `setup --recall-in gemini,copilot,devin,opencode` (any of th
 - **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, what came later goes into a second note that starts with `Later messages`. The first note stays as it is. Without the list of what was saved, the new messages [wait for your decision](#when-a-saved-session-goes-on-without-its-record). As in every note, only the last three messages are kept, and very short ones wait until there is more. A fork saves only what the session it came from did not save, as [described above](#after-a-note-was-deleted-for-good). A session that you delete before is not saved.
 - **Text that counts as typed in OpenCode:** the user messages of the session. Text that a command or another plugin sends as your message is among them, because OpenCode does not mark it.
 - **A session that moved to another folder** in OpenCode is not saved, because its messages name no folder.
-- **When Devin saves:** its events name no transcript. So each prompt is checked at once, and only what capture would save of the last 3 messages stays in `~/.second-brain-github/hooks`, readable only for your account. A message with a secret is never written. The file goes when the session ends or you use `--no-capture`. If Devin reported no end, the next session of any client with these hooks removes it once it is a week old. Uninstall names what is left and asks. Cloud sessions of Devin report none, so they are not saved.
+- **When Devin saves:** its events name no transcript. So each prompt is checked at once, and only what capture would save of the last 3 messages stays in `~/.second-brain-github/hooks`, readable only for your account. A message with a secret is never written. The file goes when the session ends, except for what is too short yet [in a saved session that goes on](#when-a-saved-session-goes-on), or when you use `--no-capture`. If Devin reported no end, the next session of any client with these hooks removes it once it is a week old. Uninstall names what is left and asks. Cloud sessions of Devin report none, so they are not saved.
 - **Devin and excluded folders:** after one event in an excluded folder, the whole session is never saved, as in Cursor.
 - **Devin after a compaction:** its pages name no way to add notes at that moment, so they come with your next prompt. For this, recall also runs a short program at every prompt, and capture runs another one.
 - **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there when the event names no transcript, as in the documented input of Devin, so nothing is recalled twice.

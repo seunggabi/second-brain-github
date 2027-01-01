@@ -991,9 +991,9 @@ def drop_old_files():
 
 def prompt(client, payload, folders):
     """Keep what capture would save of one message until the session of Devin ends. The message itself is never written."""
-    file, claim = prompts(client, payload), session_files(client, payload)[2]
+    file = prompts(client, payload)
     project, message = common_project(folders), payload.get("prompt")
-    if blocked(client, payload).exists() or claim.exists() and claim.read_text("utf-8") or not isinstance(message, str):
+    if blocked(client, payload).exists() or not isinstance(message, str):
         return
     if not project or not sources.allowed(client, project_for(folders[0]), sources.rules()):
         return
@@ -1087,7 +1087,7 @@ def keep_told(file, told):
 def untell(item):
     """Take the messages of a session that was not saved out of .had, so that a later end or a fork can save them."""
     # One that was sent may have arrived and been deleted for good since.
-    if item.get("client") == "opencode" and item.get("had") and not item.get("sent"):
+    if item.get("had") and not item.get("sent"):
         file = home() / "hooks" / item["had"]
         left = (told_in(file) or set()) - set(item["marks"])
         if item["first"] and not left:
@@ -1100,15 +1100,34 @@ def untell(item):
 
 def end(client, payload, folders):
     # Two ends of one session at the same moment would both take the same messages.
-    with store.locked(home() / "hooks" / "had") if client == "opencode" else contextlib.nullcontext():
+    with store.locked(home() / "hooks" / "had") if client != "cursor" else contextlib.nullcontext():
         take(client, payload, folders)
+
+
+def origins(client, payload, path):
+    """Return the sessions that this one was forked from, as far as the client names them."""
+    if client == "opencode":
+        return payload.get("forks") or ()
+    if client not in ("claude", "codex"):
+        return ()
+    found, name = [], "sessionId" if client == "claude" else "forked_from_id"
+    with open(path, "rb") as file:
+        # The copied records come first.
+        for line in file.read(1_000_000).split(b"\n"):
+            # Only the field of the record itself: the result of a tool can hold one of another session.
+            with contextlib.suppress(ValueError, KeyError, AttributeError, RecursionError):
+                if name.encode() in line:
+                    row = json.loads(line)
+                    found.append((row if client == "claude" else row["payload"] if row.get("type") == "session_meta" else {}).get(name))
+    return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
 def take(client, payload, folders):
     key, remembered, claim = session_files(client, payload)
-    # A session of OpenCode goes on after a quiet time. .had names the messages that an earlier end took.
+    # A session can go on after its end. .had names the messages that an earlier end took. Cursor shows no folder then.
     had = claim.with_suffix(".had")
-    later = client == "opencode" and (had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
+    # Of other clients than OpenCode, a first part that is not saved yet is taken anew with what came since.
+    later = client != "cursor" and (client == "opencode" and had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
     if not later and taken(claim):
         return
     project = common_project(folders)
@@ -1138,8 +1157,8 @@ def take(client, payload, folders):
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
     told, forked, size, known = set(), [], 0, False
-    if client == "opencode":
-        told = told_in(had)
+    if client != "cursor":
+        told = told_in(had) if later or client == "opencode" else set()
         if told is None and later and messages:
             if with_user(claim) or not claim.exists() or claim.read_text("utf-8") != "saved":
                 # The user decides or has decided on it. Nothing tells which of these were in it, so this end only notes them.
@@ -1150,7 +1169,7 @@ def take(client, payload, folders):
         told = told or set()
         if not later:
             # A fork starts with the messages of the session that it came from.
-            for origin in payload.get("forks") or ():
+            for origin in origins(client, payload, real):
                 file = session_files(client, dict(session_id=origin))[2].with_suffix(".had")
                 if (marks := told_in(file)) is None:
                     forked.append(file.stem)
@@ -1175,7 +1194,7 @@ def take(client, payload, folders):
         claim = claim.with_name(f"{key}.saved")
         if taken(claim):
             return
-    first = "Later messages from an OpenCode session" if later else f"Last messages from a {CLIENTS[client]} session"
+    first = f"Later messages from a{'n' * (client == 'opencode')} {CLIENTS[client]} session" if later else f"Last messages from a {CLIENTS[client]} session"
     text = f"{first} on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
@@ -1196,7 +1215,7 @@ def take(client, payload, folders):
         if raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
-            if client == "opencode":
+            if client != "cursor":
                 keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
@@ -1207,7 +1226,7 @@ def take(client, payload, folders):
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
-        if client == "opencode":
+        if client != "cursor":
             keep_told(had, taken_now)
         # After that, because it can take marks of this session out again.
         try:
@@ -1225,12 +1244,25 @@ def take(client, payload, folders):
         raise
 
 
+def drop_prompts(claim):
+    """Drop the kept messages of Devin, unless one came after the last part that was taken. It waits for the next end."""
+    file, told = claim.with_suffix(".prompts"), told_in(claim.with_suffix(".had")) or set()
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        # As extract() reads them: one that was cut can end with a space.
+        taken_rows = [digest_of(" ".join(r["message"]["content"].split())) in told for r in json.loads(file.read_text("utf-8"))["rows"]]
+        if taken_rows and not taken_rows[-1]:
+            return
+    file.unlink(missing_ok=True)
+
+
 def end_devin(client, payload, folders):
     """Drop the kept messages unless a worker is saving them. After a failure they stay for the next end."""
     end(client, payload, folders)
     claim = session_files(client, payload)[2]
-    if not claim.exists() or claim.read_text("utf-8"):
+    if not claim.exists():
         prompts(client, payload).unlink(missing_ok=True)
+    elif claim.read_text("utf-8"):
+        drop_prompts(claim)
 
 
 def note_id(client, key):
@@ -1262,15 +1294,27 @@ def split(text):
     return first, [line.removeprefix("- ") for line in rest.split("\n") if line.strip()]
 
 
-def saved_parts(snapshot, client, key):
-    """Return the notes of a session, also those in the trash, and every message that a version of them held."""
+def saved_parts(snapshot, client, key, messages):
+    """Return every message that a note of this session held, in any version and also in the trash.
+
+    messages: what the session holds now. A later part with some of these counts as saved whole, also if the user
+    shortened it before.
+    """
     def versions(row):
         return [*(h["before"]["text"] for h in row["history"]), row["text"]]
-    own, source, start = note_id(client, key), source_of(client, key), f"{client}-session:{LATER}"
-    # The key of a later part comes from the messages that it was saved with.
-    parts = [r for r in snapshot.entries.values() if r["id"] == own or r.get("source") == source
-             or str(r.get("source")).startswith(start) and r["source"] == source_of(client, later_key(key, split(versions(r)[0])[1]))]
-    return parts, {m for r in parts for text in versions(r) for m in split(text)[1]}
+
+    def names(part):
+        # Before LATER there was only the hash.
+        return {source_of(client, k) for k in (later_key(key, part), later_key(key, part).removeprefix(LATER))}
+    own, source, held = note_id(client, key), source_of(client, key), set()
+    # An end takes no more than MESSAGES. A longer text that the user approved is known by its first version.
+    now = {s: messages[i:j] for j in range(len(messages) + 1) for i in range(max(0, j - MESSAGES), j) for s in names(messages[i:j])}
+    for row in snapshot.entries.values():
+        name = str(row.get("source"))
+        if (row["id"] == own or name == source or name in now
+                or name.startswith(f"{client}-session:") and name in names(split(versions(row)[0])[1])):
+            held.update(now.get(name, ()), *(split(text)[1] for text in versions(row)))
+    return held
 
 
 def save(client, job):
@@ -1308,13 +1352,16 @@ def save(client, job):
             if not own:
                 return None, {}
             first, messages = split(job["text"])
-            _, held = saved_parts(snapshot, client, job["key"])
-            # With all that follows the first new one: a short answer can be the same as an earlier one.
+            held = saved_parts(snapshot, client, job["key"], messages)
+            # With what follows the first new one: a short answer can be the same as an earlier one, a long message hardly.
             new = messages[next((i for i, m in enumerate(messages) if m not in held), len(messages)):]
+            held = {m for m in held if len(m) >= SESSION_MINIMUM}
+            new = [m for m in new if m not in held]
             if not new:
                 return None, {}
             lines = job["text"].split("\n")
             lines = lines[next(i for i, line in enumerate(lines) if line.removeprefix("- ") == new[0]):]
+            lines = [line for line in lines if line.removeprefix("- ") not in held]
             rest.update(key=later_key(job["key"], new), text="\n".join([first.replace("Last", "Later", 1), *lines] if first else lines))
             if any(r.get("source") == source_of(client, rest["key"]) for r in snapshot.entries.values()):
                 return None, {}
@@ -1340,8 +1387,10 @@ def save(client, job):
         if sent:
             return "ask", {}
         # Last, because it asks GitHub.
-        if job.get("known") or any(deleted_for_good(snapshot, client, k) for k in keys):
+        if any(deleted_for_good(snapshot, client, k) for k in keys):
             return "purged", {}
+        if job.get("known"):
+            return "missing", {}
         new = store.new_entry(rest.get("text", job["text"]), job["project"], source=source_of(client, rest["key"]) if rest else source)
         row = {**new, "id": own if own and not rest else new["id"],
                "tags": ["auto-capture"],
@@ -1352,7 +1401,7 @@ def save(client, job):
         guard.check(job["text"], job["project"])
         with store.checked(sending):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
-        if result in ("ask", "purged", "damaged", "goes_on") and not unsent.exists():
+        if result in ("ask", "purged", "missing", "damaged", "goes_on") and not unsent.exists():
             # The disk was full when the session ended, or an exclusion removed the file since then.
             if not (kept := job.get("kept")) or kept_out(kept):
                 result = "excluded"
@@ -1375,16 +1424,17 @@ def save(client, job):
                 replace(part.with_suffix(".review"), json.dumps(item), follow=False)
                 part.write_text("waiting", "utf-8")
             result = None
-        if result == "purged":
-            note(unsent, why="purged")
-        if result in ("ask", "purged"):
+        if result in ("purged", "missing"):
+            note(unsent, why=result)
+        if result in ("ask", "purged", "missing"):
             return to_review(unsent)
         if result == "wait":
             claim.unlink(missing_ok=True)
             return "excluded"
         claim.write_text("saved", "utf-8")
-        for kept in (".path", ".prompts", ".unsent"):
+        for kept in (".path", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
+        drop_prompts(claim)
         return result
     except BaseException as error:
         try:
