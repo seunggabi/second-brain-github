@@ -1931,6 +1931,26 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), self.kept()), ([], []))
 
+    def test_a_name_in_doubt_keeps_more_sessions_than_the_limit(self):
+        # Only the notes say that tools was called acme before.
+        self.project = self.home / "work" / "tools"
+        (self.project / ".git").mkdir(parents=True)
+        brain.remember("A note.", "tools")
+        organize.set_project("tools", "The tools.", aliases=["acme"], apply=True)
+        self.config('{"exclude": ["acme"]}')
+        with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"), patch.object(hook, "UNSENT", 3):
+            waiting = lambda: len(list((hook.home() / "hooks").glob("*.unsent")))
+            hook.configure(include="acme")
+            # The record of the version before, so the exclusion counts again only in doubt.
+            (hook.home() / "hooks.shared.json").write_text('["acme"]')
+            for number in range(5):
+                self.offline(f"s{number}", f"{ONE} {TWO} {number}")
+            self.assertEqual(waiting(), 5)
+            # The user decides, and the limit holds again.
+            hook.configure(include="acme")
+            self.offline("last", f"{ONE} {TWO} last")
+            self.assertEqual(waiting(), 3)
+
     def test_a_session_follows_a_project_without_a_description(self):
         brain.remember("A note.", "acme")
         self.offline()

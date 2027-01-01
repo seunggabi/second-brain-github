@@ -1198,6 +1198,7 @@
   "This memory changed elsewhere. Read it again before undoing.": "Este recuerdo cambió en otro lugar. Léelo otra vez antes de deshacer.",
   "This memory changed elsewhere. Refresh before editing.": "Este recuerdo cambió en otro lugar. Actualiza antes de editar.",
   "This memory changed elsewhere. Review it again.": "Este recuerdo cambió en otro lugar. Revísalo otra vez.",
+  "This project has or had the name \"{}\" too, and that name is excluded now. To save this, change what the session hooks leave out. Otherwise discard it.": "Este proyecto también tiene o tuvo el nombre «{1}», y ese nombre está excluido ahora. Para guardar esto, cambia lo que excluyen los hooks de sesión. Si no, descártalo.",
   "This project is excluded, so the capture can only be discarded.": "Este proyecto está excluido, así que la captura solo se puede descartar.",
   "This source is reserved for digests, imports and captures. Use another one.": "Esta fuente está reservada para compendios, importaciones y capturas. Usa otra.",
   "This task would wait for itself, directly or through other tasks.": "Esta tarea se esperaría a sí misma, directamente o a través de otras tareas.",

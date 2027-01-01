@@ -394,6 +394,14 @@ print('a' in hook.sure_settings()[0])"""), "False")
         self.run_python("hook.py", "--client", "claude", "--event", "start", input=payload, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         self.assertIn("hooks.json is not valid", (self.base / "profiles/work/hooks.log").read_text().splitlines()[-1])
 
+    def test_the_log_names_the_shared_file_that_stops_a_profile(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        (self.base / "hooks.json").write_text("{")
+        payload = json.dumps(dict(session_id="s", cwd=str(self.home), source="startup"))
+        self.run_python("hook.py", "--client", "claude", "--event", "start", input=payload, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        line = (self.base / "profiles/work/hooks.log").read_text().splitlines()[-1]
+        self.assertIn(f"The shared file {self.base / 'hooks.json'} is not valid", line)
+
     def test_a_broken_list_stops_a_cursor_or_devin_session_and_keeps_what_waits(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
         (self.base / "profiles/work/hooks.json").write_text("{")

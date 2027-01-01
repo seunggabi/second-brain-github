@@ -1578,7 +1578,9 @@ def waits_in_doubt(file):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         item = json.loads(file.read_text("utf-8"))
         items, listed = (item, dict(item, project=name_now(item))), sure_settings()
-        return any(map(kept_out, items)) and not any(kept_out(i, listed) for i in items)
+        # Only GitHub knows the earlier names of its project, so each name in doubt can be one of them.
+        unknown = any(not is_path(e) for e in doubted())
+        return (unknown or any(map(kept_out, items))) and not any(kept_out(i, listed) for i in items)
     return False
 
 
@@ -1805,6 +1807,20 @@ def waiting():
     return sorted(found, key=lambda i: i["at"])
 
 
+def other_name_out(item, snapshot):
+    """Say why a waiting session cannot be saved although no entry names its project: another name of it is excluded. Else ''."""
+    import brain
+
+    project, about = followed(item["project"], snapshot, item["at"])[0], brain.about_projects(snapshot)
+    name = next((n for n in other_names(project, about) if name_excluded(n)), "")
+    if not name and project != item["project"]:
+        # save() leaves these out without a word, and the text would be gone.
+        between = renames().get(item["project"].casefold(), {}).get("via", [])
+        name = next((n for p in (project, *between) for n in (p, *other_names(p, about)) if True in project_exclusion(n)), "")
+    return name and (f'This project has or had the name "{name}" too, and that name is excluded now. To save this, change what '
+                     "the session hooks leave out. Otherwise discard it.")
+
+
 def settle(key, text=None):
     """Save the text that the user approved, or discard the capture when there is none. Later end events do nothing."""
     item = next((i for i in waiting() if i["key"] == key), None)
@@ -1815,15 +1831,12 @@ def settle(key, text=None):
     refusal = dict(excluded="This project is excluded, so the capture can only be discarded.",
                    rules="Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
     if text is not None:
-        import brain
-
         snapshot = store.load()
         project = followed(item["project"], snapshot, item["at"])[0]
-        # save() leaves these out without a word, and the text would be gone.
-        between = renames().get(item["project"].casefold(), {}).get("via", [])
-        about = brain.about_projects(snapshot)
-        if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and any(left_out(n, about) for n in (project, *between)):
+        if item["excluded"]:
             raise ValueError(refusal["excluded"])
+        if why := other_name_out(item, snapshot):
+            raise ValueError(why)
         if not sources.allowed(item["client"], project, sources.rules()):
             raise ValueError(refusal["rules"])
         if not text.strip():
@@ -1857,7 +1870,7 @@ def described(error):
     """Say where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
-    ours = (type(error) in (RuntimeError, ValueError, store.Conflict, store.Offline, limits.RateLimited)
+    ours = (type(error) in (RuntimeError, ValueError, Waits, store.Conflict, store.Offline, limits.RateLimited)
             and where in ("hook.py", "store.py", "limits.py", "guard.py", "sources.py"))
     detail = f": {error}" if ours else ""
     return f"{type(error).__name__} at {where}:{frame.lineno}{detail}"

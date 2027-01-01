@@ -68,7 +68,7 @@ def show(allow=None, apply=False):
     snapshot = store.load()
     # The rules can name a project without notes, or in another spelling.
     hidden = organize.excluded({*(p for r in brain.live(snapshot) for p in brain.projects_of(r)),
-                                *(name for _, name in (*(given or ()), *(wanted or ())) if name != "*")})
+                                *(name for _, name in (*(given or ()), *(wanted or ())) if name != "*")}, snapshot)
     projects = sorted({p for r in brain.live(snapshot) for p in brain.projects_of(r)} - hidden)
     flows = [dict(source=provider, project=project, now=now, then=then) for provider in PROVIDERS for project in projects
              if (now := allowed(provider, project, given)) != (then := allowed(provider, project, wanted)) or allow is None and not now]

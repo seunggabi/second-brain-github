@@ -193,7 +193,8 @@ class World(test_hook.HookTest):
             if way == "send":
                 hook.send_unsent()
             elif way == "crowd":
-                extra.write_text(json.dumps(dict(item, project="reader", folder=str(self.home / "reader"), folders=[str(self.home / "reader")])))
+                # One that always counts, because a text with a secret waits for no doubt.
+                extra.write_text(json.dumps(dict(item, text=test_hook.KEY, project="reader", folder=str(self.home / "reader"), folders=[str(self.home / "reader")])))
                 with patch.object(hook, "UNSENT", 1):
                     hook.drop_unsent()
             elif way == "turn away":
@@ -209,8 +210,9 @@ class World(test_hook.HookTest):
             elif not file.exists():
                 out[way] = "asks the user" if way == "send" and file.with_suffix(".review").exists() else "deleted"
             elif way == "review":
-                listed = dashboard.captures()["waiting"]
-                out[way] = "listed without save" if any(i["excluded"] for i in listed) else "stays" if listed else "not listed"
+                found = dashboard.captures(dict(names=True))
+                listed = found["waiting"]
+                out[way] = "listed without save" if any(i["excluded"] or i["key"] in found.get("refused", {}) for i in listed) else "stays" if listed else "not listed"
             else:
                 out[way] = "stays"
             for left in (file, extra, file.with_suffix(".review")):
@@ -364,11 +366,10 @@ TABLE = [
         ("recall", "work/tools"): "error", ("capture", "work/tools"): "error", ("hidden", "tools"): "unknown", ("waiting", "tools"): UNREAD, ("approve", "tools"): "error",
         ("list",): "broken", ("log", "work/tools"): "what to repair", ("add", "new"): "refused", ("move", "tools", "new"): "exclusion, exclusion_spreads", ("delete", "tools"): "unreadable, refused"})
       for text in ("{", '{"exclude": ["work/acme"]}', '{"excluded": ["acme"]}', '{"exclude": ["acme"], "exclude": []}', '{"exclude": [], "review": "yes"}')),
-    # ODD: the list of source rules shows one. A session of it that waits for review is shown with a Save button that is then refused,
-    # and excluding barn does not discard what waits of one. Only the next start does.
+    # Excluding barn does not discard what waits of one. Only the next start does.
     Row("an earlier name of a project", dict(exclude=["barn"]), {
-        ("hidden", "barn"): "hidden", ("hidden", "one"): "hidden: list feed recall week count; shown: name", ("recall", "work/one"): "no", ("capture", "work/one"): "no", ("waiting", "one", "work/one"): "deleted: send crowd; stays: discard turn away review", ("waiting", "barn"): "deleted: send discard crowd review; stays: turn away",
-        ("approve", "one", "work/one"): "excluded", ("move", "one", "two"): "exclusion_spreads", ("move", "barn", "two"): "exclusion", ("delete", "one"): "not named, refused", ("rules", "barn"): "hidden", ("rules", "one"): "shown"}, named=(("one", "barn"),), repositories=("work/one",)),
+        ("hidden", "barn"): "hidden", ("hidden", "one"): "hidden: list feed recall week count; shown: name", ("recall", "work/one"): "no", ("capture", "work/one"): "no", ("waiting", "one", "work/one"): "deleted: send crowd; listed without save: review; stays: discard turn away", ("waiting", "barn"): "deleted: send discard crowd review; stays: turn away",
+        ("approve", "one", "work/one"): "excluded", ("move", "one", "two"): "exclusion_spreads", ("move", "barn", "two"): "exclusion", ("delete", "one"): "not named, refused", ("rules", "barn"): "hidden", ("rules", "one"): "hidden"}, named=(("one", "barn"),), repositories=("work/one",)),
     Row("the later name of a project", dict(exclude=["one"]), {
         ("hidden", "barn"): "shown", ("hidden", "one"): "hidden", ("recall", "work/barn"): "yes", ("capture", "work/barn"): "yes", ("waiting", "barn", "work/barn"): "asks the user: send; deleted: crowd; stays: discard turn away review",
         ("approve", "barn", "work/barn"): "saved"}, named=(("one", "barn"),), repositories=("work/barn",)),
@@ -397,13 +398,11 @@ TABLE = [
     Row("a folder in doubt", dict(exclude=["~/work/acme"]), short("no", "no", "hidden", STAYS, "excluded", "~/work/acme, in doubt") | {("waiting", "acme"): GOES, ("approve", "acme"): "saved"},
         profile=True, steps=(("take out", "~/work/acme"), ("record", ["~/work/acme"]))),
     Row("a name in doubt and a folder that is not", dict(exclude=["acme", "~/work/acme"]), short("no", "no", "hidden", "deleted", "excluded", "~/work/acme acme, in doubt") | {("waiting", "acme"): STAYS}, profile=True, steps=DOUBT),
-    # ODD: when too many sessions wait, this one is deleted, unless an earlier try has marked it as held.
     Row("an earlier name in doubt", dict(exclude=["barn"]), {
-        ("hidden", "one"): "hidden: list feed recall week count; shown: name", ("hidden", "barn"): "hidden", ("recall", "work/one"): "no", ("waiting", "one", "work/one"): "deleted: crowd; stays: send discard turn away review", ("waiting", "barn"): STAYS, ("approve", "one", "work/one"): "excluded"},
+        ("hidden", "one"): "hidden: list feed recall week count; shown: name", ("hidden", "barn"): "hidden", ("recall", "work/one"): "no", ("waiting", "one", "work/one"): STAYS, ("waiting", "barn"): STAYS, ("approve", "one", "work/one"): "excluded"},
         profile=True, steps=(("take out", "barn"), ("record", ["barn"])), named=(("one", "barn"),), repositories=("work/one",)),
     Row("the shared file is wrong, but its list can be read", '{"exclude": ["acme"], "review": "yes"}', short("no", "no", "hidden", "deleted", "excluded", "tools acme, shared file broken"), profile=True, steps=(("own", dict(exclude=["tools"])),)),
-    # ODD: the log does not name the shared file, because described() keeps the text of RuntimeError and not that of Waits.
-    Row("the shared file is wrong", '{"exclude": ["acme"], "reviews": true}', short("error", "error", "unknown", UNREAD, "error", "broken") | {("hidden", "tools"): "unknown", ("log", "work/acme"): "only the place"}, profile=True, steps=(("own", dict(exclude=["tools"])),)),
+    Row("the shared file is wrong", '{"exclude": ["acme"], "reviews": true}', short("error", "error", "unknown", UNREAD, "error", "broken") | {("hidden", "tools"): "unknown", ("log", "work/acme"): "what to repair"}, profile=True, steps=(("own", dict(exclude=["tools"])),)),
     Row("the shared file is wrong and the profile has no list", '{"exclude": ["acme"], "review": "yes"}', short("error", "error", "unknown", UNREAD, "error", "broken"), profile=True),
     Row("the list of the profile is wrong", dict(exclude=["acme"]), short("error", "error", "unknown", UNREAD, "error", "broken") | {("log", "work/acme"): "what to repair"}, profile=True, steps=(("own", "{"),)),
     Row("the shared file is gone", None, short("yes", "yes", "shown", GOES, "saved", "tools") | {("hidden", "tools"): "hidden"}, profile=True, steps=(("own", dict(exclude=["tools"])),)),
@@ -462,19 +461,19 @@ class PageTest(World):
         """Run the code of the page itself for each case. Return [(pairs of the list, pairs of the folders, whether it saw a folder)]."""
         text = (SRC / "index.html").read_text("utf-8")
         parts = [re.search(pattern, text, re.DOTALL | re.MULTILINE) for pattern in (
-            r"^const nowCalled = .*?$", r"^  const renamed = (found\.exclude\.map\(.*?\)\.filter\(Boolean\))$", r"^async function folderNotes\(.*?^}$")]
+            r"^const nowCalled = .*?$", r"^  const renamed = (found\.exclude\.map\(.*?\)\.filter\(Boolean\))$", r"^async function otherNames\(.*?^}$")]
         self.assertTrue(all(parts), "The page no longer decides here. Ask the code that took over.")
         script = """
 let data, hidden, asked, lines
 const request = async () => (asked = true, {hidden}), el = (tag, fields, text) => text
-const $ = () => ({querySelector:() => ({replaceChildren:(...found) => { lines = found }})})
+const $ = () => ({querySelectorAll:() => [], querySelector:() => ({replaceChildren:(...found) => { lines = found }})})
 %s
 %s
 const listed = found => %s
 const out = []
 for (const c of JSON.parse(require('fs').readFileSync(0, 'utf8'))) {
   data = c.data; hidden = c.hidden; asked = false; lines = []
-  await folderNotes(c.exclude)
+  await otherNames({exclude:c.exclude, waiting:[]})
   out.push([listed({exclude:c.exclude}), lines, asked])
 }
 console.log(JSON.stringify(out))""" % (parts[0][0], parts[2][0], parts[1][1])

@@ -568,15 +568,29 @@ def hidden_by_folders(exclude):
         return []
 
 
+def refused_names(waiting):
+    """Return {key: why} for the sessions that cannot be saved because of another name of their project."""
+    found = {}
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        snapshot = store.load()
+        for item in waiting:
+            # A folder that cannot be read says nothing about the other sessions.
+            with contextlib.suppress(OSError):
+                if not item["excluded"] and (why := hook.other_name_out(item, snapshot)):
+                    found[item["key"]] = why
+    return found
+
+
 def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used.
 
-    The names that an excluded folder leaves out are asked for apart (data: names), because they wait for GitHub.
+    What other names of a project leave out is asked for apart (data: names), because it waits for GitHub.
     """
     try:
-        settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
-                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if (data or {}).get("names") else [])
+        settings, waiting, names = hook.raw_settings(), hook.waiting(), (data or {}).get("names")
+        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
+                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
+                    refused=refused_names(waiting) if names and settings.get("exclude") else {})
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
