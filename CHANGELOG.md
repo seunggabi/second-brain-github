@@ -131,6 +131,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
 - Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
 - Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
+- **Kind** in the Library has two more choices, **All but tasks** and **All but done tasks**.
+- **Statistics** shows how often `recall` returned your notes on this computer, how many notes a newer one replaced, and the tags with 10 notes or more in one project and no digest. `GET /stats` has them too, and `GET /stats/recalled` and `cli.py recalled` have the first two.
+- **All settings** and **Capture of sessions** say why they are empty when the first load failed, and are read again when you open the view.
 
 ### Changed
 

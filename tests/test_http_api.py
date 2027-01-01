@@ -419,6 +419,7 @@ class RestTest(ServerTest):
         brain.remember("one", "a")
         two = brain.remember("two", "b", task=True)["id"]
         brain._save("three", "b", source="chat:1")
+        self.assertEqual({k: self.get("/stats/recalled")[k] for k in ("counting", "recalls", "replaced", "notes")}, dict(counting=True, recalls=0, replaced=0, notes=[]))
         self.assertEqual({k: self.get("/stats")[k] for k in ("total", "projects", "open_tasks")}, dict(total=3, projects=2, open_tasks=1))
         found = self.get("/stats", project="b", period="weeks")
         self.assertEqual((found["total"], len(found["bins"]), sum(sum(b["counts"]) for b in found["bins"])), (2, 12, 2))
