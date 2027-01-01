@@ -206,6 +206,14 @@ def same_case(path):
     return Path(folded(path))
 
 
+def real_path(path):
+    """Resolve the links in a path, or return it as it is. Python 3.11 and 3.12 fail at a link that cannot be read."""
+    try:
+        return os.path.realpath(path)
+    except OSError:
+        return os.fspath(path)
+
+
 def is_path(entry):
     return bool(re.search(r"[/\\]|^\s*~", entry))
 
@@ -609,9 +617,11 @@ def searched(folders, most, state):
                 if error.errno == errno.ELOOP:
                     continue
                 # A link to a place that cannot be read, or a folder that can only be listed. It counts under both names.
-                cut = cut or not entry.is_symlink()
+                target = real_path(entry.path)
+                # Of a link that cannot be read itself nobody knows the other name.
+                cut = cut or not entry.is_symlink() or os.path.islink(target)
                 add(entry.path)
-                add(entry.path, os.path.basename(os.path.realpath(entry.path)))
+                add(entry.path, os.path.basename(target))
                 continue
             repository = entry.name.endswith(".git") or looks_like_repository(entry.path)
             closed = not os.access(entry.path, os.R_OK | os.X_OK)
@@ -672,7 +682,7 @@ def project_exclusion(name, most=SEARCHED):
             found.append((root, projects.get(project_key(root)) or project))
         except OSError:
             # Its own name, the one that hooks.json gives it and, for a link, those of its target are all that is known.
-            real = Path(os.path.realpath(folder))
+            real = Path(real_path(folder))
             if wanted in {comparable(n) for p in (folder, real) for n in (p.name, projects.get(project_key(p)) or p.name)}:
                 if any(same_case(p).is_relative_to(same_case(f)) for p in (folder, real) for f in folders):
                     return {True}

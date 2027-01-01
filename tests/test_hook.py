@@ -331,6 +331,35 @@ class RecallTest(HookTest):
                     (self.home / "closed").chmod(0o700)
 
     @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_a_link_that_cannot_be_read_does_not_end_the_search(self):
+        # As /proc/1/cwd on Linux. Not every version of Python raises for it, so the test does.
+        closed, link = self.home / "closed", self.home / "big" / "inner" / "cwd"
+        (closed / "target").mkdir(parents=True)
+        link.parent.mkdir(parents=True)
+        link.symlink_to(closed / "target")
+        self.repository("big/zeta")
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        real = os.path.realpath
+
+        def realpath(path, **way):
+            if Path(path) == link:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, **way)
+        hook.searched.cache_clear()
+        self.addCleanup(hook.searched.cache_clear)
+        with patch.object(os.path, "realpath", realpath):
+            hook.configure(exclude=str(self.home / "big"))
+            found, unknown, cut = hook.below((self.home / "big",))
+            # What comes after the link is found, and the page says that something could not be looked at.
+            self.assertEqual((found["cwd"][0], "zeta" in found, unknown, cut), (link, True, False, True))
+            self.assertIn("hold a folder that cannot be read", hook.search_limit())
+            self.assertEqual([hook.project_exclusion(n) for n in ("cwd", "zeta", "other")], [{True}, {True}, set()])
+            # An entry that is such a link itself allows nothing.
+            self.config(json.dumps(dict(exclude=[str(link)])))
+            with self.assertRaisesRegex(RuntimeError, "not valid"):
+                hook.excluded(str(self.project))
+
     def test_a_folder_that_cannot_be_read_does_not_stop_the_feed(self):
         brain.remember("mine", "acme")
         brain.remember("both", "acme", tags=["in-project:client"])
