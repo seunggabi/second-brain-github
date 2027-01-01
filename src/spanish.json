@@ -1077,6 +1077,8 @@
   "'3 steps'": "'3 pasos'"
  },
  "server": {
+  "The rename of {} to another name is not finished. Finish it first.": "El cambio de nombre de {1} a otro nombre no ha terminado. Termínalo antes.",
+  "Since the preview, the project {} was made or removed elsewhere. Nothing was moved. Preview the move again.": "Desde la vista previa, el proyecto {1} se creó o se quitó en otro lugar. No se movió nada. Vuelve a ver la vista previa del cambio.",
   "memory ID": "ID del recuerdo",
   "words as typed": "palabras tal como se escribieron",
   "words without particles or spacing": "palabras sin partículas ni espacios",
