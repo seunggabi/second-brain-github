@@ -78,26 +78,23 @@ OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{w
           rf"|(?:서버|앱|사이트|클러스터|백엔드|프론트|노트북|서비스)(?:은|는) .{{0,20}}?\d[\d.]*(?:을|를|으로|로|에서)? ?(?:쓴다|쓰고 ?있|사용 ?중|돌아간다|돌아가고 ?있|돌린다)"
           r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
           rf"|{_SELF}(?: am| is|['’]m) (?:now |currently |still )?employed (?:at|by) "
-          rf"|{_SELF} (?:now |currently )?(?:have|has|holds?) an? (?:new )?{_POST} at [A-Z]"
           rf"|\b(?:[Mm]y|[Hh]is|[Hh]er) (?:current |new )?{_POST} at [A-Z][\w.]*(?: \w+){{0,2}} is\b"
-          rf"|(?:{_SELF}|\b[Ww]e)(?: am| are| is|['’]m|['’]re)? (?:now |currently )?(?:plans?|planning) to (?![^.\n]{{0,80}}(?:\b20\d\d\b|(?:{_MONTHS}) \d|\b(?:in|by|on) (?:{_MONTHS})))[a-z]"
-          rf"|(?:현재|지금) .{{0,20}}?에서 ?(?:일하고 ?있|근무 ?(?:중|하고 ?있))(?:다|어|어요|음|습니다|이다|이야|이에요|입니다)?(?![가-힣])|(?:재직|근무) ?중(?:이다|이야|이에요|입니다|\s*(?:$|[.,]))|(?<![가-힣])[내제] 직장은 "
+          rf"|(?:{_SELF}|\b[Ww]e)(?: am| are| is|['’]m|['’]re)? (?:now |currently )?(?:plans?|planning) to (?![^.\n]{{0,80}}(?:\b20\d\d\b|\bnext year\b|\bin (?:\w+ )?years?\b|(?:{_MONTHS}) \d|\b(?:in|by|on) (?:{_MONTHS})))[a-z]"
+          rf"|(?:현재|지금) .{{0,20}}?에서 ?(?:일하고 ?있|근무 ?(?:중|하고 ?있))(?:다|어|어요|음|습니다|이다|이야|이에요|입니다)?(?![가-힣])"
           rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
           rf"|{_SELF} (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
 _MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline|interview|call with", "회의|미팅|면담|면접|상담|예약|약속|마감"
 # One that the user says is ahead of them, with or without its day. "I have a meeting template" is none.
 SOON = re.compile(
-    rf"\b(?:I|[Ww]e) have (?:an?|my|our) (?:[\w-]+ )?(?:{_MEETINGS})(?=\s*(?:$|\.|(?:with|at(?! (?:\d|noon))|for|next|this|tomorrow|coming|soon)\b))(?![^.\n]{{0,60}}(?:days|mornings|afternoons|evenings)\b)"
-    rf"|\b(?:[Mm]y|[Oo]ur|[Tt]he) (?:[\w-]+ )?(?:{_MEETINGS})(?: (?:with|for) [^,;:]{{1,30}}?)? is (?:next|this) (?:week\b|month\b|\w+day\b)"
+    rf"\b(?:I|[Ww]e) have (?:an?|my|our) (?:[\w-]+ )?(?:{_MEETINGS})(?=\s*(?:\.?\s*$|(?:with|at(?! (?:\d|noon))|for|next|this|tomorrow|coming|soon)\b))(?![^.\n]{{0,60}}(?:days|mornings|afternoons|evenings)\b)"
     # "일에는 마감이 있다" is said of every time, so "있다" needs the time it is about.
-    rf"|(?:{_KO_MEETINGS})(?:이|가)? ?잡혀 ?있(?:다|어|어요|음|습니다)(?![가-힣])"
     rf"|(?:내일|모레|오늘|이번 ?주|다음 ?주|[월화수목금토일]요일)[^.\n]{{0,20}}?(?:{_KO_MEETINGS})(?:이|가)? ?있(?:다|어|어요|음|습니다)(?![가-힣])")
 # Without one of these no line can fit. For text in lower case, and English only at the start of a word: "app" is in "happen" too.
 # The first letters come first and Korean has its own pattern, because one pattern for all is several times slower.
 CUE = re.compile(rf"(?<![a-z])(?=[a-fhijlmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|employed (?:at|by)|(?:job|role|position) at|plan(?:s|ning)? to|{_MEETINGS})")
-KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|재직|직장|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
+KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
 # What can be said of now without a number: a home, a job or a plan.
-NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무|employed|job|role|position|재직|직장")
+NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무|employed|job|role|position")
 # Every form of a price names its money.
 CURRENCY = re.compile(r"[$€£₩원엔]|달러|유로|dollar|euro|won|usd|krw|eur", re.IGNORECASE)
 MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
@@ -690,6 +687,8 @@ def announced(line, written):
 
 # A meeting that comes again is never over, and a weekday without a date names one often enough.
 REPEATS = re.compile(r"recurring|bi-?weekly|fortnightly|quarterly|annual|\b(?:twice|once) a\b|\bof (?:the|each) month\b|격주|격월|마다|정례", re.IGNORECASE)
+# Reading the days of a line is slow, and without one of these it names none.
+MAY_NAME_A_DAY = re.compile(r"\d|day|tomorrow|tonight|요일|오늘|내일|모레", re.IGNORECASE)
 WEEKDAY = re.compile(r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|[월화수목금토일]요일", re.IGNORECASE)
 THIS_ONE = re.compile(r"\b(?:this|next)\b|이번|다음", re.IGNORECASE)
 
@@ -698,7 +697,7 @@ def ahead(line, written):
     """Return the day after which what a line says is ahead is over: its own day, or else a month after it was written."""
     if not written or not SOON.search(line) or REPEATS.search(line):
         return ""
-    days = dates.clear(line, written)
+    days = dates.clear(line, written) if MAY_NAME_A_DAY.search(line) else []
     if WEEKDAY.search(line) and not THIS_ONE.search(line) and all(WEEKDAY.search(d["words"]) for d in days):
         return ""
     return max((d["date"] for d in days),
