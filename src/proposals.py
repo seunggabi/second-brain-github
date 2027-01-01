@@ -145,20 +145,32 @@ def show():
             for p in items]
 
 
-def equal_notes():
+# (local copy, commit, what equal_notes found there). A commit never changes, so no note is read again for the same one.
+_same = None
+
+
+def equal_notes(snapshot=None):
     """Return each pair of notes in one project that have the same text, unless a project move brought one of them, which may do that.
 
     Every change here refuses the second one. The merge button of GitHub compares files only, and an import adds a copy, so both can leave two.
+    snapshot: the notes, from a caller that has read them anyway.
     """
     import brain
 
+    global _same
+    place, known = store.cache_path(store.repository()), _same
+    # Access is checked with GitHub each time, as in store.load.
+    if not snapshot and known and known[:2] == (place, store.repository_info(store.repository())["defaultBranchRef"]["target"]["oid"]):
+        return known[2]
+    snapshot = snapshot or store.load()
     groups, found = {}, []
-    for row in store.load().entries.values():
+    for row in snapshot.entries.values():
         groups.setdefault((row["project"], row["text"]), []).append(row)
     # The checks of a note are slow, and few texts are there twice.
     for rows in (rows for rows in groups.values() if len(rows) > 1):
         first, *others = [r for r in rows if brain.in_use(r) and (brain.arrived(r) or {}).get("action") != "move"] or [None]
         found += [dict(ids=[first["id"], r["id"]], title=brain.organize.title(r)) for r in others]
+    _same = place, snapshot.head, found
     return found
 
 

@@ -171,6 +171,7 @@ Intended differences from the first four tools:
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
 - Proposals say when their branch got more commits or a force push after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see.
+- While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 
 ### Security
 

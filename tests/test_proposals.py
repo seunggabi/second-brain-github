@@ -984,6 +984,32 @@ class PageTest(ProposalTest):
             self.assertEqual(act("proposals")["items"], [])
         api.assert_not_called()
 
+    def test_a_refresh_reads_the_notes_once_for_each_commit(self):
+        import dashboard
+
+        page = lambda: dashboard.load(dict(query="", mode="keyword", tag="", project=""))
+        first, second = self.notes("one", "two", project="q")
+        page()
+        with patch.object(store, "load", side_effect=AssertionError("all notes were read again")):
+            for _ in range(2):
+                self.assertNotIn("same_text", proposals.page())
+        # Another computer, so nothing here read the notes since.
+        path = store.entry_path(second)
+        self.github.files[path] = store.dump(dict(self.row(second), text="one"))
+        self.github.commits += 1
+        for _ in range(2):
+            self.assertEqual([sorted(p["ids"]) for p in proposals.page()["same_text"]], [sorted([first, second])])
+        brain.forget(second)
+        page()
+        with patch.object(store, "load", side_effect=AssertionError("all notes were read again")):
+            self.assertNotIn("same_text", proposals.page())
+            # What is remembered is not shown without access, or for another repository.
+            self.github.visibility = "PUBLIC"
+            self.assertRaisesRegex(ValueError, "Only private", proposals.equal_notes)
+            self.github.visibility = "PRIVATE"
+            with patch.dict(os.environ, BRAIN_REPO="user/others"):
+                self.assertRaisesRegex(AssertionError, "read again", proposals.equal_notes)
+
     def test_a_switch_that_is_on_shows_as_on_for_a_public_repository(self):
         self.github.visibility = "PUBLIC"
         found = proposals.page()
