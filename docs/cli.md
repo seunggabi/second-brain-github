@@ -623,7 +623,7 @@ Look through the current files of your data repository for likely secrets, card 
 .venv/bin/python src/cli.py privacy_scan
 ```
 
-Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
+Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. [These steps](erase-history.md) take text out of it. The patterns miss names and addresses and can flag harmless text.
 
 ## Model without a network
 

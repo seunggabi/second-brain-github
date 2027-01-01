@@ -16,7 +16,7 @@ import store
 
 STAYS = ("This removes the notes from the current files of your repository, and undo cannot bring them back. Their text stays in "
          "the Git history there, and in clones, exports, backups and open pull requests. Importing an old export brings them back. "
-         "To erase history, follow GitHub's guide on removing sensitive data from a repository.")
+         f"If a note held a secret, change the secret first. To take the text out of the history, follow {store.ERASE_GUIDE}")
 LONGEST = 3650
 
 

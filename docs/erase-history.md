@@ -98,7 +98,7 @@ git grep -n -F '***REMOVED***'
 git cat-file --batch-all-objects --batch | grep -a -c -F -f ../words.txt
 ```
 
-- The first command shows each changed line in your current notes. Only text may have changed, never an `"id"` or a name in front of a colon.
+- The first command shows each changed line in your current notes. Only text may have changed, never an `"id"` or a name in front of a colon. A [standing instruction](decisions.md#standing-instructions) in this list is switched off by the change, because you approved other words. Resume it afterwards.
 - The second one counts the lines with your words in all commits, and must print `0`. An empty line in `words.txt` counts everything, so remove it.
 
 If something is wrong, move the folder `notes` to the trash, clone it again and go back to step 3. Do not repeat the rewrite in a folder into which you fetched again: git-filter-repo then stopped halfway in our test.
@@ -122,7 +122,7 @@ git -C ../after.git cat-file --batch-all-objects --batch | grep -a -c -F -f ../w
 
 ### 6. Every computer
 
-1. Read your notes once, then clear the vectors of the search by meaning, which are made from the text:
+1. In the folder of this program, read your notes once, then clear the vectors of the search by meaning, which are made from the text:
 
    ```sh
    .venv/bin/python src/cli.py list_recent
@@ -163,5 +163,5 @@ We tried this on made-up notes with two computers and a local Git repository in 
 | A captured session that goes on | It waits for your decision. With the file removed from the history it was saved again at once. |
 | Search by words | It no longer finds the removed text. Search by meaning was not tried. |
 | An old export | It offers the deleted note as new, as it does without a rewrite. |
-| A standing instruction with a replaced word | It is switched off without a message, because you approved other words. Resume it. |
+| A standing instruction with a replaced word | It is switched off, without a message, until you resume it with `set_standing_instruction ID resume`. |
 | Commit IDs | All change from the first affected commit on. |
