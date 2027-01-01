@@ -1692,13 +1692,14 @@ function searchState(query, mode) {
   // It promises what only the model can do.
   if (hint) hint.hidden = data.model !== 'ready'
   if (!limited) return box.replaceChildren()
-  const failed = data.model === 'failed', loading = data.model === 'downloading'
+  const failed = data.model === 'failed', missing = data.model === 'missing'
   box.replaceChildren(el('div', {className:'notice'}, failed
     ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
-    : !loading ? 'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'
+    : missing ? 'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
-  if (loading) watch(turn)
+  // It can be ready by now, and then the results by meaning are one request away.
+  if (!failed && !missing) watch(turn)
 }
 
 async function watch(mine) {

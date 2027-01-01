@@ -730,6 +730,12 @@ def model(page):
         page.fill("#query", "automobile")
         page.press("#query", "Enter")
         expect(page.locator("#search-state")).to_contain_text("is not being downloaded here")
+    # The model gets ready after the search by words and before the answer says how the model is.
+    with patch.object(brain, "download_model", lambda: setattr(world, "model", "ready")):
+        page.press("#query", "Enter")
+        expect(page.locator("#list article").first).to_contain_text("A car with four wheels")
+        expect(page.locator("#search-state")).to_be_empty()
+    world.model = "missing"
     page.press("#query", "Enter")
     expect(page.locator("#search-state")).to_contain_text("running in the background")
     expect(page.locator("#list")).to_contain_text("No memories match")
