@@ -547,7 +547,9 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and result.get("refused") else 0
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("deleted_before")
+        or name == "mail" and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 
 if __name__ == "__main__":
