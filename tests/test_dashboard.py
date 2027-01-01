@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import unittest
 import urllib.error
 from datetime import date, timedelta
@@ -822,6 +823,31 @@ class ActionTest(RepositoryTest):
                     for sign in "'\"`<>":
                         if korean[part][english].count(sign) == english.count(sign):
                             self.assertEqual(words.count(sign), english.count(sign), english)
+
+    def test_spanish_keeps_one_word_for_one_thing(self):
+        words = json.loads(dashboard.PAGE.with_name("spanish.json").read_text("utf-8"))
+        plain = lambda text: unicodedata.normalize("NFD", re.sub(r"\$\{[^{}]*\}", "", text)).encode("ascii", "ignore").decode().lower()
+        for english, spanish in (*words["page"].items(), *words["server"].items()):
+            # "resumen" is a summary, which is another thing than a digest: "compendio".
+            if "digest" in english.lower() and "summar" not in english.lower():
+                self.assertNotIn("resum", plain(spanish), english)
+            # "recuperar" is recall, so a thing that comes back is restored: "restaurar".
+            if "recall" not in english.lower():
+                self.assertNotIn("recuper", plain(spanish), english)
+            for misread in ("antes de archivar este", "que recupere y capture", "al Preguntar"):
+                self.assertNotIn(misread, spanish, english)
+        # The button and what is said after it.
+        self.assertEqual(words["page"]["'Dismiss'"], "'Ignorar'")
+        for english in ("'Dismissed.'", "'Dismissed in this browser.'"):
+            self.assertTrue(words["page"][english].startswith("'Ignorado"), english)
+
+    def test_texts_of_clip_and_of_old_notes_are_translated(self):
+        for name, job in (("korean.json", "직장"), ("spanish.json", "un trabajo")):
+            words = json.loads(dashboard.PAGE.with_name(name).read_text("utf-8"))
+            # A fixed text, which the test of errors with a value does not see.
+            self.assertIn("Project and source can hold up to 200 characters.", words["server"], name)
+            # A job counts too (#213).
+            self.assertIn(job, words["page"]["'Its words name a price, a job, a version, a plan or a day that has probably changed or passed'"], name)
 
     @unittest.skipUnless(shutil.which("node"), "needs node")
     def test_the_script_can_be_read_in_every_language(self):
