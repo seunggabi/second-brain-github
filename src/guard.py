@@ -42,10 +42,10 @@ PATTERNS = {
     "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?![가-힣])(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
     "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p(?![가-힣])"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
-    # The lookahead lets the search go on inside the value, where another option may follow.
+    # A lone quote before a blank ends the word, because it closes one that opened before the option.
     # The value is one whole shell word, so nothing behind a quote, an escaped space or a command is left. _spans wants a digit in it.
     "option password": r"(?<!\S)--?(?i:[a-z0-9]{1,20}[_-]){0,4}(?i:password|passwd|secret|token|api[_-]?key|access[_-]?key)(?:[ \t]|\\\n){1,9}"
-                       r"(?=(?P<v>(?!-)(?:\"(?:\\.|[^\"\\\n])*\"|'[^'\n]*'|`[^`\n]*`|\$\((?:[^()\n]|\([^()\n]*\))*\)?|\\.|[^\s\"'`\\]|[\"'`][^\n]*)+))",
+                       r"(?P<v>(?!-)(?:\"(?:\\.|[^\"\\\n])*\"|'[^'\n]*'|`[^`\n]*`|\$\((?:[^()\n]|\([^()\n]*\))*\)?|\\.|[^\s\"'`\\]|[\"'`](?!\s|$)[^\n]*)+)",
     "password element": r"<(?P<tag>(?i:password|passwd|secret|token|api[._-]?key|access[._-]?key))(?:\s[^<>\n]{0,200})?>"
                         r"\s{0,9}(?P<v>(?=[^<\n]{0,200}\d)[^<\s][^<\n]{3,200})(?=\s{0,9}</(?P=tag))",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
@@ -169,12 +169,8 @@ def _spans(name, text):
                 # Like "password", a short word or one without a digit is no value. docs/hooks.md says so.
                 if len(match["v"]) < 4 or not re.search(r"\d", match["v"]):
                     continue
-                end = match.end("v")
-                if end <= covered:
-                    continue
-                # A reference is exempt only as the whole word. A lone quote behind it closes one that opened before the option.
-                rest = text[harmless.end():end] if harmless else ""
-                if rest and (rest[0] not in "\"'" or rest[0] in rest[1:]):
+                # A reference is exempt only as the whole word.
+                if harmless and harmless.end() < end:
                     harmless = None
             # A quoted curl user must close the quote right after the password, or the password goes on.
             if harmless and (not match.groupdict().get("q") or text.startswith(match["q"], harmless.end())):

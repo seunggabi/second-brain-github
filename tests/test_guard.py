@@ -158,6 +158,7 @@ HARMLESS = [
     'gh login --token <your-token>',
     'tool --token $(gh auth token)',
     'tool --password --port 5432',
+    'Run "gh login --token value" and wait 5 seconds',
     'bash -c "login --token $TOKEN" --port 5432',
     'tool --token $(get_token) --port 5432',
     'the --token option takes 1 value',
@@ -213,7 +214,7 @@ HARMLESS = [
 
 
 # Each repeats the start of a pattern, which is where backtracking would grow.
-HOSTILE = ["--password " * 12_000, '--password "' * 12_000, "--token $(" * 12_000, "--token " + "$(" * 50_000, "--a-" * 30_000, "<password>" * 12_000, "curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
+HOSTILE = ["--password " * 12_000, "-token x\\'' " * 8_000, '--password "' * 12_000, "--token $(" * 12_000, "--token " + "$(" * 50_000, "--a-" * 30_000, "<password>" * 12_000, "curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
            "eyJ" + "a\n1" * 30_000, "eyJaaaaaaaa." * 8_000, "a_pass=" * 14_000, "900101 " * 14_000,
            "주민번호 " * 20_000, "4111 " * 20_000, "4111.1111\n" * 10_000, "[[" + "Ab" * 50_000, "==" * 50_000,
            "password= <" * 9_000, "token={{" * 12_000, "a.b." * 25_000, "비밀번호는 " * 15_000, " ".join(IDS) * 300, "1-" * 50_000, "a1" * 50_000]
