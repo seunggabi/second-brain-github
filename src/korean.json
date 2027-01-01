@@ -1071,7 +1071,10 @@
   "'You can undo this later too, for 30 days on this computer: open the Overview and look under “Large changes made here”.'": "'나중에도 이 컴퓨터에서 30일 동안 되돌릴 수 있습니다. 개요의 “여기서 한 큰 변경”을 보세요.'",
   "` ${notes(kept)} stayed, because they moved again, are gone or do not show that this change moved them.`": "` ${notes(kept)}는 다시 옮겨졌거나 없어졌거나 이 변경이 옮겼는지 확인할 수 없어서 그대로 두었습니다.`",
   "`The project ${name} is gone, but not all its notes are in ${target}. Another computer moved some meanwhile, to: ${away}.`": "`${name} 프로젝트는 없어졌지만 기억이 모두 ${target} 에 있지는 않습니다. 그사이 다른 컴퓨터가 일부를 옮겼습니다: ${away}.`",
-  "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`"
+  "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`",
+  "'1 step'": "'1단계'",
+  "'2 steps'": "'2단계'",
+  "'3 steps'": "'3단계'"
  },
  "server": {
   "memory ID": "기억의 ID",

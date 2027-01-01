@@ -34,6 +34,8 @@ code{font:.92em ui-monospace,monospace;background:var(--tint);color:var(--tint-i
 input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:inherit;border-radius:8px}
 button{min-width:44px}
 :lang(ko){word-break:keep-all}
+/* Spanish words are longer, so each filter gets room for them. */
+:lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters button{grid-row:auto;grid-column:auto}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 textarea{resize:vertical;display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -4022,7 +4024,7 @@ $('detail').oncancel = event => { event.preventDefault(); close(event) }
 // The server puts the words of the chosen language into the page. A cookie reaches it, and holds for each port of the dashboard.
 $('language').value = document.documentElement.lang
 $('language').onchange = event => {
-  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Strict`
+  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Lax`
   location.reload()
   // The reader can still choose to stay on the page as it is.
   event.target.value = document.documentElement.lang
