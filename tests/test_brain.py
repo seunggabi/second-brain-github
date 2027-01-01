@@ -2269,6 +2269,15 @@ class ModelTest(unittest.TestCase):
         fetch.assert_not_called()
         loader.assert_called_once_with(folder)
 
+    def test_a_tokenizer_that_cannot_cut_leaves_search_by_words(self):
+        self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        # tokenizers 1.x loads the file and has no encode.
+        with self.loader(), patch("tokenizers.Tokenizer.from_file", return_value=object()), \
+                patch.object(brain, "files_differ", return_value=False), self.assertRaises(AttributeError):
+            brain.embedding_model()
+        self.assertEqual(brain.model_state(), "failed")
+        self.assertIn("could not be loaded (AttributeError)", brain.model_help())
+
     def test_two_first_searches_load_it_once(self):
         self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
         # Without a lock the second caller arrives while the first one is still loading.
