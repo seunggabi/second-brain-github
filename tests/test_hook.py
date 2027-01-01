@@ -803,6 +803,26 @@ class CaptureTest(HookTest):
         self.assertEqual(len(self.finish("cursor")), 1)
         self.assertEqual(self.log(), "")
 
+    def test_a_second_folder_that_is_excluded_counts_for_a_session_in_review(self):
+        import dashboard
+
+        docs = self.project / "docs"
+        docs.mkdir()
+        roots = dict(workspace_roots=[str(self.project), str(docs)])
+        self.config('{"review": true}')
+        self.finish("cursor", transcript_path=self.cursor_session(**roots), **roots)
+        [item] = hook.waiting()
+        self.assertFalse(item["excluded"])
+        # Written by hand, so nothing is discarded, and the page offers no save.
+        self.config(json.dumps(dict(review=True, exclude=[str(docs)])))
+        self.assertTrue(dashboard.captures()["waiting"][0]["excluded"])
+        with self.assertRaisesRegex(ValueError, "This project is excluded"):
+            dashboard.settle_capture(dict(key=item["key"], text="Saved anyway"))
+        self.assertEqual((len(hook.waiting()), store.load().entries), (1, {}))
+        # Excluded in the program, it goes like the others.
+        self.config('{"review": true}')
+        self.assertEqual(dashboard.configure(dict(exclude=str(docs)))["waiting"], [])
+
     def test_cursor_history_with_an_excluded_folder(self):
         beta = self.repository("work/beta")
         gone = str(self.home / "work" / "gone")
@@ -1929,6 +1949,26 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), self.kept()), ([], []))
 
+    def test_a_name_in_doubt_keeps_more_sessions_than_the_limit(self):
+        # Only the notes say that tools was called acme before.
+        self.project = self.home / "work" / "tools"
+        (self.project / ".git").mkdir(parents=True)
+        brain.remember("A note.", "tools")
+        organize.set_project("tools", "The tools.", aliases=["acme"], apply=True)
+        self.config('{"exclude": ["acme"]}')
+        with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"), patch.object(hook, "UNSENT", 3):
+            waiting = lambda: len(list((hook.home() / "hooks").glob("*.unsent")))
+            hook.configure(include="acme")
+            # The record of the version before, so the exclusion counts again only in doubt.
+            (hook.home() / "hooks.shared.json").write_text('["acme"]')
+            for number in range(5):
+                self.offline(f"s{number}", f"{ONE} {TWO} {number}")
+            self.assertEqual(waiting(), 5)
+            # The user decides, and the limit holds again.
+            hook.configure(include="acme")
+            self.offline("last", f"{ONE} {TWO} last")
+            self.assertEqual(waiting(), 3)
+
     def test_a_session_follows_a_project_without_a_description(self):
         brain.remember("A note.", "acme")
         self.offline()
@@ -2323,6 +2363,38 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.devin("prompt", prompt=ONE)
         self.devin("end")
         self.assertEqual((self.kept(), len(self.saved())), ([], 1))
+
+    def test_what_devin_kept_goes_when_its_place_is_excluded(self):
+        import dashboard
+        import preferences
+
+        page = lambda entry: dashboard.configure(dict(exclude=entry))
+        command = lambda entry: preferences.change("excluded", add=[entry], apply=True)
+        for exclude in (page, command):
+            for entry, left in (("acme", 0), (str(self.project), 0), (str(self.home / "work"), 0), ("other", 1), (str(self.home / "trees"), 1)):
+                with self.subTest(entry=entry):
+                    (self.home / "trees").mkdir(exist_ok=True)
+                    self.config("{}")
+                    self.devin("prompt", prompt="too short")
+                    self.assertEqual(len(self.kept()), 1)
+                    exclude(entry)
+                    self.assertEqual(len(self.kept()), left)
+
+    def test_what_devin_kept_stays_while_its_place_is_excluded_only_in_doubt(self):
+        self.config('{"exclude": ["acme"]}')
+        with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"):
+            hook.configure(include="acme")
+            self.devin("prompt", prompt="too short")
+            (hook.home() / "hooks.shared.json").write_text('["acme"]')
+            broken = hook.home() / "hooks" / "broken.prompts"
+            broken.write_text("{")
+            kept = lambda: len(list((hook.home() / "hooks").glob("*.prompts")))
+            hook.discard_excluded()
+            self.assertEqual((hook.doubted(), kept()), ({"acme"}, 2))
+            # The user decides. A file that cannot be read says nothing about its place and goes after the week.
+            hook.configure(exclude="acme")
+            hook.discard_excluded()
+            self.assertEqual((kept(), broken.exists()), (1, True))
 
     def test_devin_keeps_the_extract_only_while_a_save_can_be_tried_again(self):
         self.devin("prompt", prompt="too short")

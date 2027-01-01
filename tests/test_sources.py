@@ -7,6 +7,7 @@ from unittest.mock import patch
 import brain
 import hook
 import obsidian
+import organize
 import portability
 import sources
 import store
@@ -18,6 +19,15 @@ class SourceTest(BulkCase):
     def setUp(self):
         super().setUp()
         self.file = self.settings.with_name("sources.json")
+
+    def test_a_project_that_an_earlier_name_leaves_out_is_not_named(self):
+        for project in ("a", "renamed"):
+            brain.remember("note", project=project)
+        organize.set_project("renamed", "It was called closed.", aliases=["closed"], apply=True)
+        self.exclude("closed")
+        shown = json.dumps(sources.show(["claude:a", "claude:renamed"]))
+        self.assertIn('"a"', shown)
+        self.assertNotIn("renamed", shown)
 
     def test_a_preview_names_the_flows_that_change(self):
         for project in ("a", "b", "closed"):

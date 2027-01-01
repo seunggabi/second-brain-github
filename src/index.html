@@ -1088,7 +1088,7 @@ async function captured(given) {
     return now && now.toLowerCase() !== e.toLowerCase() && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.some(x => x.toLowerCase() === now.toLowerCase()) ? [e, now] : null
   }).filter(Boolean)
   const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
-  if (!given && box.key === key) return void folderNotes(found.exclude)
+  if (!given && box.key === key) return void otherNames(found)
   box.key = key
   if (given) preferred()
   const {waiting, exclude, review, problem, limit, notice} = found
@@ -1117,7 +1117,7 @@ async function captured(given) {
     const text = el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
-    return el('li', {}, el('p', {}, `${c.project} · ${moment(c.at)}`),
+    return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
@@ -1128,8 +1128,10 @@ async function captured(given) {
           : !c.sent && el('p', {}, 'It waits for your decision.')),
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
       c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
-      c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.') : text, told(),
-      el('div', {className:'row'}, !c.excluded && button('Save as a draft', change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')),
+      c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.') : text, el('p', {className:'refused', hidden:true}), told(),
+      // With exclusions, the notes first have to say whether another name of the project is among them.
+      el('div', {className:'row'}, !c.excluded && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
+        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, 'Save as a draft'),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
@@ -1151,17 +1153,28 @@ async function captured(given) {
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
   if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
-  folderNotes(exclude)
+  otherNames(found)
 }
 
 /* An excluded folder leaves out the project that had its name before too. Removing it would open the folder, so no steps
-   are given. Only GitHub knows the earlier names, so they are asked for after the list is shown. */
-async function folderNotes(exclude) {
-  const turn = folderNotes.turn = (folderNotes.turn || 0) + 1, paths = exclude.filter(e => /^[\/~]|^[A-Za-z]:/.test(e))
-  // Without the notes, which the first load may not have read, nobody knows the earlier names.
-  if (!data || !paths.length) return
+   are given. Only GitHub knows the earlier names, so they are asked for after the list is shown. A waiting session that
+   such a name leaves out keeps its text, but cannot be saved. */
+async function otherNames({exclude, waiting}) {
+  const turn = otherNames.turn = (otherNames.turn || 0) + 1, paths = exclude.filter(e => /^[\/~]|^[A-Za-z]:/.test(e))
+  if (!(data && paths.length) && !(exclude.length && waiting.length)) return
   const found = await request('captures', {names:true}).catch(() => null)
-  if (folderNotes.turn !== turn || !found?.hidden) return
+  if (otherNames.turn !== turn) return
+  for (const row of $('captured').querySelectorAll('li[data-key]')) {
+    const why = found?.refused?.[row.dataset.key], save = row.querySelector('.save'), said = row.querySelector('.refused')
+    if (!save) continue
+    // Without an answer the button stays, and the server refuses what it must.
+    save.disabled = false
+    save.hidden = !!why
+    said.hidden = !why
+    said.textContent = why ? worded(why) : ''
+  }
+  // Without the notes, which the first load may not have read, nobody knows the earlier names.
+  if (!data || !found?.hidden) return
   const hidden = found.hidden.map(n => n.toLowerCase())
   $('capture-settings').querySelector('.folder-names')?.replaceChildren(...paths.map(folder => {
     const name = folder.split(/[\/\\]/).filter(Boolean).pop(), now = nowCalled(name)

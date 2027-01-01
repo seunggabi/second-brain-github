@@ -432,19 +432,25 @@ def configure(exclude=None, include=None, review=None, include_others=None, excl
 
 
 def discard_excluded():
-    """Discard what waits for review or for a connection from a place that is left out now."""
+    """Discard what waits for review, for a connection or for the end of a Devin session from a place that is left out now."""
     for file in unsent_files():
         # What cannot be read or judged is not known to be excluded.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             item = json.loads(file.read_text("utf-8"))
             if kept_out(item) and kept_out(item, sure_settings()):
                 file.unlink(missing_ok=True)
+    for file in (home() / "hooks").glob("*.prompts"):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+            folders, listed = {row["cwd"] for row in json.loads(file.read_text("utf-8"))["rows"]}, sure_settings()
+            # As in extract(), one excluded folder is enough.
+            if any(excluded(f) and excluded(f, listed) for f in folders):
+                file.unlink(missing_ok=True)
     for item in waiting():
         if not item["excluded"]:
             continue
         stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
         listed = sure_settings()
-        if excluded(item["folder"], listed) or any(name_excluded(n, listed) for n in (stored["project"], item["project"])):
+        if any(excluded(f, listed) for f in places(stored)) or any(name_excluded(n, listed) for n in (stored["project"], item["project"])):
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
@@ -1213,7 +1219,7 @@ def take(client, payload, folders):
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
         if raw_settings().get("review"):
-            replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
+            replace(claim.with_suffix(".review"), json.dumps(dict(kept, folders=folders, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
             if client != "cursor":
                 keep_told(had, taken_now)
@@ -1628,7 +1634,9 @@ def waits_in_doubt(file):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         item = json.loads(file.read_text("utf-8"))
         items, listed = (item, dict(item, project=name_now(item))), sure_settings()
-        return any(map(kept_out, items)) and not any(kept_out(i, listed) for i in items)
+        # Only GitHub knows the earlier names of its project, so each name in doubt can be one of them.
+        unknown = any(not is_path(e) for e in doubted())
+        return (unknown or any(map(kept_out, items))) and not any(kept_out(i, listed) for i in items)
     return False
 
 
@@ -1836,6 +1844,11 @@ def short(folder):
     return folder
 
 
+def places(item):
+    """Return all folders of a waiting session. The version before kept only the first one of a session for review."""
+    return [item["folder"], *item.get("folders", ())]
+
+
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
@@ -1849,10 +1862,24 @@ def waiting():
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
+                              excluded=any(map(excluded, places(item))) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
+
+
+def other_name_out(item, snapshot):
+    """Say why a waiting session cannot be saved although no entry names its project: another name of it is excluded. Else ''."""
+    import brain
+
+    project, about = followed(item["project"], snapshot, item["at"])[0], brain.about_projects(snapshot)
+    name = next((n for n in other_names(project, about) if name_excluded(n)), "")
+    if not name and project != item["project"]:
+        # save() leaves these out without a word, and the text would be gone.
+        between = renames().get(item["project"].casefold(), {}).get("via", [])
+        name = next((n for p in (project, *between) for n in (p, *other_names(p, about)) if True in project_exclusion(n)), "")
+    return name and (f'This project has or had the name "{name}" too, and that name is excluded now. To save this, change what '
+                     "the session hooks leave out. Otherwise discard it.")
 
 
 def settle(key, text=None):
@@ -1865,15 +1892,12 @@ def settle(key, text=None):
     refusal = dict(excluded="This project is excluded, so the capture can only be discarded.",
                    rules="Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
     if text is not None:
-        import brain
-
         snapshot = store.load()
         project = followed(item["project"], snapshot, item["at"])[0]
-        # save() leaves these out without a word, and the text would be gone.
-        between = renames().get(item["project"].casefold(), {}).get("via", [])
-        about = brain.about_projects(snapshot)
-        if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and any(left_out(n, about) for n in (project, *between)):
+        if item["excluded"]:
             raise ValueError(refusal["excluded"])
+        if why := other_name_out(item, snapshot):
+            raise ValueError(why)
         if not sources.allowed(item["client"], project, sources.rules()):
             raise ValueError(refusal["rules"])
         if not text.strip():
@@ -1907,7 +1931,7 @@ def described(error):
     """Say where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
-    ours = (type(error) in (RuntimeError, ValueError, store.Conflict, store.Offline, limits.RateLimited)
+    ours = (type(error) in (RuntimeError, ValueError, Waits, store.Conflict, store.Offline, limits.RateLimited)
             and where in ("hook.py", "store.py", "limits.py", "guard.py", "sources.py"))
     detail = f": {error}" if ours else ""
     return f"{type(error).__name__} at {where}:{frame.lineno}{detail}"
