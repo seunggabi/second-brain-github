@@ -2954,6 +2954,36 @@ def filter_chips(page):
     expect(chips).to_have_count(0)
 
 
+def chips_typed(page):
+    """A part of a search that is being changed stays while the answer to another change comes."""
+    chips = page.locator("#chips li input")
+    page.fill("#query", 'project:home -tag:garage "card"')
+    page.press("#query", "Enter")
+    expect(chips).to_have_count(3)
+    page.evaluate("""() => { const real = window.fetch
+      window.fetch = async (...given) => { const answer = await real(...given); await new Promise(done => setTimeout(done, 500)); return answer } }""")
+    chips.nth(1).fill("-tag:wheels")
+    chips.nth(1).press("Enter")
+    last = chips.nth(2)
+    last.evaluate("n => { n.focus(); n.setSelectionRange(5, 5) }")
+    page.keyboard.type(" of the library", delay=40)
+    answered(page)
+    expect(page.locator("#query")).to_have_value('project:home -tag:wheels "card"')
+    expect(last).to_have_value('"card of the library"')
+    assert last.evaluate("n => [n === document.activeElement, n.selectionStart]") == [True, 20]
+    # The part that has the focus gets its new name too.
+    last.press("Enter")
+    answered(page)
+    expect(last).to_be_focused()
+    expect(page.get_by_role("button", name='Remove "card of the library"')).to_have_count(1)
+    # A part that was changed counts, although another one is taken out before its answer.
+    chips.nth(1).fill("-tag:walks")
+    page.locator("#chips li").nth(2).get_by_role("button").click()
+    answered(page)
+    expect(page.locator("#query")).to_have_value("project:home -tag:walks")
+    expect(chips).to_have_count(2)
+
+
 def many_notes(page):
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")
@@ -3675,6 +3705,54 @@ def asked_again(page):
     assert len(notes("Not seen yet")) == 1
 
 
+def same_button(page):
+    """Of several buttons with the same name, a redraw gives the focus back to the one that had it."""
+    import excluded
+    import hook
+    import json
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+
+    def waits(name):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The latch of {name}", project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+
+    for name in "first", "second", "third":
+        waits(name)
+    page.reload()
+    field = lambda name: page.get_by_label(f"Captured from {name}")
+    for name in "first", "second":
+        field(name).fill(f"Edited in {name}")
+        hook.settle(name)
+        page.locator("#captured li", has=field(name)).get_by_role("button", name="Save as a draft").click()
+        expect(page.locator("#captured li", has=field(name)).get_by_role("button", name="Close")).to_be_visible()
+    answered(page)
+    close = page.locator("#captured").get_by_role("button", name="Close")
+    expect(close).to_have_count(2)
+    close.nth(1).focus()
+    waits("fourth")
+    page.evaluate("captured()")
+    expect(field("fourth")).to_be_visible()
+    expect(close.nth(1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(close).to_have_count(1)
+    expect(field("second")).to_have_count(0)
+    expect(field("first")).to_have_value("Edited in first")
+    # The same for the projects that are left out.
+    for name in "alpha", "beta":
+        excluded.configure(exclude=name)
+    page.click("nav a[href='#settings']")
+    page.evaluate("captured()")
+    box = page.locator("#capture-settings")
+    remove = lambda name: box.locator("li", has_text=name).get_by_role("button", name="Remove")
+    expect(remove("beta")).to_be_visible()
+    remove("beta").focus()
+    excluded.configure(exclude="gamma")
+    page.evaluate("captured()")
+    expect(remove("gamma")).to_be_visible()
+    expect(remove("beta")).to_be_focused()
+
+
 def typed_late(page):
     """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
     import json
@@ -3802,6 +3880,172 @@ def typed_late(page):
     expect(box.locator("li")).to_have_count(2)
     expect(entry).to_have_value("")
     expect(entry).to_be_focused()
+
+
+def typed_on(page):
+    """Who types on while something is saved keeps that text, and only what was sent goes out of the field."""
+    toast, text, words = page.locator("#toast"), page.locator("#text"), "the next thing to keep"
+    count = lambda: len(store.load().entries)
+    page.evaluate("""() => { const real = window.fetch; window.lost = false
+      window.fetch = async (url, init) => { const action = JSON.parse(init?.body || '{}').action, mine = ['save', 'append', 'set_project'].includes(action)
+        const answer = await real(url, init); if (mine) await new Promise(done => setTimeout(done, 700))
+        if (mine && window.lost) throw new TypeError('the answer is lost')
+        return answer } }""")
+    page.on("dialog", lambda d: d.accept())
+
+    def typed(field, sent, press="Enter"):
+        field.fill(sent)
+        field.press(press) if press else field.locator("xpath=ancestor::form").locator("button.primary").click()
+        field.evaluate("n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }")
+        page.keyboard.type(words, delay=45)
+        answered(page)
+        assert field.evaluate("n => [n === document.activeElement, n.value.length - n.selectionStart]") == [True, 0]
+
+    def form(field, gap, press, name, landed=False):
+        error = field.locator("xpath=ancestor::form").locator(".error")
+        typed(field, name + " first", press)
+        expect(field).to_have_value(words)
+        expect(toast).to_contain_text(re.compile("Saved|Added|Created"))
+        world.offline = True
+        typed(field, name + " offline", press)
+        world.offline = False
+        expect(field).to_have_value(name + " offline" + gap + words)
+        expect(error).to_contain_text("The first part of this text was not saved.")
+        typed(field, "password: abcd1234", press)
+        expect(field).to_have_value("password: abcd1234" + gap + words)
+        expect(error).to_contain_text("The first part of this text was not saved.")
+        page.evaluate("window.lost = true")
+        typed(field, name + " lost", press)
+        page.evaluate("window.lost = false")
+        if landed:
+            # The page finds the update in the note by itself.
+            expect(field).to_have_value(words)
+        else:
+            expect(field).to_have_value(name + " lost" + gap + words)
+            expect(error).to_contain_text("The first part of this text may already be saved.")
+        field.fill("")
+
+    form(text, "\n\n", "ControlOrMeta+Enter", "Memory")
+    assert note_with("Memory first")["text"] == "Memory first"
+    # A second press while the first one is on its way sends nothing more.
+    before = count()
+    text.fill("Only once")
+    for more in " and", " no", " more":
+        text.press("ControlOrMeta+Enter")
+        text.press("End")
+        page.keyboard.type(more)
+    answered(page)
+    expect(text).to_have_value("and no more")
+    assert count() == before + 1 and note_with("Only once")["text"] == "Only once"
+    # What is chosen meanwhile is for the next note. What was left alone goes with the one that is saved.
+    page.click("#capture summary")
+    page.fill("#project", "garden")
+    page.fill("#tags", "plants")
+    page.fill("#due", "2099-01-02")
+    page.check("#task")
+    text.fill("Water the roses")
+    text.press("ControlOrMeta+Enter")
+    page.fill("#project", "shed")
+    page.fill("#tags", "tools")
+    answered(page)
+    row = note_with("Water the roses")
+    assert (row["project"], row["tags"], row["due"][:10], bool(row["task"])) == ("garden", ["plants"], "2099-01-02", True), row
+    assert [page.locator(i).input_value() for i in ("#text", "#project", "#tags", "#due")] == ["", "shed", "tools", ""]
+    expect(page.locator("#task")).not_to_be_checked()
+    # The same values chosen again are for the next note too, also with a press in between that sends nothing.
+    def choose():
+        for field, value in ("#tags", "plants"), ("#due", "2099-01-02"), ("#due-time", "09:30"):
+            page.fill(field, "")
+            page.fill(field, value)
+        page.uncheck("#task")
+        page.check("#task")
+    held = lambda: [page.locator(i).input_value() for i in ("#tags", "#due", "#due-time")] + [page.locator("#task").is_checked()]
+    choose()
+    text.fill("Prune the roses")
+    text.press("ControlOrMeta+Enter")
+    choose()
+    text.press("ControlOrMeta+Enter")
+    answered(page)
+    expect(text).to_have_value("")
+    assert held() == ["plants", "2099-01-02", "09:30", True], held()
+    world.offline = True
+    text.fill("Tie the roses")
+    text.press("ControlOrMeta+Enter")
+    choose()
+    answered(page)
+    page.get_by_role("button", name="Keep in this browser and send later").click()
+    expect(text).to_have_value("")
+    assert held() == ["plants", "2099-01-02", "09:30", True], held()
+    world.offline = False
+    # What nobody touched goes with the note, and a template that is used again counts as chosen.
+    text.fill("Feed the roses")
+    text.press("ControlOrMeta+Enter")
+    answered(page)
+    assert held() == ["", "", "", False], held()
+    page.get_by_text("Start from a template").click()
+    box = page.locator("#templates")
+    for n, reason in enumerate(("It is near", "It is cheap")):
+        box.locator("[data-field]").nth(0).fill(f"Choice {n}")
+        box.locator("[data-field]").nth(1).fill(reason)
+        box.locator("[data-field]").nth(3).fill("2099-01-02")
+        box.get_by_role("button", name="Put it in the box").click()
+        if not n:
+            expect(page.locator("#tags")).to_have_value("decision")
+            text.press("ControlOrMeta+Enter")
+    answered(page)
+    expect(text).to_have_value(re.compile("It is cheap"))
+    assert held()[:2] == ["decision", "2099-01-02"], held()
+    # When the saved words themselves are changed, nobody knows which part is new, so all of it stays.
+    text.fill("Oil the hinges")
+    text.press("ControlOrMeta+Enter")
+    text.fill("Oil all hinges")
+    answered(page)
+    expect(toast).to_contain_text("What you changed in the text meanwhile is still there")
+    expect(text).to_have_value("Oil all hinges")
+    # Kept in this browser is only what was sent.
+    world.offline = True
+    typed(text, "Kept for later", "ControlOrMeta+Enter")
+    page.get_by_role("button", name="Keep in this browser and send later").click()
+    expect(text).to_have_value(words)
+    expect(page.locator("#queue")).to_contain_text("Kept for later")
+    expect(page.locator("#queue")).not_to_contain_text(words)
+    world.offline = False
+    text.fill("")
+    page.fill("#tags", "")
+    if page.context.browser.browser_type.name == "chromium":
+        ime = page.context.new_cdp_session(page)
+        text.fill("Before the Korean")
+        text.press("ControlOrMeta+Enter")
+        for part in "ㅎ", "하", "한", "한", "한", "한":
+            ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
+            page.wait_for_timeout(300)
+        expect(toast).to_contain_text("Saved.")
+        ime.send("Input.insertText", dict(text="한"))
+        page.keyboard.type("글")
+        expect(text).to_have_value("한글")
+        # The same while the save fails: nothing is put into the text that would end the composing.
+        world.offline = True
+        text.fill("Before the Korean ")
+        page.evaluate("() => { window.ended = 0; addEventListener('compositionend', () => ended++, true) }")
+        text.press("ControlOrMeta+Enter")
+        for part in "ㅎ", "하", "한", "한", "한", "한":
+            ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
+            page.wait_for_timeout(300)
+        expect(page.locator("#capture-error")).to_contain_text("The first part of this text was not saved.")
+        assert page.evaluate("ended") == 0
+        ime.send("Input.insertText", dict(text="한"))
+        expect(text).to_have_value("Before the Korean 한")
+        world.offline = False
+        text.fill("")
+    open_note(page, "Morning walks")
+    added = page.locator("#sheet [data-draft=add]")
+    form(added, "\n\n", "", "Update", landed=True)
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    page.click("nav a[href='#tasks']")
+    form(page.get_by_label("New task in Blocked"), " ", "Enter", "Task")
+    page.click("nav a[href='#settings']")
+    form(page.locator("#new-project [name=project]"), " ", "Enter", "shed")
 
 
 def capture_off(page):
@@ -7192,7 +7436,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
