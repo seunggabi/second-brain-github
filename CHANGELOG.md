@@ -219,6 +219,7 @@ Intended differences from the first four tools:
 - When the summary of a project leaves out a digest, **Reject the one left out** moves a proposal to the trash, and the digest shown instead is called an older one. The guide says how to import again only one Obsidian file that you deleted for good. (#303)
 - Small things in the project summary, the settings and the notices: the page names the period of a digest that is left out, finds a usable digest behind any number of those, and rejects none that changed elsewhere since it was shown. A setting that was refused keeps the focus, and a long notice on a low screen scrolls inside instead of covering the field.
 - On a low screen a notice no longer hides the end of a text field that gets the focus, and a settings form whose button has the focus shows a value that changed elsewhere.
+- Notes and search results start higher on the page: an empty task box takes one line, the small tools below the search share their rows, and on a phone the filters take less room. After a search the page shows the first result, or that there is none, together with the search field.
 
 ### Security
 
