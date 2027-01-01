@@ -639,7 +639,7 @@ def configure(data):
 
 
 def settle_capture(data):
-    hook.settle(data["key"], data.get("text"))
+    hook.settle(data["key"], data.get("text"), data.get("seen"))
     return captures()
 
 
