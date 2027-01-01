@@ -1030,6 +1030,88 @@ def small_screen(page):
     expect(page.locator("#detail")).to_be_hidden()
 
 
+def results_in_view(page):
+    """After a search the first result, or that there is none, is in sight together with the search field. The page moves for nobody else."""
+    world.github = FakeGitHub()
+    for text in ("Return the library books", "The boiler code is on the shelf", "Green paint for the hallway", "The plumber comes from Oak Street", "Passport is in the drawer"):
+        brain.remember(text, "home")
+    query, first = page.locator("#query"), page.locator("#list > *").first
+    sight = "n => { const r = n.getBoundingClientRect(); return [r.top, innerHeight - r.top] }"
+
+    for language in ("en", "ko", "es"):
+        page.evaluate("l => { document.cookie = `brain_lang=${l}; Path=/` }", language)
+        for width, height in ((1200, 750), (390, 844)):
+            page.set_viewport_size(dict(width=width, height=height))
+            page.reload()
+            expect(page.locator("#list article")).to_have_count(5)
+            # The filters of the Spanish page take more rows.
+            if width == 1200 and language != "es":
+                top, left = first.evaluate(sight)
+                assert left > 40, (language, left)
+            page.select_option("#mode", "keyword")
+            for words in ("boiler", "zebra"):
+                page.evaluate("scrollTo(0, 0)")
+                query.fill(words)
+                query.press("Enter")
+                expect(page.locator("#list article")).to_have_count(int(words == "boiler"))
+                page.wait_for_timeout(200)
+                top, left = first.evaluate(sight)
+                assert top >= 0 and left >= 100, (language, width, words, top, left)
+                expect(query).to_be_focused()
+                expect(query).to_be_in_viewport(ratio=1)
+            fits(page)
+    page.evaluate("document.cookie = 'brain_lang=en; Path=/'")
+    page.reload()
+    page.select_option("#mode", "keyword")
+    expect(page.locator("#list article")).to_have_count(5)
+    # Typing moves nothing, and neither does an answer that comes after the reader went on.
+    page.evaluate("scrollTo(0, 0)")
+    query.focus()
+    page.evaluate("scrollTo(0, 120)")
+    query.press_sequentially("boi")
+    page.wait_for_timeout(300)
+    assert page.evaluate("scrollY") == 120
+    for went_on in (lambda: query.press_sequentially("ler"), lambda: (page.mouse.wheel(0, 60), page.wait_for_timeout(100)), lambda: page.locator("#text").focus(),
+                    lambda: page.mouse.move(200, 300), lambda: page.dblclick("#home h2 >> nth=0", position=dict(x=10, y=10))):
+        page.mouse.move(5, 5)
+        query.focus()
+        page.evaluate("scrollTo(0, 0)")
+        world.delay = 0.3
+        query.press("Enter")
+        went_on()
+        at = page.evaluate("scrollY")
+        expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+        world.delay = 0
+        page.wait_for_timeout(200)
+        assert page.evaluate("scrollY") == at, at
+    # The small tools keep a distance from the filters also without the hint between them.
+    world.model = "missing"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    gap = page.evaluate("$('tools').getBoundingClientRect().top - $('filters').getBoundingClientRect().bottom")
+    assert gap >= 8, gap
+    world.model = "ready"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    page.select_option("#mode", "keyword")
+    # The block about this week, when it is open, does not push the results away. A press on the button that only trembles counts as waiting.
+    page.evaluate("scrollTo(0, 0)")
+    page.click("#week summary")
+    becomes(page, "$('week').offsetHeight > 400")
+    query.fill("boiler")
+    world.delay = 0.3
+    search = page.locator("#filters button")
+    search.click()
+    box = search.bounding_box()
+    page.mouse.move(box["x"] + 9, box["y"] + 9)
+    expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+    expect(page.locator("#list article")).to_have_count(1)
+    world.delay = 0
+    page.wait_for_timeout(200)
+    top, left = first.evaluate(sight)
+    assert top >= 0 and left >= 100, (top, left)
+
+
 def large_screen(page):
     page.set_viewport_size(dict(width=1000, height=600))
     save(page, "A large screen note")
@@ -6482,7 +6564,7 @@ CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              results_in_view=results_in_view, outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
