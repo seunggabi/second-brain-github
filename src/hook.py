@@ -1312,8 +1312,15 @@ def name_now(item):
 
 def all_renames():
     """Return {repository and account: {earlier name: dict(to, at)}}, see destination."""
-    with contextlib.suppress(OSError, ValueError):
-        return json.loads((home() / "renamed.json").read_text("utf-8"))
+    # A file of another shape counts as none: the rename is done and the sessions must not wait for ever.
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        data = json.loads((home() / "renamed.json").read_text("utf-8"))
+        for entries in data.values():
+            for item in entries.values():
+                date.fromisoformat(item["at"])
+                if not isinstance(item["to"], list) or not all(isinstance(n, str) for n in item["to"]):
+                    raise ValueError
+        return data
     return {}
 
 

@@ -1783,6 +1783,18 @@ class UnsentTest(HookTest):
         hook.record_rename("x", "y")
         self.assertEqual(len(hook.all_renames()), 2)
 
+    def test_a_damaged_file_of_renames_counts_as_none(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        file = self.home / ".second-brain-github" / "renamed.json"
+        for text in ("[]", "null", '{"acme": 1}', json.dumps({json.dumps(hook.destination()): {"acme": 1}})):
+            with self.subTest(text=text):
+                file.write_text(text, "utf-8")
+                self.assertEqual(hook.renames(), {})
+        brain.move_project("acme", "acme-new", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme-new", 1)])
+
     def test_only_a_rename_with_something_to_follow_is_kept(self):
         brain.remember("A note.", "acme")
         brain.move_project("acme", "acme-new", apply=True)
