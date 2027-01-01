@@ -117,6 +117,12 @@ class RecalledTest(RepositoryTest):
         brain.forget(green)
         self.assertEqual(self.counts(), {"black tea": 1})
 
+    def test_equal_counts_keep_the_order_of_the_file(self):
+        first, second, third = (brain.remember(f"tea {n}")["id"] for n in range(3))
+        for order in ([first, second, third], [third, first, second]):
+            store.recalls_path().write_text(json.dumps(dict(counts={key: 2 for key in order})))
+            self.assertEqual([n["id"] for n in brain.most_recalled(2)["notes"]], order[:2])
+
     def test_can_be_turned_off(self):
         brain.remember("tea")
         self.recall()

@@ -949,7 +949,7 @@
   "'Replaced by newer notes'": "'새 기억으로 바뀐 기억'",
   "'Many notes and no digest'": "'기억은 많고 요약은 없는 태그'",
   "'No tag in a project has 10 notes or more and no digest.'": "'한 프로젝트에 기억이 10개 이상인데 요약이 없는 태그는 없습니다.'",
-  "'Ask an AI client for a digest of one of these tags in its project.'": "'AI 클라이언트에 이 프로젝트의 태그 하나를 요약해 달라고 해 보세요.'",
+  "'Ask an AI client for a digest of one of these tags in its project.'": "'이 태그 중 하나를 골라, AI 클라이언트에 그 프로젝트의 요약을 만들어 달라고 해 보세요.'",
   "'Connected sources'": "'연결된 출처'",
   "`Confidence ${p.confidence}% ${BY[p.by]}`": "`확신도 ${p.confidence}% ${BY[p.by]}`",
   "`both have the words ${p.shared_words.join(', ')}`": "`함께 나오는 단어: ${p.shared_words.join(', ')}`",

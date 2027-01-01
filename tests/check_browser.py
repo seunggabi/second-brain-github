@@ -5056,10 +5056,14 @@ def outcome_behind_silence(page):
     expect(words).to_have_value("It held")
     expect(outcome).to_have_value("right")
     expect(page.locator("#sheet .error >> visible=true").last).to_contain_text("does not answer")
+    # The first try did reach the server, only its answer was lost.
+    assert store.load().entries[key]["text"].count("It held") == 1
     page.unroute("**/api")
     send.click()
     expect(page.locator("#toast")).to_contain_text("Outcome saved.")
-    assert store.load().entries[key]["text"].count("It held") == 1
+    text = store.load().entries[key]["text"]
+    assert text.count("It held") == 1, text
+    assert text.count("Mine.") <= 1, text
 
 
 def hanging_import(page):

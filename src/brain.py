@@ -1292,7 +1292,8 @@ def most_recalled(limit=10, project=""):
     project, notes = named_project(snapshot, project), organize.permitted(snapshot)
     allowed = [r for r in notes.values() if in_project(r, project)]
     allowed = allowed if project else unarchived(snapshot, allowed)
-    rows = sorted((r for r in allowed if counts and r["id"] in counts), key=lambda r: -counts[r["id"]])
+    named = {r["id"]: r for r in allowed}
+    rows = sorted((named[key] for key in counts or () if key in named), key=lambda r: -counts[r["id"]])
     return dict(counting=counts is not None, **recall_figures(snapshot, allowed, counts), notes=[dict(
         id=r["id"], title=organize.title(r), project=r["project"], recalls=counts[r["id"]], **store.mark(r)) for r in rows[:limit]])
 
