@@ -347,6 +347,48 @@ class NumbersTest(HistoryCase):
         preferences.change("old_note_days", 90)
         self.assertEqual(json.loads(choices.path().read_text()), dict(snippet_length=400, old_note_days=90))
 
+    def broken(self, file):
+        """Break the file in the two ways that differ from having none, and put it back to one without a chosen number."""
+        file.parent.mkdir(parents=True, exist_ok=True)
+        for name in ("half a file", "no right to read"):
+            file.write_text('{"burst_notes": 10, "snippet_length": 400, "meaning": 40, "letters": 60}')
+            if name == "half a file":
+                file.write_text('{"burst_notes": 10, "snip')
+            elif os.geteuid():
+                file.chmod(0)
+            else:
+                continue
+            with self.subTest(name, file=file.name):
+                yield name
+            file.unlink(missing_ok=True)
+
+    def test_a_file_that_cannot_be_read_is_named_and_a_change_asks_first(self):
+        def command(*words):
+            return cli.settings_command(**{k: v for k, v in vars(cli.build_parser([]).parse_args(["settings", *words])).items() if k != "_command"})
+
+        def page(**given):
+            return dashboard.ACTIONS["set_setting"](dict(given, seen=None))
+        for file, name, value, names in ((choices.path(), "burst_notes", 20, list(choices.RANGES)),
+                                         (search_text.needed_file(), "search_least_meaning", 30, ["search_least_meaning", "search_least_letters"])):
+            for _ in self.broken(file):
+                listed = {s["name"]: s for s in dashboard.ACTIONS["settings"]({})}
+                self.assertEqual([n for n, s in listed.items() if "problem" in s], [n for n in listed if n in names])
+                for shown in (listed[name], command(name)):
+                    self.assertIn(f"{file} cannot be read", shown["problem"])
+                    self.assertIsNone(shown["value"])
+                before = file.stat()
+                for done in (page(name=name, value=str(value)), command(name, str(value)), page(name=name, reset=True), command(name, "--reset")):
+                    self.assertEqual((done["applied"], done["note"]), (False, preferences.LOST))
+                self.assertEqual((file.stat().st_size, file.stat().st_ino), (before.st_size, before.st_ino))
+                # Everything else goes on with the defaults.
+                self.assertEqual((choices.chosen("burst_notes", 30), search_text.needed()), (30, search_text.NEEDED))
+                brain.recall("garden"), brain.review_stale(), digest.burst(store.load())
+                done = page(name=name, value=str(value), apply=True)
+                self.assertEqual((done["applied"], done["value"], "note" in done, "problem" in done), (True, value, False, False))
+        # Without a file nothing is wrong and nothing is lost.
+        self.assertFalse([s for s in preferences.listed() if "problem" in s])
+        self.assertTrue(command("snippet_length", "300")["applied"])
+
     def test_readers_never_see_half_a_file_and_writers_keep_the_other_numbers(self):
         preferences.change("snippet_length", 100)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import preferences\n"

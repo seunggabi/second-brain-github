@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -1278,7 +1279,8 @@ class UnsentTest(HookTest):
         self.lose(arrives=False)
         self.assertEqual((len(self.kept()), hook.waiting()), (1, []))
         hook.send_unsent()
-        self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+        # The page tells why this one waits.
+        self.assertEqual((self.saved(), self.kept(), [i["sent"] for i in hook.waiting()]), ([], [], [True]))
 
     def test_a_sent_session_that_arrived_is_not_asked_about_with_review_on(self):
         self.offline()
@@ -1298,6 +1300,58 @@ class UnsentTest(HookTest):
         with patch.object(store, "commit", commit):
             hook.send_unsent()
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_a_save_that_was_surely_refused_is_tried_again(self):
+        for error in (RuntimeError("refused"), store.Conflict("changed"), hook.limits.RateLimited(time.time() + 60)):
+            with self.subTest(type(error).__name__), patch.object(store, "RETRIES", 1):
+                self.offline(type(error).__name__)
+                self.lose(error, arrives=False)
+                self.assertFalse(hook.was_sent(*self.kept()))
+                before = len(self.saved())
+                hook.send_unsent()
+                self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (before + 1, [], []))
+
+    def test_a_refusal_does_not_hide_an_earlier_lost_answer(self):
+        self.offline()
+        self.lose()
+        self.purge()
+        # GitHub refuses already the read, so nobody knows more than before.
+        with patch.object(store, "load", side_effect=RuntimeError("refused")):
+            hook.send_unsent()
+        self.assertTrue(hook.was_sent(*self.kept()))
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+
+    def test_a_stop_on_the_way_to_the_review_saves_nothing_by_itself(self):
+        real = Path.write_text
+
+        def stopped(path, text, *more, **way):
+            if text == "waiting":
+                raise hook.Deadline
+            return real(path, text, *more, **way)
+        for way in ("lost answer", "turned on", "end"):
+            with self.subTest(way):
+                if way != "end":
+                    self.offline(way)
+                if way == "lost answer":
+                    self.lose()
+                    self.purge()
+                else:
+                    self.config('{"review": true}')
+                with patch.object(Path, "write_text", stopped):
+                    self.offline(way) if way == "end" else self.call("claude", "unsent", b"")
+                self.config("{}")
+                self.assertEqual(len(hook.waiting()), 1)
+                [review] = self.folder.glob("*.review")
+                # A kill at the end of a session can leave a copy that waits too.
+                if way == "end":
+                    review.with_suffix(".unsent").write_text(json.dumps(dict(
+                        json.loads(review.read_text("utf-8")), folders=[str(self.project)], **hook.destination())))
+                path = self.transcript("claude", claude(ONE + TWO), name=f"{way}.jsonl")
+                self.finish("claude", session_id=way, transcript_path=path)
+                hook.send_unsent()
+                self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+                hook.settle(review.stem)
 
     def test_nothing_of_an_excluded_project_stays_here(self):
         for prepare in (lambda: self.hooked("start"), lambda: os.environ.update(BRAIN_REPO="user/other"), lambda: None):
@@ -1372,6 +1426,246 @@ class UnsentTest(HookTest):
         with patch.object(store, "mutate", side_effect=store.Offline("no")) as tried:
             hook.send_unsent()
         self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
+
+    def test_a_file_that_github_always_refuses_does_not_hold_up_the_others(self):
+        for session in ("bad", "s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        real = store.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation") and "bad" in base64.b64decode(
+                    payload["variables"]["input"]["fileChanges"]["additions"][0]["contents"]).decode():
+                raise RuntimeError("refused")
+            return real(path, payload)
+        with patch.object(store, "api", api):
+            hook.send_unsent()
+        [left] = self.kept()
+        self.assertEqual((len(self.saved()), json.loads(left.read_text())["text"].count("bad")), (2, 1))
+
+    def test_a_refused_read_costs_one_try(self):
+        for session in ("s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        for error in (store.NotFound("no"), RuntimeError("refused")):
+            with patch.object(store, "load", side_effect=error) as tried:
+                hook.send_unsent()
+            self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
+
+    def test_a_project_that_was_renamed_since_gets_its_session(self):
+        names = {str(self.project): "acme-new"}
+        for review in (False, True):
+            self.offline(f"s{review}")
+            self.config(json.dumps(dict(projects=names, review=review)))
+            hook.send_unsent()
+        self.assertEqual([r["project"] for r in self.saved()], ["acme-new"])
+        # Also one that waits for the user.
+        self.config(json.dumps(dict(projects={str(self.project): "acme-third"})))
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual(sorted(r["project"] for r in self.saved()), ["acme-new", "acme-third"])
+        # Either name can be excluded.
+        for name in ("acme", "acme-new"):
+            self.config("{}")
+            self.offline(name)
+            self.config(json.dumps(dict(projects=names, exclude=[name])))
+            hook.send_unsent()
+            self.assertEqual((len(self.saved()), self.kept()), (2, []))
+
+    def test_a_try_does_not_change_which_one_is_the_oldest(self):
+        self.offline()
+        os.utime(*self.kept(), (5, 5))
+        self.lose(RuntimeError("refused"), arrives=False)
+        self.assertEqual(self.kept()[0].stat().st_mtime, 5)
+
+    def test_an_old_one_goes_after_a_last_try_and_the_log_says_so(self):
+        def aged(days):
+            file = max(self.kept(), key=lambda f: f.stat().st_mtime_ns)
+            hook.note(file, at=f"{date.today() - timedelta(days)}T10:00:00+09:00")
+        self.offline()
+        aged(hook.UNSENT_DAYS + 1)
+        # A mistake in the settings or in the repository is no try either.
+        rules = self.home / ".second-brain-github" / "sources.json"
+        rules.write_text("{")
+        hook.send_unsent()
+        rules.unlink()
+        self.config('{"excluded": []}')
+        hook.send_unsent()
+        self.config("{}")
+        with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
+            hook.send_unsent()
+        # Nor is a fault of the repository that is found only while the commit is made, such as the original format.
+        with patch.object(store, "entry_path", side_effect=ValueError("The original format is full (950 KB).")):
+            hook.send_unsent()
+        self.assertEqual((len(self.kept()), [hook.refused_at(f) for f in self.kept()]), (1, [0]))
+        with patch.dict(os.environ, BRAIN_REPO=""):
+            hook.note(*self.kept(), repo="")
+            hook.send_unsent()
+        hook.note(*self.kept(), repo=os.environ["BRAIN_REPO"])
+        self.assertEqual(len(self.kept()), 1)
+        # Without a connection nothing goes, and with one it is saved.
+        with patch.object(store, "load", side_effect=store.Offline("no")):
+            hook.send_unsent()
+        self.assertEqual(len(self.kept()), 1)
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+        self.assertNotIn("removed", self.log())
+        for session, days in (("old", hook.UNSENT_DAYS + 1), ("new", hook.UNSENT_DAYS)):
+            self.offline(session, session + ONE + TWO)
+            aged(days)
+        self.hooked("start")
+        # A worker may be saving it, and the claim of one that was stopped does not keep it for good.
+        claims = [f.with_suffix(".saved") for f in self.kept()]
+        for claim in claims:
+            claim.touch()
+        hook.send_unsent()
+        self.assertEqual(len(self.kept()), 2)
+        for claim in claims:
+            os.utime(claim, (1, 1))
+        hook.send_unsent()
+        [left] = self.kept()
+        self.assertTrue("new" + ONE in left.read_text() and len(self.saved()) == 1)
+        self.assertIn(f"claude save A session of {date.today() - timedelta(hook.UNSENT_DAYS + 1)} that could not be saved was removed, because it waited", self.log())
+        self.assertNotIn(ONE, self.log())
+
+    def test_the_log_names_one_that_is_too_many(self):
+        with patch.object(hook, "UNSENT", 1):
+            self.offline("s1")
+            self.offline("s2")
+        self.assertEqual(len(self.kept()), 1)
+        self.assertIn("because more than 1 wait", self.log())
+
+    def test_temporary_files_of_a_stopped_program_go(self):
+        self.offline()
+        self.hooked("start")
+        old, new, other = (self.folder / name for name in ("tmpabc_1234", "tmpabcd1234", "tmp-of-mine"))
+        for file in (old, new, other):
+            file.write_text("x")
+        for file in (old, other):
+            os.utime(file, (1, 1))
+        before = len(self.kept())
+        self.start()
+        self.assertEqual([f.exists() for f in (old, new, other)], [False, True, True])
+        self.assertEqual(len(self.kept()), before)
+
+    def test_refused_sessions_come_last_and_three_in_a_row_are_enough(self):
+        def text(file):
+            return json.loads(file.read_text("utf-8"))["text"].split(":\n- ")[1][:2]
+        for number in range(5):
+            self.offline(f"s{number}", f"s{number} {ONE}{TWO}")
+            os.utime(max(self.kept(), key=lambda f: f.stat().st_mtime_ns), (number + 1, number + 1))
+        tried, files = [], {f.stem: text(f) for f in self.kept()}
+        real, answer = hook.save, store.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise RuntimeError("refused")
+            return answer(path, payload)
+
+        def save(client, job):
+            tried.append(files[job["key"]])
+            return real(client, job)
+        with patch.object(hook, "save", save), patch.object(store, "api", api):
+            hook.send_unsent()
+            self.assertEqual(tried, ["s0", "s1", "s2"])
+            hook.send_unsent()
+            # Those not tried yet come first, then the one that was tried the longest ago.
+            self.assertEqual(tried[3:], ["s3", "s4", "s0"])
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (5, []))
+
+    def test_the_log_names_an_error_of_many_sessions_once(self):
+        for session in ("s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        before = self.log()
+        self.config('{"excluded": []}')
+        hook.send_unsent()
+        self.assertEqual(self.log()[len(before):].count("hooks.json is not valid"), 1)
+
+    def test_a_folder_with_the_name_of_a_temporary_file_does_not_cost_the_recall(self):
+        brain.remember("A note", "acme")
+        folder = self.folder / "tmpabcd1234"
+        folder.mkdir(parents=True)
+        os.utime(folder, (1, 1))
+        self.assertIn("A note", self.context())
+        self.assertTrue(folder.exists())
+
+    def test_a_rule_for_either_name_of_a_renamed_project_counts(self):
+        rules = self.home / ".second-brain-github" / "sources.json"
+        # Only the new name: the user may have renamed it there too, so nothing is saved or lost without them.
+        for name, left in (("acme", 0), ("other", 0), ("acme-new", 1)):
+            self.offline(name)
+            self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+            rules.write_text(json.dumps(dict(allow=[f"claude:{name}"])))
+            hook.send_unsent()
+            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], left))
+            self.assertEqual(self.log().count("only under the new name"), left)
+            self.config("{}")
+            rules.unlink()
+
+    def test_a_fork_of_a_session_from_before_a_rename_is_not_saved_twice(self):
+        for review in (False, True):
+            with self.subTest(review=review):
+                self.offline("fork")
+                [file] = self.kept()
+                hook.note(file, client="opencode")
+                item = json.loads(file.read_text("utf-8"))
+                if not review:
+                    hook.save("opencode", dict(text=item["text"], project="acme", key="first"))
+                self.config(json.dumps(dict(projects={str(self.project): "acme-new"}, review=review)))
+                with patch.object(hook, "capture_on", return_value=True):
+                    hook.send_unsent()
+                for waits in hook.waiting():
+                    hook.settle(waits["key"], waits["text"])
+                self.assertEqual([r["project"] for r in self.saved()], ["acme"])
+                self.config("{}")
+                file.with_suffix(".saved").unlink()
+
+    def test_an_answer_that_is_lost_while_the_user_saves_is_told(self):
+        self.offline()
+        self.config('{"review": true}')
+        hook.send_unsent()
+        [item] = hook.waiting()
+        # A refusal later does not take the reason away.
+        for error, sent in ((RuntimeError("refused"), False), (store.Unconfirmed("lost"), True), (RuntimeError("refused"), True)):
+            with patch.object(store, "commit", side_effect=error), self.assertRaises(RuntimeError):
+                hook.settle(item["key"], item["text"])
+            self.assertEqual([i["sent"] for i in hook.waiting()], [sent])
+        hook.settle(item["key"], item["text"])
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_the_limit_leaves_one_that_is_being_saved(self):
+        with patch.object(hook, "UNSENT", 1):
+            self.offline("s1")
+            [file] = self.kept()
+            file.with_suffix(".saved").touch()
+            self.offline("s2")
+            self.assertEqual((len(self.kept()), file.exists()), (2, True))
+            self.assertNotIn("removed", self.log())
+            # A worker that was stopped does not count.
+            os.utime(file.with_suffix(".saved"), (1, 1))
+            self.offline("s3")
+            self.assertEqual((len(self.kept()), file.exists()), (1, False))
+
+    def test_a_refusal_in_the_future_does_not_count(self):
+        self.offline()
+        for at, counts in ((5, 5), (time.time() + 9999, 0), ("x", 0), (None, 0)):
+            hook.note(*self.kept(), refused=at)
+            self.assertEqual(hook.refused_at(*self.kept()), counts)
+
+    def test_a_refusal_does_not_mark_the_text_of_a_later_end(self):
+        self.offline()
+        [file] = self.kept()
+        real, seen = hook.save, []
+
+        def save(client, job):
+            try:
+                real(client, job)
+            finally:
+                # The claim is free again, and the session ends once more.
+                seen.append((file.with_suffix(".saved").exists(), hook.refused_at(file) > 0))
+                file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "refused"}))
+        with patch.object(hook, "save", save), patch.object(hook.guard, "check", side_effect=ValueError("no")):
+            hook.send_unsent()
+        self.assertEqual((seen, hook.refused_at(file)), ([(False, True)], 0))
 
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")

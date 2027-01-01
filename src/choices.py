@@ -15,13 +15,25 @@ def path():
     return profiles.home() / "choices.json"
 
 
-def read(file, ranges):
-    """Return the numbers that were chosen. What is damaged or out of its range counts as not chosen."""
+def load(file):
+    """Return what the file holds, or nothing without a file. Only the settings name one that cannot be read."""
     try:
         found = json.loads(file().read_text("utf-8"))
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError, RecursionError):
+        found = None
+    if not isinstance(found, dict):
+        raise ValueError(f"{file()} cannot be read, so the defaults count for all numbers in it. Correct the file, or save a number here to start a new one.")
+    return found
+
+
+def read(file, ranges):
+    """Return the numbers that were chosen. What is damaged or out of its range counts as not chosen, so that nothing stops."""
+    try:
+        found = load(file)
+    except ValueError:
         found = {}
-    found = found if isinstance(found, dict) else {}
     return {k: v for k, (low, high) in ranges.items() if type(v := found.get(k)) is int and low <= v <= high}
 
 

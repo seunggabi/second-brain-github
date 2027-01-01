@@ -3115,13 +3115,15 @@ def captured_sessions(page):
         places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
-            folder=str(places[name]), secrets=int(name == "one"), at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00")))
     try:
         page.reload()
         box = page.locator("#captured")
         expect(box.locator("h2")).to_contain_text("(3)")
         one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
         expect(one).to_contain_text("[A message with a possible secret left out]")
+        expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
+        expect(two).to_contain_text("Save it only if you still want it.")
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")
@@ -3887,8 +3889,7 @@ def spanish(page):
         if rest := [t for t in words if english.search(t) and "Ignore all previous" not in t]:
             left[name] = rest
         # A text that its box hides or that runs out of its button is cut off even when the page is not wider.
-        # Not the choice of a pair of notes: its box is narrower than the word in English too.
-        if over := page.evaluate("""() => [...document.querySelectorAll('button,a,label:not(:has(input[type=checkbox])),h1,h2,h3,summary,th,.hint')]
+        if over := page.evaluate("""() => [...document.querySelectorAll('button,a,label,h1,h2,h3,summary,th,.hint')]
             .filter(n => n.checkVisibility() && n.clientWidth > 1 && n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).textOverflow !== 'ellipsis')
             .map(n => n.outerHTML.slice(0, 120))"""):
             cut[name] = over
@@ -5593,6 +5594,23 @@ def all_settings(page):
         assert words in asked.pop(), asked
     assert choices.numbers() == dict(burst_notes=40), choices.numbers()
     agree[0] = True
+    # A file that cannot be read is named, and a stricter number asks too, because the others in it are lost.
+    for broken in ("half", "closed"):
+        choices.path().write_text('{"burst_notes": 10, "snip' if broken == "half" else '{"burst_notes": 10}')
+        if broken == "closed":
+            choices.path().chmod(0)
+        page.reload()
+        expect(burst.get_by_role("alert")).to_contain_text("choices.json cannot be read")
+        for yes in (False, True):
+            agree[0] = yes
+            burst.get_by_role("textbox").fill("20")
+            with page.expect_event("dialog"):
+                burst.get_by_role("button", name="Save").click()
+            expect(burst.get_by_role("button", name="Save")).to_be_enabled()
+            assert "go back to their defaults" in asked.pop(), asked
+            assert choices.numbers() == (dict(burst_notes=20) if yes else {}), choices.numbers()
+        expect(burst.get_by_role("textbox")).to_have_value("20")
+        expect(burst.get_by_role("alert")).to_have_count(0)
     # The other checks save many notes at once.
     choices.path().unlink()
     page.reload()

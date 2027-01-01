@@ -752,7 +752,7 @@ class ActionTest(RepositoryTest):
     def test_every_error_with_a_value_has_korean_words(self):
         words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
         missing = {}
-        for name in ("brain", "dashboard", "decisions", "digest", "guard", "links", "organize", "overview", "portability", "preferences", "projects", "proposals",
+        for name in ("brain", "choices", "dashboard", "decisions", "digest", "guard", "links", "organize", "overview", "portability", "preferences", "projects", "proposals",
                      "sources", "store", "tasks", "trash", "weekly"):
             tree = ast.parse(dashboard.PAGE.with_name(f"{name}.py").read_text("utf-8"))
             raised = [n.exc for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)]
