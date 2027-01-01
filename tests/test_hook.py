@@ -2763,7 +2763,7 @@ class UnsentTest(HookTest):
         """Typed in a worktree of an excluded repository, ended in an allowed folder, and another repository takes the place of the worktree."""
         for client in ("claude", "codex", "opencode"):
             for order in ("tree first", "beta first", "tree first, long ago", "excluded after the end", "many folders", "gone before the end",
-                          "ends in the excluded one", "ends in a folder that is gone", "the end fails", "settings are damaged"):
+                          "ends in the excluded one", "ends in a folder that is gone", "the end fails", "settings are damaged", "the session cannot be read"):
                 name = f"{client} {order}".replace(",", "").replace(" ", "-")
                 with self.subTest(client, order=order), patch.object(hook, "capture_on", return_value=True):
                     main, beta, tree = self.repository(f"main-{name}"), self.repository(f"beta-{name}"), self.home / "trees" / name
@@ -2790,7 +2790,9 @@ class UnsentTest(HookTest):
                         tree.rename(self.home / f"old-{name}")
                     if order.startswith("settings"):
                         self.config("{")
-                    with patch.object(hook, "extract", side_effect=RuntimeError("no answer")) if order == "the end fails" else contextlib.nullcontext():
+                    unread = order.endswith("cannot be read")
+                    with patch.object(hook, "extract", side_effect=RuntimeError("no answer")) if unread or order == "the end fails" else contextlib.nullcontext(), \
+                            patch.object(hook, "records", side_effect=PermissionError) if unread else contextlib.nullcontext():
                         end({"ends in the excluded one": main, "ends in a folder that is gone": str(self.home / "nowhere")}.get(order, beta), typed)
                     self.config(exclude)
                     if tree.exists():
@@ -2799,13 +2801,16 @@ class UnsentTest(HookTest):
                     end(str(tree), typed)
                     self.assertNotIn(secret[0], " ".join(r["text"] for r in self.saved()))
                     # Of too many folders only the last ones are asked about.
-                    many = order.startswith(("many", "gone"))
+                    many = order.startswith(("many", "gone")) or unread
                     self.assertEqual([(i["part"], i["gone"] != "", secret[0] in i["text"]) for i in hook.waiting()], [(not many, many, True)])
                     hook.settle(hook.waiting()[0]["key"])
                     # The allowed folder is not asked about.
                     new = f"{name} new " + "n" * 110
                     end(beta, [(new, beta)])
-                    self.assertEqual((new in " ".join(r["text"] for r in self.saved()), hook.waiting()), (True, []))
+                    # Without any record nobody knows which folders are missing, so there it is.
+                    self.assertEqual((new in " ".join(r["text"] for r in self.saved()), [new in i["text"] for i in hook.waiting()]), (not unread, [True] * unread))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
 
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
