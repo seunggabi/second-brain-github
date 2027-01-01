@@ -2667,6 +2667,44 @@ class CaptureWithoutTranscriptTest(HookTest):
             self.finish("claude", transcript_path=self.transcript("claude", *rows))
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
+    def test_what_the_client_writes_when_a_session_goes_on_is_no_later_part(self):
+        long = "Text of the client and not of the user. " * 5
+        added = dict(
+            claude=[dict(claude(f"This session is being continued from a previous conversation. {long}"), isCompactSummary=True),
+                    claude(f"This session is being continued from a previous conversation. {long}"), dict(claude(long), isMeta=True),
+                    claude(f"<system-reminder>{long}</system-reminder>"), claude(f"<local-command-stdout>{long}</local-command-stdout>"),
+                    claude(f"Caveat: {long}"), claude([dict(type="tool_result", content=long)]), dict(claude(long), isSidechain=True)],
+            codex=[dict(type="compacted", payload=dict(message=long)), codex(f"<environment_context>{long}</environment_context>"),
+                   codex(f"# AGENTS.md instructions {long}"), dict(type="event_msg", payload=dict(type="agent_message", message=long)),
+                   dict(type="response_item", payload=dict(type="message", role="user", content=[dict(type="input_text", text=long)]))])
+        for client, rows in added.items():
+            with self.subTest(client):
+                self.records()
+                before, row = len(self.saved()), dict(claude=claude, codex=codex)[client]
+                self.go_on(client, client + ONE, TWO)
+                self.finish(client, transcript_path=self.transcript(client, row(client + ONE), row(TWO), *rows))
+                self.assertEqual((len(self.saved()), hook.waiting(), self.log()), (before + 1, [], ""))
+
+    def test_a_short_message_that_devin_keeps_follows_the_rules_of_its_file(self):
+        hooks, short = self.home / ".second-brain-github" / "hooks", "Use port 1, please."
+        for way in ("excluded", "old", "secret"):
+            with self.subTest(way):
+                self.records()
+                self.config("{}")
+                self.go_on("devin", ONE, TWO)
+                self.go_on("devin", f"my key is {KEY}" if way == "secret" else short)
+                files = [*hooks.glob("*.prompts")]
+                self.assertEqual([f.stat().st_mode & 0o777 for f in files], [] if way == "secret" else [0o600])
+                if way == "excluded":
+                    self.config('{"exclude": ["acme"]}')
+                    self.devin("end")
+                elif way == "old":
+                    os.utime(files[0], (time.time() - (hook.PROMPT_DAYS + 1) * 86400,) * 2)
+                    self.call("claude", "start", self.payload("claude", source="resume"))
+                self.assertEqual([*hooks.glob("*.prompts")], [])
+                self.assertNotIn(KEY, "".join(f.read_text() for f in hooks.glob("*.*")))
+                self.assertNotIn(short, self.log())
+
     def test_a_message_while_devin_is_being_saved_is_not_lost(self):
         new = "Typed while it was saved: " + THREE + THREE
         real = store.mutate
