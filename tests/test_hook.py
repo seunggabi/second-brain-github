@@ -2638,7 +2638,7 @@ class UnsentTest(HookTest):
 
     def test_messages_of_an_excluded_folder_and_of_the_one_in_its_place(self):
         """A session in a worktree of an excluded repository, which another repository replaces between two ends."""
-        cases = ("new messages", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "new messages elsewhere")
+        cases = ("new messages", "two ends before the question", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "new messages elsewhere")
         for case in cases:
             with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
                 name = case.replace(" ", "-")
@@ -2650,10 +2650,11 @@ class UnsentTest(HookTest):
                     (bare / "config").write_text("[core]\n\tbare = true\n")
                 self.config(json.dumps(dict(exclude=[f"secret-{name}"])))
 
-                def end(session, at, *rows):
+                def end(session, at, *rows, tries=True):
                     rows = [dict(claude(text), cwd=str(folder), sessionId=name) for text, folder in rows]
                     self.finish("claude", session_id=session, cwd=str(at), transcript_path=self.transcript("claude", *rows, name=f"{session}.jsonl"))
-                    hook.send_unsent()
+                    if tries:
+                        hook.send_unsent()
 
                 def saved():
                     return [r for r in self.saved() if case in r["text"]]
@@ -2685,6 +2686,10 @@ class UnsentTest(HookTest):
                     if case.endswith("elsewhere"):
                         # Surely typed in an allowed folder.
                         end(name, self.project, (new, self.project))
+                    elif case.startswith("two"):
+                        end(name, side, (old, side), (f"{case} between " + "b" * 110, side), tries=False)
+                        end(name, side, (old, side), (f"{case} between " + "b" * 110, side), (new, side))
+                        self.assertIn("between", hook.waiting()[0]["text"])
                     else:
                         end("twice" if case.startswith("fork") else name, side, (old, side), (new, side))
                 found = [(i["part"], i["gone"] != "") for i in hook.waiting()]

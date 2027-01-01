@@ -730,7 +730,11 @@ def take(client, payload, folders, before):
     was = {folder: facts if earlier[folder] else None for folder, facts in was.items()}
     if not later and excluded_part(dict(earlier=earlier)):
         # An earlier end took these from the excluded folder. Nobody can tell where the others were typed.
-        told |= told_in(had) or set()
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+            # Unless they still wait for the question, because this end writes over them.
+            waits = claim.with_suffix(".unsent")
+            if not waits.exists() or left_out(json.loads(waits.read_text("utf-8"))) == "out":
+                told |= told_in(had) or set()
         messages = [m for m in messages if digest_of(m) not in told]
         if sum(map(len, messages)) < SESSION_MINIMUM:
             return
