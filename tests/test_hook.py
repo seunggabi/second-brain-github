@@ -2118,6 +2118,68 @@ class UnsentTest(HookTest):
         self.config('{"exclude": ["acme"]}')
         self.assertFalse(go_on())
 
+    def test_a_folder_that_is_gone_is_judged_by_what_was_known_of_it(self):
+        brain.remember("A note.", "acme")
+        inner, tree, side, bare = (self.home / p for p in ("work/acme/inner", "trees/branch", "trees/side", "secret.git"))
+        self.repository("work/acme/inner")
+        (inner / "docs").mkdir()
+        self.worktree(tree)
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        link = self.home / "way"
+        link.symlink_to(inner)
+        secret = ["inner", "INNER", "acme", "ACME", "~/work/acme", "~/WORK/acme", "~/work"]
+        # The folder of the session, what goes, the entries that leave it out, and some that do not.
+        for number, (at, goes, out) in enumerate(((inner, self.project, secret), (link / "docs", self.project, [*secret, "way", "Way", "~/way"]), (link / "docs", link, [*secret, "way", "~/way"]),
+                                                  (tree, tree, ["acme", "Acme", "branch", "~/work/acme", "~/trees"]), (side, side, ["secret", "Secret.git", "side", "~/secret.git", "~/trees"]))):
+            for entry in (None, "other", "~/other", "trees", *out):
+                with self.subTest(at=at.relative_to(self.home), goes=goes.name, entry=entry):
+                    self.config("{}")
+                    path = self.transcript("claude", dict(claude(ONE + TWO + f"{number} {entry}"), cwd=str(at)), name=f"{number}-{entry and entry.replace('/', '_')}.jsonl")
+                    with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        self.call("claude", "end", self.payload("claude", session_id=f"{number} {entry}", cwd=str(at), transcript_path=path))
+                    [file] = self.kept()
+                    before = len(self.saved())
+                    goes.rename(self.home / "away")
+                    try:
+                        self.config(json.dumps(dict(exclude=[entry] if entry else [])))
+                        hook.send_unsent()
+                    finally:
+                        (self.home / "away").rename(goes)
+                    self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(entry not in out), [], []))
+
+    def test_a_folder_that_is_gone_after_a_rename_and_in_a_profile(self):
+        brain.remember("A note.", "acme")
+        tree, base = self.home / "trees" / "branch", self.home / ".second-brain-github"
+        self.worktree(tree)
+        everywhere = dict(projects={str(self.project): "open"})
+        for number, (profile, moved, before, now, saved) in enumerate((
+                (False, False, {}, dict(exclude=["open"], **everywhere), 0), (False, False, everywhere, dict(exclude=["acme"]), 0), (False, False, everywhere, dict(exclude=["open"]), 0),
+                (False, False, everywhere, dict(exclude=["other"]), 1), (True, False, {}, dict(exclude=["acme"]), 0), (True, False, {}, dict(exclude=["~/work"]), 0), (True, False, {}, dict(exclude=["other"]), 1),
+                (False, True, {}, dict(exclude=["acme"]), 0), (False, True, {}, dict(exclude=["acme-new"]), 0), (False, True, {}, dict(exclude=["other"]), 1))):
+            with self.subTest(number), patch.dict(os.environ, dict(BRAIN_PROFILE="work", BRAIN_GH_USER="user") if profile else {}):
+                (base / "hooks.json").write_text(json.dumps(before)) if base.exists() else self.config(json.dumps(before))
+                if profile:
+                    hook.home().mkdir(parents=True, exist_ok=True)
+                    (hook.home() / "hooks.json").write_text("{}")
+                path = self.transcript("claude", dict(claude(ONE + TWO + str(number)), cwd=str(tree)), name=f"{number}.jsonl")
+                with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(tree), transcript_path=path))
+                [file] = (hook.home() / "hooks").glob("*.unsent")
+                if moved and "acme-new" not in brain.about_projects(store.load()):
+                    self.renamed()
+                count = len(self.saved())
+                # The repository and its worktree are both gone.
+                for folder in (self.project, tree):
+                    folder.rename(self.home / f"away-{folder.name}")
+                try:
+                    (base / "hooks.json").write_text(json.dumps(now))
+                    hook.send_unsent()
+                finally:
+                    for folder in (self.project, tree):
+                        (self.home / f"away-{folder.name}").rename(folder)
+                self.assertEqual((len(self.saved()) - count, file.exists(), hook.waiting()), (saved, False, []))
+
     def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
         # A folder that has nothing to do with either name, so that only the note says where it was.
         self.project = self.home / "work" / "tools"
