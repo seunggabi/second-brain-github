@@ -580,6 +580,7 @@ class RollbackTest(PortabilityTest):
         done = portability.rollback_import(self.file, True, run="one")
         self.assertEqual((done["removed"], {k["id"]: k["reason"] for k in done["kept"]}), (1, {
             keys[0]: "changed since the import", keys[1]: "another note links to it", keys[2]: "changed since the import", keys[3]: "another note links to it"}))
+        self.assertEqual([k["id"] for k in done["kept"]][2:], sorted((keys[1], keys[3])))
         self.assertTrue(store.load().entries[keys[4]]["deleted_at"])
 
     def test_the_runs_in_a_record_are_few_and_never_guessed(self):

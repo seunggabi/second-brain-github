@@ -592,15 +592,20 @@ def hidden_by_folders(exclude):
 
 
 def refused_names(waiting):
-    """Return {key: why} for the sessions that cannot be saved because of another name of their project."""
+    """Return {key: why} for the sessions that cannot be saved because of another name of their project, or not now."""
     found = {}
     with contextlib.suppress(RuntimeError, ValueError, OSError):
         snapshot = store.load()
         for item in waiting:
             # A folder that cannot be read says nothing about the other sessions.
-            with contextlib.suppress(RuntimeError, ValueError, OSError):
+            try:
                 if not item["excluded"] and (why := hook.other_name_out(item, snapshot)):
                     found[item["key"]] = why
+            except (RuntimeError, ValueError, OSError) as error:
+                folder = getattr(error, "folder", None)
+                found[item["key"]] = (f"It cannot be decided now whether another name of this project is excluded, because this folder cannot be read: {hook.short(folder)}. "
+                                      "To save this, let this program read it and reload the page." if folder else
+                                      "It cannot be decided now whether another name of this project is excluded, so this cannot be saved yet. Reload the page later, or discard it.")
     return found
 
 

@@ -1142,7 +1142,7 @@ async function captured(given) {
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
     return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
-      el('div', {id:about}, el('p', {}, `Folder: ${c.place}`),
+      el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
           : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
@@ -1153,10 +1153,10 @@ async function captured(given) {
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
       c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
       c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.')
-        : c.unread ? el('p', {}, `This folder cannot be read or its .git is damaged, so nobody can tell whether it is excluded: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
+        : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, 'Save as a draft'),
+        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))

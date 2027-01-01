@@ -2,7 +2,10 @@ import contextlib
 import json
 import os
 import random
+import subprocess
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1798,6 +1801,18 @@ class TakeBackTest(ProjectsCase):
             self.assertEqual((made["count"], {n["id"]: n["why"] for n in made["kept"]}), (3, {keys[0]: portability.LINKED}))
         self.assertIn(keys[0], self.in_use())
 
+    def test_a_record_saved_in_another_order_is_read_and_not_written_again(self):
+        brain.remember("one", "a")
+        record = dict(key="0" * 32, kind="delete", at=store.now(), project="a", target="default", stopped=False, archived=False,
+                      widened=False, notes={}, added={}, about=[], marks=[], last=[], count=0, off=["b" * 32, "a" * 32])
+        projects.keep(record)
+        path = projects.record_path(record["key"])
+        saved, commits = path.read_bytes(), self.github.commits
+        self.assertEqual(projects.one(record["key"])["off"], record["off"])
+        projects.large_changes()
+        projects.take_back(record["key"])
+        self.assertEqual((path.read_bytes(), self.github.commits), (saved, commits))
+
     def test_a_record_of_a_wrong_shape_or_of_another_repository_stops_nothing(self):
         brain.remember("one", "a")
         projects.rename("a", "b", True)
@@ -1812,6 +1827,33 @@ class TakeBackTest(ProjectsCase):
             self.assertTrue(other.exists())
             projects.keep(dict(record, key="e" * 32))
         self.assertTrue(other.exists())
+
+
+def print_kept():
+    """Print which notes the preview of a cut list names. SteadyListTest runs this with two hash seeds."""
+    case, new_entry, ids = ProjectsCase(), store.new_entry, iter(range(100))
+    case.setUp()
+    # The same IDs in both processes, so that only the order can differ.
+    with patch.object(store, "new_entry", lambda *args, **fields: dict(new_entry(*args, **fields), id=f"{next(ids):032x}")):
+        keys = [brain.remember(f"note {i}", "a")["id"] for i in range(projects.SHOWN + 5)]
+        other = brain.remember("stays", "a")["id"]
+    for key in keys:
+        brain.link(other, key, "related")
+    items = [dict(id=k, revision=r["revision"], to=1) for k, r in store.load().entries.items() if k != other]
+    projects.keep(dict(key="0" * 32, kind="reimport", at=store.now(), stopped=False, items=items))
+    made = projects.take_back("0" * 32)
+    print(json.dumps([made["kept_count"], [n["id"] for n in made["kept"]]]))
+    case.doCleanups()
+
+
+class SteadyListTest(unittest.TestCase):
+    def test_a_cut_list_names_the_same_notes_whatever_the_hash_seed(self):
+        made = [subprocess.run([sys.executable, "-c", "from tests.test_projects import print_kept; print_kept()"],
+                               cwd=Path(__file__).parents[1], env=dict(os.environ, PYTHONHASHSEED=seed),
+                               capture_output=True, text=True, check=True, timeout=60).stdout for seed in ("1", "2")]
+        count, named = json.loads(made[0])
+        self.assertEqual((count, named), (projects.SHOWN + 5, [f"{i:032x}" for i in range(projects.SHOWN)]))
+        self.assertEqual(made[0], made[1])
 
 
 class StoppedRenameTest(ProjectsCase):

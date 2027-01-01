@@ -3256,7 +3256,7 @@ def captured_sessions(page):
         # A waiting session of one keeps its text and says why it cannot be saved, instead of offering what is refused.
         for name in ("one", "two"):
             (folder / f"later-{name}.review").write_text(json.dumps(dict(text=f"Later in {name}", project=name, client="claude",
-                folder=str(places["two"]), secrets=0, at="2027-01-01T00:00:00+00:00")))
+                folder=str(places["two"]), was={str(places["two"]): excluded.facts(places["two"])}, secrets=0, at="2027-01-01T00:00:00+00:00")))
         page.goto(shown)
         page.reload()
         one, two = (page.locator("#captured section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in ("one", "two"))
@@ -3279,11 +3279,31 @@ def captured_sessions(page):
         (places["two"] / ".git").write_text("gitdir: ../nowhere")
         page.evaluate("captured()")
         two = page.locator("#captured section li[data-key='later-two']")
-        expect(two).to_contain_text("nobody can tell whether it is excluded: ")
+        expect(two).to_contain_text("It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ")
         expect(two).to_contain_text(places["two"].name)
         expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
         expect(two.get_by_role("button", name="Discard", exact=True)).to_be_visible()
         (places["two"] / ".git").unlink()
+        # Without facts, as the version before wrote it, nobody will ever know more, so the user may save it.
+        waits = folder / "later-two.review"
+        whole = waits.read_text()
+        waits.write_text(json.dumps({k: v for k, v in json.loads(whole).items() if k != "was"}))
+        page.evaluate("captured()")
+        # The folder is there, but it can be another one than at the end of the session.
+        expect(two).to_contain_text("or an earlier version did not note what it was: ")
+        expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()
+        expect(one.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        away = places["two"].rename(places["two"].with_name("away"))
+        page.evaluate("captured()")
+        expect(two).to_contain_text("Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ")
+        expect(two).to_contain_text(places["two"].name)
+        expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
+        expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()
+        away.rename(places["two"])
+        waits.write_text(whole)
+        page.evaluate("captured()")
+        expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        expect(two).not_to_contain_text("Nobody can tell")
         for name in ("one", "two"):
             hook.settle(f"later-{name}")
         excluded.configure(exclude="barn")

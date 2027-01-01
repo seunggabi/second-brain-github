@@ -17,6 +17,7 @@ if __name__ == "__main__":
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
 import contextlib
+import functools
 import hashlib
 import json
 import re
@@ -55,7 +56,7 @@ INSPECT = 100_000
 ABANDONED = 120
 # Devin reports no end after a crash, so its kept messages go after a week.
 PROMPT_DAYS = 7
-# So many sessions that could not be saved stay here. The oldest go first.
+# So many sessions that could not be saved stay here, and as many of which nobody can tell whether they are excluded. The oldest go first.
 UNSENT = 20
 # After so many days one that cannot be saved goes too, but only after another look at it. hooks.log names each.
 UNSENT_DAYS = 180
@@ -97,6 +98,30 @@ def home():
 # ---- which project a session belongs to ----
 
 
+def discard(file, item):
+    """Remove a session that must not be saved, and what Devin kept of its folders for the next end."""
+    # A later part has a key of its own.
+    kept = (home() / "hooks" / Path(item.get("had") or file).name).with_suffix(".prompts")
+    # First, because without the session nothing tells any more where these messages came from.
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        rows = {row["cwd"] for row in json.loads(kept.read_text("utf-8"))["rows"]}
+        # The version before named only the first folder of some sessions, so nobody knows the others.
+        if "folders" not in item or any(same_place(cwd, folder) for cwd in rows for folder in places(item)):
+            kept.unlink()
+    file.unlink(missing_ok=True)
+
+
+def same_place(cwd, folder):
+    """Tell whether a message was typed in this folder of a session or in this repository, however the path is written."""
+    def spelled(path):
+        return {excluded.same_case(p) for p in (path, excluded.real_path(path))}
+    here, there = spelled(cwd), spelled(folder)
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        here |= spelled(excluded.describe(cwd)[0])
+    # Of one that is gone only the path tells the repository.
+    return bool(here & there) or excluded.gone(cwd) and any(a.is_relative_to(b) for a in here for b in there)
+
+
 def discard_excluded():
     """Discard what waits for review, for a connection or for the end of a Devin session from a place that is left out now."""
     for file in unsent_files():
@@ -104,7 +129,7 @@ def discard_excluded():
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             item = json.loads(file.read_text("utf-8"))
             if left_out(item) == "out":
-                file.unlink(missing_ok=True)
+                discard(file, item)
     for file in (home() / "hooks").glob("*.prompts"):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             # As in extract(), one excluded folder is enough.
@@ -113,15 +138,16 @@ def discard_excluded():
     for item in waiting():
         if not item["excluded"]:
             continue
-        found = ""
+        found, file = "", home() / "hooks" / f"{item['key']}.review"
         # One that nobody can judge stays, and the others go on.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-            stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
-            found = excluded.session(places(stored), (stored["project"], item["project"]))
+            stored = json.loads(file.read_text("utf-8"))
+            found = excluded.session(places(stored), (stored["project"], item["project"]), known(stored))
         if found == "out":
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
+                discard(file, stored)
 
 
 def common_project(folders):
@@ -164,11 +190,15 @@ def project_for(folder):
 
 def workspaces(client, payload):
     """Return the session folders, main one first, or nothing when any of them is unusable."""
-    folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
+    folders = named(client, payload)
     # A deleted folder no longer shows which repository it was part of, so exclusions could miss it.
-    usable = isinstance(folders, list) and all(
-        isinstance(f, str) and os.path.isabs(f) and is_folder(f) for f in folders)
-    return folders if usable else []
+    return folders if all(map(is_folder, folders)) else []
+
+
+def named(client, payload):
+    """Return the session folders as the client names them, also those that are gone, or nothing when one is no full path."""
+    folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
+    return folders if isinstance(folders, list) and all(isinstance(f, str) and os.path.isabs(f) for f in folders) else []
 
 
 def is_folder(path):
@@ -258,12 +288,16 @@ def start(client, payload, folders):
 # ---- stop and end ----
 
 def transcript(client, path):
-    """Return the real path, or fail when it is outside the client's own transcript folder."""
+    """Return the real path, or fail when it is outside the client's own transcript folder. OSError: it cannot be read now."""
     root = dict(claude=Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects",
                 codex=Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions",
                 cursor=Path.home() / ".cursor" / "projects")[client]
-    real = Path(path).resolve()
-    if not real.is_relative_to(root.resolve()) or not real.is_file():
+    real = excluded.resolved(path)
+    found = False
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        # Not is_file(), which says no in Python 3.14 when it may not look.
+        found = real.is_relative_to(root.resolve()) and stat.S_ISREG(os.stat(real).st_mode)
+    if not found:
         raise RuntimeError("The transcript is missing or outside the client's transcript folder.")
     return real
 
@@ -378,9 +412,9 @@ def blocked(client, payload):
     return session_files(client, payload)[1].with_suffix(".blocked")
 
 
-def held(file, folders):
+def held(file, folders, unsure=False):
     """Tell whether what waits of this session stays: the folders leave it out only in doubt, as in may_send, or the
-    settings or a folder cannot be read. Nothing is sent while they cannot, and may_send asks them again.
+    settings or a folder cannot be read, or a folder is gone. unsure: something else of the session cannot be read. Nothing is sent while they cannot, and may_send asks them again.
     """
     def ask(question, *given):
         try:
@@ -394,18 +428,18 @@ def held(file, folders):
         return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         found, own = ask(excluded.session, folders), ask(left_out, json.loads(file.read_text("utf-8")))
-        return "out" not in (found, own) and bool(found or excluded.unreadable(folders))
+        return "out" not in (found, own) and bool(unsure or found or excluded.unreadable(folders) or excluded.lost(folders, ()))
     return False
 
 
-def block(client, payload, folders=()):
+def block(client, payload, folders=(), unsure=False):
     """Never save this conversation: Cursor's transcript does not show which text came from which folder, and Devin has none."""
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
         file = session_files(client, payload)[2].with_suffix(".unsent")
         file.with_suffix(".prompts").unlink(missing_ok=True)
-        if not held(file, folders):
+        if not held(file, folders, unsure):
             file.unlink(missing_ok=True)
         elif file.exists():
             # may_send then asks about these folders too, so that it goes or stays for what they turn out to be.
@@ -537,10 +571,10 @@ def untell(item):
             keep_told(file, left)
 
 
-def end(client, payload, folders):
+def end(client, payload, folders, before):
     # Two ends of one session at the same moment would both take the same messages.
     with store.locked(home() / "hooks" / "had") if client != "cursor" else contextlib.nullcontext():
-        take(client, payload, folders)
+        take(client, payload, folders, before)
 
 
 def origins(client, payload, path):
@@ -561,7 +595,20 @@ def origins(client, payload, path):
     return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
-def take(client, payload, folders):
+def noted(folders):
+    """Return {folder: its facts()} for the repository of a session, which comes first, and its folders. None: nobody knows them."""
+    found = {}
+    for folder in (str(excluded.describe(folders[0])[0]), *folders):
+        # For the day when the folder is gone. Without them the user decides.
+        found[folder] = None
+        with contextlib.suppress(RuntimeError, ValueError, OSError):
+            facts = excluded.facts(folder)
+            found[folder] = None if excluded.gone(folder) else facts
+    return found
+
+
+def take(client, payload, folders, before):
+    """Take what a session holds and save it. before: noted() of its folders, asked before anything else."""
     key, remembered, claim = session_files(client, payload)
     # A session can go on after its end. .had names the messages that an earlier end took. Cursor shows no folder then.
     had = claim.with_suffix(".had")
@@ -645,12 +692,14 @@ def take(client, payload, folders):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
-        marks = {*map(digest_of, messages)}
-        taken_now = told | marks
-        kept = dict(text=text, project=project, client=client, folder=str(excluded.describe(folders[0])[0]), secrets=len(secrets), forked=forked, known=known,
-                    had=had.name, first=not later, marks=sorted(marks if later else taken_now),
-                    at=datetime.now().astimezone().isoformat(timespec="seconds"))
+        marks, after = {*map(digest_of, messages)}, noted(folders)
+        # A folder that is being removed right now can have lost its .git before this.
         unsent = claim.with_suffix(".unsent")
+        was = joined({folder: facts if facts == before.get(folder) else None for folder, facts in after.items()}, unsent)
+        taken_now = told | marks
+        kept = dict(text=text, project=project, client=client, folder=next(iter(was)), secrets=len(secrets), forked=forked, known=known,
+                    had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was,
+                    at=datetime.now().astimezone().isoformat(timespec="seconds"))
         if excluded.raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(dict(kept, folders=folders, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
@@ -658,11 +707,18 @@ def take(client, payload, folders):
                 keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
+        # What the folders were can leave it out, or nobody can tell. Then may_send() decides, not save().
+        asks = True
+        with contextlib.suppress(RuntimeError, ValueError, OSError):
+            asks = bool(left_out(dict(kept, folders=folders)))
         # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
         try:
             # An earlier text of this session may have arrived, so the mark stays.
             replace(unsent, json.dumps(dict(kept, folders=folders, sent=was_sent(unsent), **destination())), follow=False)
         except OSError as error:
+            if asks:
+                # Nothing is saved and nothing waits, so the kept messages of Devin must stay for the next end.
+                raise
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
         if client != "cursor":
@@ -672,6 +728,10 @@ def take(client, payload, folders):
             drop_unsent()
         except OSError as error:
             try_record(client, "end", error)
+        if asks:
+            claim.unlink(missing_ok=True)
+            # Now and not at the next start: until the user is asked, each end writes over the one before, with the last messages only.
+            return retry_unsent(client)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -694,12 +754,14 @@ def drop_prompts(claim):
     file.unlink(missing_ok=True)
 
 
-def end_devin(client, payload, folders):
+def end_devin(client, payload, folders, before):
     """Drop the kept messages unless a worker is saving them. After a failure they stay for the next end."""
-    end(client, payload, folders)
+    end(client, payload, folders, before)
     claim = session_files(client, payload)[2]
     if not claim.exists():
-        prompts(client, payload).unlink(missing_ok=True)
+        # What waits without a worker is taken anew at the next end, together with what came since.
+        if not claim.with_suffix(".unsent").exists():
+            prompts(client, payload).unlink(missing_ok=True)
     elif claim.read_text("utf-8"):
         drop_prompts(claim)
 
@@ -1054,7 +1116,7 @@ def left_out(item):
     names = item["project"], name_now(item)
     if any(map(guard.find, (item["text"], *names))):
         return "out"
-    return excluded.session((item["folder"], *item["folders"]), names)
+    return excluded.session((item["folder"], *item["folders"]), names, known(item))
 
 
 def unsent_files():
@@ -1071,10 +1133,17 @@ def unsent_files():
 
 
 def waits_in_doubt(file):
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+    """Tell whether a session waits only in doubt, or return None when nobody can tell now whether it is excluded."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         item = json.loads(file.read_text("utf-8"))
-        found = left_out(item)
-        return found == "doubt" or not found and excluded.name_in_doubt()
+        try:
+            found = left_out(item)
+        except (RuntimeError, OSError):
+            return None
+        try:
+            return found == "doubt" or not found and excluded.name_in_doubt()
+        except (RuntimeError, OSError, ValueError, AttributeError, TypeError):
+            return None
     return False
 
 
@@ -1092,13 +1161,33 @@ def is_held(file):
 
 
 def drop_unsent():
-    files = unsent_files()
-    if len(files) > UNSENT:
-        # What waits only in doubt or for a reason is neither counted nor deleted.
-        files = [f for f in files if not (is_held(f) or waits_in_doubt(f))]
-    for file in files[:-UNSENT]:
-        if not being_saved(file):
-            give_up(file, f"more than {UNSENT} wait")
+    files, unknown = unsent_files(), []
+    # These came to the review only because nobody can tell whether they are excluded.
+    for file in (home() / "hooks").glob("*.review"):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if json.loads(file.read_text("utf-8")).get("why") == "gone":
+                unknown.append(file)
+    if len(files) + len(unknown) > UNSENT:
+        # What waits only in doubt or for a reason is neither counted nor deleted. What nobody can judge is counted apart,
+        # so that it takes no place of a session that can be sent, and the other way round.
+        judged = [(f, waits_in_doubt(f)) for f in files if not is_held(f)]
+        files = [f for f, doubt in judged if doubt is False]
+        unknown += [f for f, doubt in judged if doubt is None]
+    if len(unknown) > UNSENT:
+        # As for the others: only the notes know the earlier names, and one of them can be in doubt.
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, RuntimeError):
+            unknown = [] if excluded.name_in_doubt() else unknown
+    unknown.sort(key=lambda f: f.stat().st_mtime_ns)
+    for some, which in (files, ""), (unknown, " of which nobody can tell whether they are excluded"):
+        for file in some[:-UNSENT]:
+            if not being_saved(file):
+                item = {}
+                with contextlib.suppress(OSError, ValueError):
+                    item = json.loads(file.read_text("utf-8"))
+                give_up(file, f"more than {UNSENT} wait{which}")
+                if which:
+                    # The next end could not ask about them either.
+                    discard(file, item)
 
 
 def being_saved(file):
@@ -1122,6 +1211,9 @@ def give_up(file, why):
     # First, so that no session goes without a word.
     write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
     file.unlink(missing_ok=True)
+    if file.suffix == ".review":
+        # Else the session would count as one that the user decides on.
+        file.with_suffix(".saved").unlink(missing_ok=True)
 
 
 def capture_on(client):
@@ -1200,15 +1292,18 @@ def may_send(file, item):
     except (RuntimeError, ValueError, OSError):
         if folder := excluded.unreadable(places(item)):
             raise RuntimeError(f"A session waits, because a folder of it cannot be read or its .git is damaged, so nobody can tell whether it is excluded: {folder}") from None
-        raise
+        if not excluded.lost(places(item), known(item)):
+            raise
+        # Nobody can tell by the folder any more, so the user decides.
+        found = "gone"
     before = allowed()
     # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
     item["project"] = name_now(item)
-    if found or not allowed():
+    if found in ("out", "doubt") or not allowed():
         # Left out only in doubt: neither sent nor deleted, until the user decides.
         if allowed() and found == "doubt":
             return None
-        file.unlink(missing_ok=True)
+        discard(file, item)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
         return False
@@ -1220,7 +1315,7 @@ def may_send(file, item):
         if time.time() - claim.stat().st_mtime < ABANDONED:
             return False
         claim.unlink(missing_ok=True)
-    asks = (review or not before) and not item.get("sent")
+    asks = found == "gone" or (review or not before) and not item.get("sent")
     # Not for one that the user decides on anyway, which must show without GitHub. settle() follows the name then.
     if not asks:
         import brain
@@ -1250,7 +1345,7 @@ def may_send(file, item):
             between = renames().get(item["project"].casefold(), {}).get("via", [])
             names = (project, *between, *excluded.other_names(project, about))
             if excluded.session(names=names) == "out":
-                file.unlink(missing_ok=True)
+                discard(file, item)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
             # Without an alias the earlier name is not among the other names.
@@ -1260,7 +1355,7 @@ def may_send(file, item):
                 return hold_back(file, item, "its project is archived under the new name")
             item["project"] = project
             if not allowed():
-                file.unlink(missing_ok=True)
+                discard(file, item)
                 return False
     try:
         claim.touch(exist_ok=False)
@@ -1268,9 +1363,12 @@ def may_send(file, item):
         return False
     if asks:
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
-        note(file, why="review" if before else "rules")
+        note(file, why="gone" if found else "review" if before else "rules")
         to_review(file)
-        if not before:
+        if found:
+            write_log(item["client"], "save", "A session waits for your decision in the dashboard, because a folder of it is gone, or an earlier version did not note what it was, so nobody can tell "
+                      f"whether it is excluded: {excluded.lost(places(item), known(item))}")
+        elif not before:
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
                       "its project only under the new name.")
         return False
@@ -1291,6 +1389,27 @@ def places(item):
     return [item["folder"], *item.get("folders", ())]
 
 
+def known(item):
+    """Return the facts() of the folders of a waiting session. The version before kept none, so nobody knows what they were."""
+    was = item.get("was")
+    if not isinstance(was, dict) or item["folder"] not in was:
+        return dict.fromkeys(places(item))
+    # A damaged file must not count as a folder that nothing leaves out.
+    sound = lambda facts: isinstance(facts, list) and len(facts) == 2 and all(f and isinstance(f, list) and all(isinstance(t, str) for t in f) for f in facts)
+    return {folder: facts if sound(facts) else None for folder, facts in was.items()}
+
+
+def joined(was, file):
+    """Add the facts() of a session that waits in this file already, because the same folder can be another repository by now."""
+    if not file.exists():
+        return was
+    earlier = dict.fromkeys(was)
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        # One that is not named there came later.
+        earlier = {**was, **known(json.loads(file.read_text("utf-8")))}
+    return {folder: facts and earlier[folder] and [sorted({*a, *b}) for a, b in zip(facts, earlier[folder])] for folder, facts in was.items()}
+
+
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
@@ -1305,15 +1424,15 @@ def waiting():
             # A damaged file must not stop the others, which are sorted by this.
             if not isinstance(item["at"], str):
                 continue
-            left = unread = ""
+            left = unread = gone = ""
             try:
-                left = excluded.leaves_out(places(item), (item["project"], name_now(item)))
+                left = excluded.leaves_out(places(item), (item["project"], name_now(item)), was=known(item))
             except (RuntimeError, ValueError, OSError):
-                if not (unread := excluded.unreadable(places(item))):
+                if not (unread := excluded.unreadable(places(item))) and not (gone := excluded.lost(places(item), known(item))):
                     raise
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=bool(left), unread=short(unread)))
+                              excluded=bool(left), unread=short(unread), gone=short(gone)))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
@@ -1445,9 +1564,13 @@ def run(client, event, stream):
             payload = dict(payload, cwd=os.environ.get("DEVIN_PROJECT_DIR"))
         if not any(payload.get(key) for key in ("session_id", "conversation_id", "sessionId")):
             return None
-        folders = ()
+        folders, before = (), {}
         try:
             folders = workspaces(client, payload)
+            if event == "end" and folders:
+                # First, because the folder can be on its way out. What fails here counts as not known.
+                with contextlib.suppress(RuntimeError, ValueError, OSError):
+                    before = noted(folders)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
             if event == "start":
                 # First, because it says how to repair a broken hooks.json.
@@ -1455,12 +1578,12 @@ def run(client, event, stream):
                 if note := excluded.shared_note():
                     write_log(client, event, note)
             if not folders or excluded.leaves_out(folders):
-                return block(client, payload, folders)
+                return block(client, payload, folders or named(client, payload))
             if event == "stop":
                 return stop(client, payload, folders)
-        except BaseException:
+        except BaseException as error:
             # The conversation can continue in another folder, where a later event would save all of it.
-            block(client, payload, folders)
+            block(client, payload, folders, isinstance(error, OSError))
             raise
         missing = excluded.settings()[3]
         if missing and event in ("start", "end"):
@@ -1469,7 +1592,7 @@ def run(client, event, stream):
         if event == "start" and (limit := excluded.search_limit()):
             write_log(client, event, limit)
         protect_path(folders)
-        ends = end_devin if client == "devin" else end
+        ends = functools.partial(end_devin if client == "devin" else end, before=before)
         try:
             return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)
         finally:
