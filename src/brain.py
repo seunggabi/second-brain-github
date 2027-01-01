@@ -400,9 +400,6 @@ def ended(snapshot, changed, without=""):
     store.mutate asks for every commit, so that a move that an older version brought to its end, or a restored backup, ends too.
     without: a name from which nothing else goes.
     """
-    # A file that cannot be read can hold a note that is still under the old name.
-    if snapshot.skipped:
-        return {}
     rows = [r for r in snapshot.entries.values() if r["tags"] and r["history"] and r["id"] not in changed and names_project(r) and begun(r)]
     if not rows:
         return {}

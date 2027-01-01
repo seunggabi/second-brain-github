@@ -1824,18 +1824,16 @@ class StoppedRenameTest(ProjectsCase):
         projects.rename("b", "a", True)
         self.assertEqual(self.shown(), shown)
 
-    def test_a_rename_is_not_finished_while_note_files_cannot_be_read(self):
-        self.archived("a")
-        self.stopped()
-        left = [k for k, r in store.load().entries.items() if r["project"] == "a"]
-        files = self.github.files
-        broken = {path: files[path] for path in files if any(k in path for k in left)}
-        files.update(dict.fromkeys(broken, "{broken"))
+    def test_a_broken_file_of_another_project_does_not_hide_a_new_note_under_the_old_name(self):
+        self.archived("a", 1)
+        other = brain.remember("unrelated", "c")["id"]
+        path = next(p for p in self.github.files if other in p)
+        self.github.files[path] = "{broken"
         self.github.commits += 1
-        brain.remember("unrelated", "c")
-        files.update(broken)
-        self.github.commits += 1
-        self.assertEqual(self.shown(), ["unrelated"])
+        with patch.object(store, "FILES_PER_COMMIT", 1):
+            projects.rename("a", "z", True)
+        brain.remember("new", "a")
+        self.assertEqual(self.shown(), ["new"])
 
     def test_a_record_of_notes_that_never_arrived_does_not_skip_the_preview(self):
         for how, refused in (("lost", True), ("landed", False)):
