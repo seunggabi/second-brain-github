@@ -1219,13 +1219,15 @@ def send_unsent():
 def may_send(file, item):
     """Claim a session that may be saved now. One that may never be saved is removed, and any other one stays."""
     claim, review = file.with_suffix(".saved"), raw_settings().get("review")
-    # First, because such a text may not stay here either, whatever it waits for. An exclusion of either name counts.
-    out = kept_out(item)
+    # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
+    def refused():
+        return kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules())
+    out = refused()
     if (project := name_now(item)) != item["project"]:
         # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
         item["project"] = project
-        out = out or kept_out(item)
-    if out or not sources.allowed(item["client"], item["project"], sources.rules()):
+        out = out or refused()
+    if out:
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):

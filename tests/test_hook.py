@@ -1584,6 +1584,17 @@ class UnsentTest(HookTest):
         self.assertIn("A note", self.context())
         self.assertTrue(folder.exists())
 
+    def test_a_rule_for_either_name_of_a_renamed_project_counts(self):
+        rules = self.home / ".second-brain-github" / "sources.json"
+        for name in ("acme", "acme-new"):
+            self.offline(name)
+            self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+            rules.write_text(json.dumps(dict(allow=[f"claude:{name}"])))
+            hook.send_unsent()
+            self.assertEqual((self.saved(), self.kept()), ([], []))
+            self.config("{}")
+            rules.unlink()
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()
