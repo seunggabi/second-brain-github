@@ -930,7 +930,17 @@ def focus(page):
 
 
 def small_screen(page):
+    """On a very small screen the message hides no control that has the focus, also not one in a long list of captured sessions."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    for name in ("one", "two"):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text="A line that was said\n" * 9, project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+    page.reload()
     page.set_viewport_size(dict(width=320, height=256))
+    expect(page.locator("#captured textarea")).to_have_count(2)
     save(page, "A small screen note")
     toast = page.locator("#toast")
     expect(toast).to_contain_text("Saved.")
@@ -940,8 +950,22 @@ def small_screen(page):
         page.keyboard.press(TAB)
         # WebKit scrolls to the focus a moment later.
         becomes(page, "!covered()")
+    texts = page.locator("#captured textarea")
+    for text in (texts.first, texts.last):
+        text.focus()
+        becomes(page, "!covered()")
     page.keyboard.press("Escape")
     expect(toast.locator("button")).to_have_count(0)
+    # The message comes when the field has the focus already, and stands at the end of the screen.
+    for text in (texts.first, texts.last):
+        text.focus()
+        text.evaluate("t => scrollBy(0, t.getBoundingClientRect().bottom - innerHeight)")
+        page.evaluate("say('Saved.')")
+        becomes(page, "!covered()")
+        page.evaluate("say('')")
+    for name in ("one", "two"):
+        (folder / f"{name}.review").unlink()
+    page.reload()
     open_note(page, "A small screen note")
     page.get_by_role("button", name="Move to trash").click()
     expect(toast).to_contain_text("Git history also keeps it")
@@ -6307,8 +6331,10 @@ def main():
                 # Commit counts restart with each repository, so an old cache would look current.
                 # The settings of one check must not change the next one either.
                 # Undo has its records in a folder of their own.
-                for left in Path(cache).rglob("*.json"):
-                    left.unlink()
+                # A capture that waits is one file in a folder. A lock can still be held.
+                for left in Path(cache).rglob("*"):
+                    if left.is_file() and left.suffix != ".lock":
+                        left.unlink()
                 assert not dashboard.whole_projects.records()
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900), locale="en-US")
