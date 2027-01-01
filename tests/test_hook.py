@@ -1542,6 +1542,32 @@ class UnsentTest(HookTest):
         self.assertEqual([f.exists() for f in (old, new, other)], [False, True, True])
         self.assertEqual(len(self.kept()), before)
 
+    def test_refused_sessions_come_last_and_three_in_a_row_are_enough(self):
+        def text(file):
+            return json.loads(file.read_text("utf-8"))["text"].split(":\n- ")[1][:2]
+        for number in range(5):
+            self.offline(f"s{number}", f"s{number} {ONE}{TWO}")
+            os.utime(max(self.kept(), key=lambda f: f.stat().st_mtime_ns), (number + 1, number + 1))
+        tried, files = [], {f.stem: text(f) for f in self.kept()}
+        real, answer = hook.save, store.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise RuntimeError("refused")
+            return answer(path, payload)
+
+        def save(client, job):
+            tried.append(files[job["key"]])
+            return real(client, job)
+        with patch.object(hook, "save", save), patch.object(store, "api", api):
+            hook.send_unsent()
+            self.assertEqual(tried, ["s0", "s1", "s2"])
+            hook.send_unsent()
+            # Those not tried yet come first, then the one that was tried the longest ago.
+            self.assertEqual(tried[3:], ["s3", "s4", "s0"])
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (5, []))
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

@@ -60,6 +60,8 @@ PROMPT_DAYS = 7
 UNSENT = 20
 # After so many days one that cannot be saved goes too, but only after another look at it. hooks.log names each.
 UNSENT_DAYS = 180
+# After so many refused commits in a row GitHub may refuse all of them.
+REFUSALS = 3
 # No write takes a day, so a temporary file of that age is from a program that was stopped.
 TEMPORARY_DAYS = 1
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
@@ -1076,6 +1078,13 @@ def was_sent(file):
     return False
 
 
+def refused_at(file):
+    """Return when this session was refused last, or 0."""
+    with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+        return float(json.loads(file.read_text("utf-8")).get("refused", 0))
+    return 0
+
+
 def note(file, **fields):
     """Change a waiting session. Its time stays, because the oldest go first."""
     if file.exists():
@@ -1164,7 +1173,9 @@ def send_unsent():
     """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
     drop_old_files()
     with store.locked(home() / "hooks" / "unsent", wait=False) as free:
-        for file in unsent_files() if free else ():
+        refusals = 0
+        # One that was refused before comes last, the longest ago first, so that it holds up no other.
+        for file in sorted(unsent_files(), key=refused_at) if free else ():
             client, saving, tried = "unknown", False, []
             token = store.SENT.set(tried)
             try:
@@ -1173,6 +1184,7 @@ def send_unsent():
                 if may_send(file, item):
                     saving = True
                     save(client, dict(text=item["text"], project=item["project"], key=file.stem))
+                    refusals = 0
             except Exception as error:
                 record(client, "save", error)
                 # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
@@ -1185,6 +1197,9 @@ def send_unsent():
                 if not saving:
                     # Settings that cannot be read are no try, so it stays, however old it is.
                     continue
+                refusals += 1
+                with contextlib.suppress(OSError, ValueError):
+                    note(file, refused=time.time())
             finally:
                 store.SENT.reset(token)
             # Not when GitHub could not be reached: then this was no real try.
@@ -1193,6 +1208,8 @@ def send_unsent():
                 claim = file.with_suffix(".saved")
                 if age.days > UNSENT_DAYS and not (claim.exists() and time.time() - claim.stat().st_mtime < ABANDONED):
                     give_up(file, f"it waited longer than {UNSENT_DAYS} days")
+            if refusals == REFUSALS:
+                return
 
 
 def may_send(file, item):
