@@ -224,22 +224,27 @@ class ProjectsTest(ProjectsCase):
         path = store.entry_path(older)
         self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": "2000-01-01T00:00:00+00:00"})
         self.github.commits += 1
-        shown = lambda: (lambda found: (found["digest"] and found["digest"]["id"], found["left_out"]))(projects.shown("a"))
-        self.assertEqual(shown(), (newer, False))
+        shown = lambda: (lambda found: (found["digest"] and found["digest"]["id"], found["left_out"] and found["left_out"]["id"]))(projects.shown("a"))
+        self.assertEqual(shown(), (newer, None))
         # A changed source leaves the digest in sight, with its own sentence.
         brain.append(extra, "more")
-        self.assertEqual(shown(), (newer, False))
+        self.assertEqual(shown(), (newer, None))
         brain.undo(extra)
         brain.forget(extra)
-        self.assertEqual(shown(), (older, True))
+        self.assertEqual(shown(), (older, newer))
         brain.forget(keep)
         brain.remember("Still a project", "a")
-        self.assertEqual(shown(), (None, True))
+        # Of two that are left out only the newest is named. Without it the other one is the newest.
+        self.assertEqual(shown(), (None, newer))
+        self.assertFalse(projects.shown("a")["left_out"]["confirmed"])
+        brain.forget(newer)
+        self.assertEqual(shown(), (None, older))
+        brain.undo(newer)
         brain.undo(extra)
         brain.undo(keep)
         del self.github.files[store.entry_path(extra)]
         self.github.commits += 1
-        self.assertEqual(shown(), (older, True))
+        self.assertEqual(shown(), (older, newer))
 
     def test_an_unconfirmed_list_changes_nothing_in_recall(self):
         for text in ("Paint the fence green", "The fence needs paint", "Unrelated"):
