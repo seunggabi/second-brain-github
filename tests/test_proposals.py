@@ -2009,5 +2009,13 @@ class PageTest(ProposalTest):
         self.assertIn("Only private repositories", found["problem"])
 
 
+class ReasonTest(unittest.TestCase):
+    def test_a_refusal_names_the_first_key_in_order_whatever_the_hash_seed(self):
+        keys = ("source", "status", "task", "trigger", "valid_until", "volatility")
+        before, proposed, now = (dict.fromkeys(keys, value) for value in "abc")
+        proposed["history"], before["history"], now["history"] = [dict(action="update")], [], []
+        self.assertEqual(proposals.replay(before, proposed, now), (None, "its source changed too"))
+
+
 if __name__ == "__main__":
     unittest.main()

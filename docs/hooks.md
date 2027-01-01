@@ -77,7 +77,7 @@ A session can go on after you [deleted its note for good](cli.md#empty-the-trash
 The text is saved again in these cases, because nothing tells that it was deleted:
 
 - The note was captured by a version before this one, and the record on this computer is gone.
-- The Git history was erased, or the notes were moved to another repository, and the record is gone.
+- The Git history was erased together with the name of the note's file, which [our steps](erase-history.md) keep, or the notes were moved to another repository, and the record is gone.
 - A fork on another computer, or after 180 days, holds messages from a note that starts with `Later messages`. A name for that note could only come from its text, and a short text could be guessed from it.
 - A fork in Cursor or Devin, or one in Claude Code or Codex whose transcript does not name the other session. The hooks do not know where it came from.
 - The repository has the original format, without a trash and a file for each note, and the record is gone.

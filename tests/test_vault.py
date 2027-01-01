@@ -43,6 +43,15 @@ class VaultTest(BulkCase):
         self.assertEqual((len(report["deleted_before"]), store.load().entries), (1, {}))
         self.assertEqual(obsidian.import_vault(self.root / "vault", apply=True, include_deleted=True)["imported"], 1)
 
+    def test_one_file_that_was_deleted_for_good_comes_back_alone(self):
+        keys = [self.note(text) for text in ("Buy slates", "Call the roofer")]
+        names = self.export()
+        for key in keys:
+            brain.forget(key)
+            trash.purge([brain.Source(id=key, revision=store.load().entries[key]["revision"])], True)
+        report = obsidian.import_vault(self.root / "vault", [names[keys[0]]["path"]], apply=True, include_deleted=True)
+        self.assertEqual((report["imported"], [r["text"].count("Buy slates") for r in store.load().entries.values()]), (1, [1]))
+
     def rows(self):
         return {k: {f: v for f, v in r.items() if f not in ("history", "revision", "updated_at")}
                 for k, r in store.load().entries.items()}

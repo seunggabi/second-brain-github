@@ -16,8 +16,8 @@ SIZE_LIMIT, SHOWN = 2_000_000, 200
 GUIDANCE = ("Change or revoke an exposed secret first: removing the text does not make it safe again. "
             "Then edit or delete the note.",
             "Git history keeps every earlier version, also of deleted notes and files, and clones keep it too. "
-            "This scan reads the current files only. To erase history, follow GitHub's guide on removing "
-            "sensitive data from a repository.")
+            "This scan reads the current files only. To take text out of the history, "
+            f"follow {store.ERASE_GUIDE}")
 
 
 def kinds(text):
