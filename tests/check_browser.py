@@ -3179,6 +3179,7 @@ def captured_sessions(page):
         box = page.locator("#capture-settings")
         expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
         hook.configure(exclude="one")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
         # What the sentence advises does what it says.

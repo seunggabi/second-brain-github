@@ -132,6 +132,15 @@ class ProfileTest(unittest.TestCase):
             shared.write_text(unsure)
             done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr, unsure)
+        # The command and the page name the shared file, and a session of the client goes on without a recall.
+        shared.write_text("{")
+        done = self.run_python("-c", """import json, dashboard, organize
+try: organize.excluded({"a"})
+except ValueError as error: print(json.dumps([dashboard.captures()["problem"], str(error)]))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        for told in json.loads(done.stdout):
+            self.assertIn(f"The shared file {shared} is not valid, so the profile work waits for it", told)
+        done = self.run_python("hook.py", "--client", "claude", "--event", "start", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
         # A list that was written by hand, or by an earlier version, counts together with the shared one.
         shared.write_text('{"exclude": ["both"]}')
         (self.base / "profiles/work/hooks.shared.json").unlink()

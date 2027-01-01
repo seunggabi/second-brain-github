@@ -249,6 +249,21 @@ def settings_file():
     return file if present(file) else profiles.base() / "hooks.json"
 
 
+class Waits(RuntimeError):
+    """The shared hooks.json stops a profile. The message names that file, and callers must not replace it."""
+
+
+def usable(file):
+    """Return what parsed() gives, and in a profile say which shared file it waits for."""
+    try:
+        return parsed(content(file))
+    except RuntimeError:
+        if home() == profiles.base() or file != profiles.base() / "hooks.json":
+            raise
+        raise Waits(f"The shared file {file} is not valid, so the profile {profiles.chosen()} waits for it and nothing "
+                    "was recalled or saved. Correct that file.") from None
+
+
 def shared_exclusions():
     """Return the exclusions of the base profile for a profile with settings of its own, else None."""
     file = profiles.base() / "hooks.json"
@@ -256,7 +271,7 @@ def shared_exclusions():
         return None if home() == profiles.base() else []
     text = content(file)
     try:
-        parsed(text)
+        usable(file)
     except RuntimeError as broken:
         # Go on only when the whole list of exclusions is still readable. A key that nobody knows could be a misspelled one.
         try:
@@ -302,7 +317,7 @@ def all_settings():
     file = settings_file()
     if not present(file):
         return set(), [], {}, [], []
-    found = parsed(content(file))
+    found = usable(file)
     return parsed(json.dumps(raw_settings())) if added_since() else found
 
 
@@ -335,7 +350,7 @@ def raw_settings():
     file = settings_file()
     if not present(file):
         return {}
-    parsed(content(file))
+    usable(file)
     data = json.loads(file.read_text("utf-8"))
     if later := [e for e in added_since() if e not in data.get("exclude", [])]:
         data["exclude"] = [*data.get("exclude", []), *later]

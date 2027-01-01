@@ -1075,6 +1075,7 @@
   "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`"
  },
  "server": {
+  "The shared file {} is not valid, so the profile {} waits for it and nothing was recalled or saved. Correct that file.": "공유 파일 {1} 이(가) 올바르지 않아 프로필 {2} 이(가) 이 파일을 기다립니다. 회상하거나 저장한 것이 없습니다. 그 파일을 고쳐 주세요.",
   "memory ID": "기억의 ID",
   "words as typed": "입력한 단어 그대로",
   "words without particles or spacing": "조사나 띄어쓰기를 뺀 단어",

@@ -259,6 +259,15 @@ test("a server that cannot reach gh fails the handshake", (t) => {
   assert.match(result.text, /FAIL {2}Cursor/);
 });
 
+test("doctor says that a profile waits for a broken shared hooks.json", (t) => {
+  const box = sandbox(t);
+  box.ok(["--yes"]);
+  fs.copyFileSync(path.join(REPO, "src", "hook.py"), box.file(".second-brain-github", "versions", require(path.join(REPO, "package.json")).version, "hook.py"));
+  fs.mkdirSync(box.file(".second-brain-github", "profiles", "work"), { recursive: true });
+  fs.writeFileSync(box.file(".second-brain-github", "hooks.json"), "{");
+  assert.match(box.run(["doctor"]).text, /FAIL {2}profile work: The shared file .*hooks\.json is not valid, so the profile work waits/);
+});
+
 test("doctor names the failed step of a client and what to do", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   box.ok(["--yes"]);
