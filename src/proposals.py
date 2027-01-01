@@ -160,7 +160,7 @@ def equal_notes(snapshot=None):
     global _same
     place, known = store.cache_path(store.repository()), _same
     # Access is checked with GitHub each time, as in store.load.
-    if not snapshot and known and known[:2] == (place, store.repository_info(store.repository())["defaultBranchRef"]["target"]["oid"]):
+    if known and known[:2] == (place, snapshot.head if snapshot else store.repository_info(store.repository())["defaultBranchRef"]["target"]["oid"]):
         return known[2]
     snapshot = snapshot or store.load()
     groups, found = {}, []

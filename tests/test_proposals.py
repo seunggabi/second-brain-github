@@ -989,6 +989,12 @@ class PageTest(ProposalTest):
 
         page = lambda: dashboard.load(dict(query="", mode="keyword", tag="", project=""))
         first, second = self.notes("one", "two", project="q")
+        (self.home / "review.json").write_text("{")
+        page()
+        proposals.switch(False)
+        page()
+        self.assertIsNone(proposals._same, "nothing is looked for while the review is off")
+        proposals.switch(True)
         page()
         with patch.object(store, "load", side_effect=AssertionError("all notes were read again")):
             for _ in range(2):

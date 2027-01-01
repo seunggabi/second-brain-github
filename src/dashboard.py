@@ -1,3 +1,4 @@
+import contextlib
 import html
 import http.client
 import json
@@ -271,7 +272,8 @@ def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on, kept = store.load(), brain.today(), trash.days()
     # The list of proposals is asked for right after this and would read all notes once more.
-    proposals.equal_notes(snapshot)
+    with contextlib.suppress(ValueError):
+        proposals.on() and proposals.equal_notes(snapshot)
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     # A page that was opened before an update sends no kind.

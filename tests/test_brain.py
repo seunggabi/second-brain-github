@@ -164,7 +164,7 @@ class RepositoryTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for item in (patch.object(store, "api", self.github.api),
                      patch.object(brain, "model_state", return_value="missing"),
-                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"),
+                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"), patch.object(brain.proposals, "_same", None),
                      patch.dict(os.environ, BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder.name)):
             item.start()
             self.addCleanup(item.stop)
