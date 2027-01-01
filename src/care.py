@@ -107,12 +107,21 @@ def disk_use(clear=False, apply=False):
         chosen.append(copy)
         # The answers of repeated requests hold text of the same notes, and vectors are made from it.
         chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
-    freed = sum(map(size_of, chosen))
-    if apply:
-        for path in chosen:
+    # It holds no text of a note, so it goes also without a copy here.
+    if (spare := operations.spare()).is_file() and not spare.is_symlink():
+        chosen.append(spare)
+    sizes, refused = {p: size_of(p) for p in chosen}, []
+    for path in chosen if apply else ():
+        try:
             path.unlink(missing_ok=True)
-    return dict(report, cleared=[p.name for p in chosen], bytes=freed,
-                status="cleared, the next read makes a new copy" if apply else
+        except OSError as error:
+            del sizes[path]
+            refused.append(dict(file=str(path), reason=error.strerror))
+    # The spare file has the name of the one in the cache folder.
+    return dict(report, cleared=[str(p) if p == spare else p.name for p in sizes], bytes=sum(sizes.values()),
+                **(dict(refused=refused) if refused else {}),
+                status="some files could not be cleared, see refused" if refused else
+                "cleared, the next read makes a new copy" if apply else
                 "preview, nothing was cleared. Pass --apply to clear")
 
 

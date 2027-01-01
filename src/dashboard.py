@@ -1,3 +1,4 @@
+import contextlib
 import html
 import http.client
 import json
@@ -274,6 +275,9 @@ LEAVES_OUT = dict(no_tasks=lambda r: brain.digests.kind_of(r) == "task",
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on, kept = store.load(), brain.today(), trash.days()
+    # The list of proposals is asked for right after this and would read all notes once more.
+    with contextlib.suppress(ValueError):
+        proposals.on() and proposals.equal_notes(snapshot)
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     # A page that was opened before an update sends no kind.
@@ -473,11 +477,15 @@ def resolve(data):
 
 
 def perform(data):
-    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it."""
+    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it.
+
+    again: this is such a retry, because the answer to the first try was lost.
+    """
     if not data.get("operation"):
         return ACTIONS[data["action"]](data)
-    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
-    operation.optional = True
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k not in ("operation", "again")})
+    operation.optional, operation.again = True, data.get("again") is True
+    operation.edit = data["action"] == "edit"
     with LOCK:
         if operation.key in RUNNING:
             raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
@@ -548,11 +556,24 @@ def annotate(data):
     return store.mutate(change, "Note on a digest")
 
 
+def hidden_by_folders(exclude):
+    """Return the renamed projects and earlier names that are left out, for what the page says about an excluded folder."""
+    if not any(map(hook.is_path, exclude)):
+        return []
+    try:
+        snapshot = store.load()
+        names = {n for project, about in brain.about_projects(snapshot).items() if about["aliases"] for n in (project, *about["aliases"])}
+        return sorted(organize.excluded(names, snapshot))
+    except (RuntimeError, ValueError, OSError):
+        return []
+
+
 def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
     try:
         settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit())
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
+                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])))
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
@@ -719,7 +740,7 @@ ACTIONS = dict(
     settle_capture=settle_capture,
     proposals=lambda d: proposals.page(),
     review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
-    propose_again=lambda d: dict(proposals.again(d["number"]), **proposals.page()),
+    propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),

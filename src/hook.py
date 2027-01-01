@@ -249,13 +249,61 @@ def settings_file():
     return file if present(file) else profiles.base() / "hooks.json"
 
 
+class Waits(RuntimeError):
+    """The shared hooks.json stops a profile. The message names that file, and callers must not replace it."""
+
+
+def usable(file):
+    """Return what parsed() gives, and in a profile say which shared file it waits for."""
+    try:
+        return parsed(content(file))
+    except RuntimeError:
+        if home() == profiles.base() or file != profiles.base() / "hooks.json":
+            raise
+        import store
+
+        # An AI client gets neither the name of the account on this computer nor that of the profile.
+        if store.WRITER.get() == store.CLIENT:
+            raise
+        raise Waits(f"The shared file {file} is not valid, so the profile {profiles.chosen()} waits for it and nothing "
+                    "was recalled or saved. Correct that file.") from None
+
+
+def shared_note():
+    """Say that a profile goes on with the list of a shared hooks.json that is wrong in another way, else return ''."""
+    file = profiles.base() / "hooks.json"
+    if home() == profiles.base() or not present(home() / "hooks.json") or not present(file):
+        return ""
+    try:
+        usable(file)
+    except Waits:
+        # Raises when the list cannot be read either, and then the profile waits.
+        shared_exclusions()
+        return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
+                "in it. Correct that file.")
+    return ""
+
+
 def shared_exclusions():
     """Return the exclusions of the base profile for a profile with settings of its own, else None."""
     file = profiles.base() / "hooks.json"
     if home() == profiles.base() or not present(file):
         return None if home() == profiles.base() else []
-    parsed(content(file))
-    return json.loads(file.read_text("utf-8")).get("exclude", [])
+    text = content(file)
+    try:
+        usable(file)
+    except RuntimeError as broken:
+        # Go on only when the whole list of exclusions is still readable. A key that nobody knows could be a misspelled one.
+        try:
+            data = json.loads(text, object_pairs_hook=unique)
+            entries = data["exclude"]
+            if set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list):
+                raise broken
+            parsed(json.dumps(dict(exclude=entries)))
+        except (ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            raise broken from None
+        return entries
+    return json.loads(text).get("exclude", [])
 
 
 def copied_file():
@@ -289,7 +337,7 @@ def all_settings():
     file = settings_file()
     if not present(file):
         return set(), [], {}, [], []
-    found = parsed(content(file))
+    found = usable(file)
     return parsed(json.dumps(raw_settings())) if added_since() else found
 
 
@@ -322,7 +370,7 @@ def raw_settings():
     file = settings_file()
     if not present(file):
         return {}
-    parsed(content(file))
+    usable(file)
     data = json.loads(file.read_text("utf-8"))
     if later := [e for e in added_since() if e not in data.get("exclude", [])]:
         data["exclude"] = [*data.get("exclude", []), *later]
@@ -369,8 +417,11 @@ def write_settings(exclude, include, review, others, excluded):
     # The missing paths come fourth. One that is already in the file does not stop another change.
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
+    # Without a list of its own, nothing of an earlier record holds.
+    first = not present(home() / "hooks.json")
     replace(home() / "hooks.json", text)
-    if shared is not None:
+    # A shared file that is away for a moment must not make the program forget what was taken out.
+    if shared is not None and (first or present(profiles.base() / "hooks.json")):
         # Last, because a run that stops before it leaves out more and not less.
         replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
@@ -853,7 +904,7 @@ def drop_old_files():
     with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
-            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else None
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith(".had") else None
             # Also a folder with such a name. What cannot be removed must not cost the recall.
             with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
@@ -924,15 +975,50 @@ def stop(client, payload, folders):
         json.dump(history(real, texts, project), file)
 
 
-def end(client, payload, folders):
-    key, remembered, claim = session_files(client, payload)
+def digest_of(text):
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def taken(claim):
+    """Tell whether this session was saved, waits for the user or is being saved."""
     if with_user(claim):
-        return
+        return True
     if claim.exists():
         if claim.read_text("utf-8") or time.time() - claim.stat().st_mtime < ABANDONED:
-            return
+            return True
         # The worker was killed. A second save is harmless even if the first one reached GitHub: see save().
         claim.unlink(missing_ok=True)
+    return False
+
+
+def told_in(file):
+    """Return the marks of the messages that an earlier end of the session took, or None when nothing tells them."""
+    with contextlib.suppress(OSError, ValueError, RecursionError):
+        found = json.loads(file.read_text("utf-8"))
+        if isinstance(found, list) and all(isinstance(m, str) for m in found):
+            return set(found)
+    return None
+
+
+def keep_told(file, told):
+    # A failed write costs a second copy, or one later end that only notes its messages.
+    with contextlib.suppress(OSError):
+        replace(file, json.dumps(sorted(told)), follow=False)
+
+
+def end(client, payload, folders):
+    # Two ends of one session at the same moment would both take the same messages.
+    with store.locked(home() / "hooks" / "had") if client == "opencode" else contextlib.nullcontext():
+        take(client, payload, folders)
+
+
+def take(client, payload, folders):
+    key, remembered, claim = session_files(client, payload)
+    # A session of OpenCode goes on after a quiet time. .had names the messages that an earlier end took.
+    had = claim.with_suffix(".had")
+    later = client == "opencode" and (had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
+    if not later and taken(claim):
+        return
     project = common_project(folders)
     path = payload.get("transcript_path")
     if client == "cursor":
@@ -959,6 +1045,15 @@ def end(client, payload, folders):
     else:
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
+    told = set()
+    if client == "opencode":
+        told = told_in(had)
+        if told is None and later and messages:
+            # Saved by an older version, or .had is damaged. Nothing tells which of these the user has seen, corrected or
+            # deleted since, so this end only notes them.
+            return keep_told(had, map(digest_of, messages))
+        told = told or set()
+        messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
         return block(client, payload)
@@ -967,7 +1062,14 @@ def end(client, payload, folders):
     project = project_for(folders[0])
     if not sources.allowed(client, project, sources.rules()):
         return
-    text = f"Last messages from a {CLIENTS[client]} session on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
+    if later:
+        # Under a key of its own, so that the first note, a review or a file that waits stays as it is.
+        key = digest_of("\n".join([key, *messages]))
+        claim = claim.with_name(f"{key}.saved")
+        if taken(claim):
+            return
+    first = "Later messages from an OpenCode session" if later else f"Last messages from a {CLIENTS[client]} session"
+    text = f"{first} on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
     try:
@@ -979,9 +1081,12 @@ def end(client, payload, folders):
         kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
+        taken_now = told | {*map(digest_of, messages)}
         if raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
             claim.write_text("waiting", "utf-8")
+            if client == "opencode":
+                keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
         # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
@@ -992,6 +1097,8 @@ def end(client, payload, folders):
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
+        if client == "opencode":
+            keep_told(had, taken_now)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1423,7 +1530,7 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
-        if event == "start" and (limit := search_limit()):
+        if event == "start" and (limit := " ".join(filter(None, (shared_note(), search_limit())))):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end

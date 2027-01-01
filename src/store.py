@@ -968,10 +968,15 @@ def versions_kept():
 
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
+    # A note that an older version kept has the mark only in its history. An undo may be taking that back.
+    if action != "undo" and digest.kept_as_it_is(entry):
+        entry = {**entry, "kept_as": digest.text_mark(entry["text"])}
     # The approval stays out of history, so no undo in any version can bring it back.
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    if row.get("kept_as") and row["kept_as"] != digest.text_mark(row["text"]):
+        del row["kept_as"]
     if entry.get("due") and not row.get("due") and digest.EVENT in row["tags"]:
         # The kind goes with its date, so that a later date does not become an event by itself.
         row["tags"] = [t for t in row["tags"] if t != digest.EVENT]

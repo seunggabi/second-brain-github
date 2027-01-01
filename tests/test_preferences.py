@@ -20,6 +20,7 @@ import digest
 import hook
 import http_api
 import preferences
+import profiles
 import proposals
 import search_text
 import sources
@@ -119,13 +120,27 @@ class SettingsTest(HistoryCase):
         preferences.change("review_large_changes", True)
         self.assertIs(self.values()["review_large_changes"], True)
 
-    def test_setting_the_rules_of_a_profile_back_names_the_base_rules(self):
+    def test_setting_the_rules_of_a_profile_back_gives_the_default(self):
         sources.write([("claude", "base")])
         with patch.dict(os.environ, BRAIN_PROFILE="work"):
-            preferences.change("source_rules", add=["claude:own"], apply=True)
-            self.assertIn("base profile", preferences.change("source_rules", reset=True)["note"])
+            sources.write([("codex", "work")])
+            asked = preferences.change("source_rules", reset=True)
             done = preferences.change("source_rules", reset=True, apply=True)
-        self.assertEqual((done["value"], "base profile" in done["note"]), (["claude:base"], True))
+            self.assertEqual((done["value"], sources.rules()), (None, None))
+            self.assertEqual((asked["applied"], asked["note"]), (False, preferences.ALL_HERE))
+            # A damaged file of the profile is not set back without the question.
+            (profiles.home() / "sources.json").write_text("{")
+            self.assertFalse(preferences.change("source_rules", reset=True)["applied"])
+        self.assertEqual(sources.rules(), [("claude", "base")])
+        # A second "allow" must not win over the first, which would read as every source.
+        with patch.dict(os.environ, BRAIN_PROFILE="work"):
+            (profiles.home() / "sources.json").write_text('{"allow": ["claude:one"], "allow": null}')
+            with self.assertRaises(RuntimeError):
+                sources.rules()
+        # The base profile has no other rules behind it, so null there is damage.
+        (profiles.base() / "sources.json").write_text('{"allow": null}')
+        with self.assertRaises(RuntimeError):
+            sources.rules()
 
     def test_the_http_app_refuses_every_change(self):
         app = http_api.create_app("secret", "127.0.0.1:8899")
@@ -388,6 +403,26 @@ class NumbersTest(HistoryCase):
         # Without a file nothing is wrong and nothing is lost.
         self.assertFalse([s for s in preferences.listed() if "problem" in s])
         self.assertTrue(command("snippet_length", "300")["applied"])
+
+    def test_the_question_says_looser_also_when_the_file_cannot_be_read(self):
+        for _ in self.broken(choices.path()):
+            for name, looser, stricter in (("burst_notes", 60, 10), ("trigger_least_meaning", 30, 100)):
+                self.assertIn("looser than the default", preferences.change(name, looser)["note"])
+                self.assertEqual(preferences.change(name, stricter)["note"], preferences.LOST)
+
+    def test_a_settings_folder_that_cannot_be_read_stops_nothing(self):
+        choices.path().parent.mkdir(parents=True, exist_ok=True)
+        with patch.object(Path, "is_dir", side_effect=PermissionError), patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertEqual(choices.numbers(), {})
+
+    def test_a_folder_in_the_place_of_a_file_is_named_and_stays(self):
+        for file, name in ((choices.path(), "snippet_length"), (search_text.needed_file(), "search_least_meaning")):
+            file.mkdir(parents=True)
+            self.assertIn(f"{file} is a folder", preferences.shown(name)["problem"])
+            for apply in (False, True):
+                with self.assertRaisesRegex(ValueError, "is a folder"):
+                    preferences.change(name, reset=True, apply=apply)
+            self.assertTrue(file.is_dir())
 
     def test_readers_never_see_half_a_file_and_writers_keep_the_other_numbers(self):
         preferences.change("snippet_length", 100)

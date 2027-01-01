@@ -63,6 +63,7 @@ class Server(FastMCP):
         """Run a change once for each operation ID, and answer a repeated request with the first result."""
         try:
             operation = operations.Operation(key, name, arguments)
+            operation.resumes = name == "move_project"
             if known := operation.earlier():
                 texts = [TextContent(type="text", text=t) for t in known["texts"]]
                 return texts if known["data"] is None else (texts, known["data"])
@@ -483,7 +484,7 @@ FROM_OTHERS = store.FROM_OTHERS
 
 def view(row):
     # part is for the server: search_memories has a fixed result.
-    out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
+    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as") and v not in ([], None)}
     # A time without a day, or one that cannot be read, counts as none.
     out.pop("due_time", None)
     if at := tasks.due_at(row):
@@ -1294,7 +1295,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     Each result has a snippet and the reason it was found. Weak matches are left out, so fewer than topK results,
     or none, can come back. An unreviewed draft is named as such in its reason.
 
-    as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
+    as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later and nobody deprecated it. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
     are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     kind: only tasks, only decisions, only notes that are neither, only events, which can be tasks or notes, or only
@@ -1321,7 +1322,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
     replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
     rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
-        r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
+        r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on) and not retired(r)))]
     if not project:
         rows = unarchived(snapshot, rows)
     settle_ties(rows)
@@ -1851,6 +1852,18 @@ def supersession(row):
         elif item["action"] in ("status", "switched_off", "undo") or item["before"]["status"] != status:
             return status, covered, covered is not False and chosen
     return status, covered, covered is None
+
+
+def retired(row):
+    """Tell whether somebody deprecated this note, and not only a link that replaced it. It was wrong then, for any day."""
+    # shortcut: a change that the history no longer holds does not count.
+    found = False
+    for item, after in zip(row["history"], [*(h["before"] for h in row["history"][1:]), row]):
+        if after["status"] != "deprecated":
+            found = False
+        elif item["action"] in ("status", "switched_off") or item["action"] != "superseded" and item["before"]["status"] != "deprecated":
+            found = True
+    return found
 
 
 def settle(snapshot, changed, key, force=False):

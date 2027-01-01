@@ -116,6 +116,67 @@ class ProfileTest(unittest.TestCase):
             shared.write_text(broken)
             done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr)
+        # A record that is left from a list of the profile which the user deleted does not take anything out.
+        shared.write_text('{"exclude": ["both", "last"]}')
+        (self.base / "profiles/work/hooks.json").unlink()
+        shared.rename(self.base / "away")
+        run("hook.configure(review=False)")
+        (self.base / "away").rename(shared)
+        self.assertEqual(run()[1], ["both", "last"])
+        run("hook.configure(exclude='mine')")
+        # A shared file that is away during a change does not bring back what was taken out.
+        shared.write_text('{"exclude": ["both", "last"]}')
+        run("hook.configure(include='last')")
+        shared.rename(self.base / "away")
+        run("hook.configure(review=False)")
+        (self.base / "away").rename(shared)
+        self.assertEqual(run()[1], ["both", "mine"])
+        run("hook.configure(exclude='last')")
+        # Another key that is wrong does not stop a profile while the whole list of exclusions can be read.
+        shared.write_text('{"exclude": ["both", "last", "new"], "review": "yes", "projects": []}')
+        self.assertEqual(run()[1], ["both", "last", "mine", "new"])
+        # It says so, on the page, in the settings of the command line and in the log of a session.
+        done = self.run_python("-c", "import json, dashboard, preferences; print(json.dumps([dashboard.captures()['notice'], preferences.shown('excluded')['note']]))",
+                               BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        for told in json.loads(done.stdout):
+            self.assertIn(f"The shared file {shared} is not valid. The profile work goes on", told, done.stderr)
+        for unsure in ('{"exclude": ["both"], "exlude": ["secret"]}', '{"exclude": ["both"], "exclude": []}',
+                       '{"exclude": ["a*"], "review": 1}', '{"review": 1}'):
+            shared.write_text(unsure)
+            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            self.assertIn("nothing was recalled or saved", done.stderr, unsure)
+        # The command and the page name the shared file, and a session of the client goes on without a recall.
+        shared.write_text("{")
+        done = self.run_python("-c", """import json, dashboard, organize
+try: organize.excluded({"a"})
+except ValueError as error: print(json.dumps([dashboard.captures()["problem"], str(error)]))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        for told in json.loads(done.stdout):
+            self.assertIn(f"The shared file {shared} is not valid, so the profile work waits for it", told)
+        done = self.run_python("hook.py", "--client", "claude", "--event", "start", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+        # A wrong entry in the shared list itself closes too, and the file is named.
+        shared.write_text('{"exclude": ["a*"]}')
+        done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+        self.assertIn(f"The shared file {shared} is not valid", done.stderr)
+        # An AI client gets neither the path, which holds the name of the account, nor the profile. The user gets both.
+        shared.write_text("{")
+        done = self.run_python("-c", """import json, hook, organize, store
+def told():
+    found = []
+    for ask in (hook.settings, lambda: organize.excluded({"a"})):
+        try: ask()
+        except (RuntimeError, ValueError) as error: found.append(str(error))
+    return found
+user = told()
+store.WRITER.set(store.CLIENT)
+print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
+        user, client = json.loads(done.stdout)
+        self.assertEqual((len(user), len(client)), (2, 2))
+        for text in user:
+            self.assertIn(f"{shared} is not valid, so the profile work", text)
+        for text in client:
+            self.assertNotIn(str(self.home), text)
+            self.assertNotIn("profile work", text)
         # A list that was written by hand, or by an earlier version, counts together with the shared one.
         shared.write_text('{"exclude": ["both"]}')
         (self.base / "profiles/work/hooks.shared.json").unlink()

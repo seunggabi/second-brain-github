@@ -1428,19 +1428,20 @@ class UnsentTest(HookTest):
         self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
 
     def test_a_file_that_github_always_refuses_does_not_hold_up_the_others(self):
-        for session in ("bad", "s1", "s2"):
+        # a word that no random ID can hold, as IDs are written with 0-9 and a-f
+        for session in ("wrong", "s1", "s2"):
             self.offline(session, session + ONE + TWO)
         real = store.api
 
         def api(path, payload=None):
-            if payload and payload["query"].startswith("mutation") and "bad" in base64.b64decode(
+            if payload and payload["query"].startswith("mutation") and "wrong" in base64.b64decode(
                     payload["variables"]["input"]["fileChanges"]["additions"][0]["contents"]).decode():
                 raise RuntimeError("refused")
             return real(path, payload)
         with patch.object(store, "api", api):
             hook.send_unsent()
         [left] = self.kept()
-        self.assertEqual((len(self.saved()), json.loads(left.read_text())["text"].count("bad")), (2, 1))
+        self.assertEqual((len(self.saved()), json.loads(left.read_text())["text"].count("wrong")), (2, 1))
 
     def test_a_refused_read_costs_one_try(self):
         for session in ("s1", "s2"):
@@ -1996,16 +1997,89 @@ class CaptureWithoutTranscriptTest(HookTest):
         for left in ("Other folder", KEY, "added"):
             self.assertNotIn(left, row["text"])
         self.finish("opencode", messages=self.rows(ONE, TWO))
-        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
         self.assertEqual(len(self.saved()), 1)
-        # Another computer knows no claim, and a fork is another session with the same messages.
-        for file in (self.home / ".second-brain-github" / "hooks").glob("*.saved"):
+        # Another computer knows nothing of the session, and a fork is another session with the same messages.
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.[sh]a*"):
             file.unlink()
-        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
+        self.finish("opencode", messages=self.rows(ONE, TWO))
         self.finish("opencode", session_id="fork", messages=self.rows(ONE, TWO))
         self.assertEqual(len(self.saved()), 1)
         self.finish("opencode", session_id="new", messages=self.rows(TWO, ONE))
         self.assertEqual(len(self.saved()), 2)
+
+    def test_an_opencode_session_that_goes_on_after_it_was_saved_keeps_what_came_later(self):
+        later = "The decision that came after it was saved: " + ONE
+        [first] = self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok"))
+        self.assertEqual(len(self.saved()), 1, "too little on its own waits for more")
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later))
+        [second] = [r for r in self.saved() if r["id"] != first["id"]]
+        self.assertTrue(second["text"].startswith("Later messages from an OpenCode session"))
+        self.assertTrue(second["text"].endswith(f"\n- ok\n- {later}"))
+        self.assertNotIn(TWO, second["text"])
+        # One that is deleted for good must not come back with what comes after it.
+        brain.forget(first["id"])
+        trash.purge([brain.Source(id=first["id"], revision=store.load().entries[first["id"]]["revision"])], apply=True)
+        self.assertNotIn(first["id"], store.load().entries)
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later, "Third " + TWO))
+        self.assertEqual(sum(TWO + "\n" in r["text"] for r in self.saved() if not r.get("deleted_at")), 0)
+
+    def test_an_opencode_session_saved_before_this_version_saves_nothing_old_again(self):
+        hooks = self.home / ".second-brain-github" / "hooks"
+        [row] = self.finish("opencode", messages=self.rows(ONE, TWO))
+        [had] = hooks.glob("*.had")
+        # Purged or corrected since, unchanged, and a damaged file in each way.
+        for damaged in (None, "{", "null", "", "[1]", "[" * 100_000):
+            had.unlink() if damaged is None else had.write_text(damaged)
+            self.finish("opencode", messages=self.rows(ONE, TWO))
+            self.assertEqual((len(self.saved()), len(json.loads(had.read_text()))), (1, 2), damaged and damaged[:9])
+        had.unlink()
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=store.load().entries[row["id"]]["revision"])], apply=True)
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual(self.saved(), [])
+
+    def test_after_an_update_a_purged_opencode_session_keeps_only_what_comes_next(self):
+        a, b, c, d, e = (f"{name}: {ONE} {ONE}" for name in "ABCDE")
+        [row] = self.finish("opencode", messages=self.rows(a, b, c))
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.had"):
+            file.unlink()
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=store.load().entries[row["id"]]["revision"])], apply=True)
+        # Nothing is noted while the project is left out, or the purged text would pass for new after that.
+        self.config('{"exclude": ["acme"]}')
+        self.finish("opencode", messages=self.rows(a, b, c))
+        self.config("{}")
+        self.finish("opencode", messages=self.rows(a, b, c))
+        self.assertEqual(self.saved(), [])
+        self.finish("opencode", messages=self.rows(b, c, d))
+        self.finish("opencode", messages=self.rows(c, d, e))
+        self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {d}", f"- {e}"])
+
+    def test_a_discarded_opencode_session_of_before_does_not_wait_again(self):
+        self.config('{"review": true}')
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        hook.settle(hook.waiting()[0]["key"])
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.had"):
+            file.unlink()
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual(hook.waiting(), [])
+
+    def test_two_ends_of_an_opencode_session_take_turns(self):
+        payload = dict(session_id="s", cwd=str(self.project), messages=self.rows(ONE, TWO))
+        with patch.object(hook.subprocess, "Popen"):
+            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)]))
+        self.assertEqual(len([*(hook.home() / "hooks").glob("*.had")]), 1)
+
+    def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):
+        self.config('{"review": true}')
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "The decision that came after it was saved: " + ONE))
+        first, second = sorted(hook.waiting(), key=lambda i: i["text"].startswith("Later"))
+        self.assertNotIn("Later", first["text"])
+        self.assertNotIn(TWO, second["text"])
+        hook.settle(first["key"], first["text"])
+        hook.settle(second["key"], second["text"])
+        self.assertEqual(len([r for r in store.load().entries.values() if "auto-capture" in r["tags"]]), 2)
 
     def test_opencode_saves_nothing_from_an_excluded_folder_or_a_wrong_shape(self):
         self.config(json.dumps(dict(exclude=["secret-work"])))

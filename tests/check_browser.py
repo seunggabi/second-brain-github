@@ -1461,7 +1461,7 @@ def appended_after_closing(page):
     unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
                    append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
 
-    first = []
+    first, again = [], []
 
     def answer(*known, abort=()):
         def route(route):
@@ -1469,6 +1469,7 @@ def appended_after_closing(page):
             action = sent["action"]
             if action == "append":
                 first.append(sent["operation"])
+                again.append(sent["again"])
             # The server knows no other operation than the first one.
             other = action == "append" and sent["operation"] != first[0]
             route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known and not other else route.continue_()
@@ -1485,6 +1486,8 @@ def appended_after_closing(page):
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
     assert note_with("Morning walks")["text"].count("UNKNOWN") == 1
+    # The server hears which one is a retry. The last one has a key of its own.
+    assert again == [False, True, False], again
     # Once it is known to be saved, the same words are a new update.
     open_note(page, "Morning walks")
     page.fill(add, "RELOADED")
@@ -1926,6 +1929,49 @@ def same_update_elsewhere(page):
     expect(toast.get_by_role("button", name="Undo")).to_have_count(0)
     page.unroute("**/api")
     assert text().count("SAME") == 1, text()
+
+
+def same_edit_elsewhere(page):
+    """After a lost answer Undo is offered for the edit of this page, and not for the same edit of another device."""
+    key, toast = note_with("Morning walks")["id"], page.locator("#toast")
+    undo, send = toast.get_by_role("button", name="Undo"), page.get_by_role("button", name="Save changes")
+
+    def edit(words, arrives, lose=("edit",), before=lambda: None):
+        def route(route):
+            action = route.request.post_data_json["action"]
+            if action == "edit":
+                before()
+                if arrives:
+                    route.fetch()
+            route.abort() if action in lose else route.continue_()
+        page.route("**/api", route)
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#sheet textarea").fill(words)
+        send.click()
+    open_note(page, "Morning walks")
+    edit("Morning walks, same", False, before=lambda: brain.update(key, content="Morning walks, same"))
+    expect(toast).to_contain_text("Saved.")
+    expect(undo).to_have_count(0)
+    page.unroute("**/api")
+    # Here the server answers, and says that the note changed.
+    edit("Morning walks, also", True, lose=(), before=lambda: brain.update(key, content="Morning walks, also"))
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, also")
+    expect(toast).to_contain_text("Saved.")
+    expect(undo).to_have_count(0)
+    page.unroute("**/api")
+    edit("Morning walks, mine", True)
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, mine")
+    expect(undo).to_have_count(1)
+    page.unroute("**/api")
+    # The note cannot be read either, so only the next try finds out that the first one was saved.
+    edit("Morning walks, later", True, lose=("edit", "detail", "landed"))
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    send.click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, later")
+    undo.click()
+    expect(toast).to_contain_text("The earlier version is back.")
+    assert store.load().entries[key]["text"] == "Morning walks, mine"
 
 
 def update_after_outcome(page):
@@ -3169,6 +3215,33 @@ def captured_sessions(page):
         page.get_by_label("Review captured sessions here").click()
         expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
         assert not hook.raw_settings().get("review")
+        # A new project with the earlier name of an excluded, renamed one is left out too, and the page says why.
+        import organize
+        organize.set_project("one", description="", aliases=["barn"], apply=True)
+        brain.save_memory("A new barn", project="barn")
+        hook.configure(exclude="barn")
+        page.reload()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
+        expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        hook.configure(exclude="one")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
+        page.evaluate("captured()")
+        expect(box).not_to_contain_text("earlier name of one")
+        # A folder with the earlier name leaves out both too.
+        (places["one"] / "barn").mkdir()
+        hook.configure(include="one")
+        hook.configure(include="barn")
+        hook.configure(exclude=str(places["one"] / "barn"))
+        page.evaluate("captured()")
+        expect(box).to_contain_text("has the name barn, which is also an earlier name of one, so both projects are left out")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
+        hook.configure(include=str(places["one"] / "barn"))
+        hook.configure(exclude="barn")
+        hook.configure(exclude="one")
+        # What the sentence advises does what it says.
+        hook.configure(include="barn")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one"}
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -5275,6 +5348,9 @@ def backup_file(page):
 
 def settings_after_failure(page):
     """Settings that the first load could not read say why, and are read again when the view is opened."""
+    import hook
+    # The list of exclusions is drawn also without the notes.
+    hook.configure(exclude="secret-client")
     down, refuse = ["load", "settings", "captures", "proposals"], dict(status=502, json=dict(error="GitHub request failed.", kind="github"))
     page.route("**/api", lambda r: r.fulfill(**refuse) if r.request.post_data_json["action"] in down else r.continue_())
     page.reload()
@@ -5490,6 +5566,10 @@ def proposed_changes(page):
     expect(box.get_by_role("heading")).to_have_text("Waiting for your review (1)")
     expect(box.get_by_role("link")).to_have_attribute("href", "https://github.com/example/notes/pull/1")
     expect(box.get_by_role("button")).to_have_count(0)
+    with patch.object(proposals, "altered", return_value="got more commits"):
+        page.reload()
+        expect(box).to_contain_text("This proposal changed after it was made")
+        expect(box.get_by_role("link", name="Look at it as it is now")).to_have_attribute("href", "https://github.com/example/notes/pull/1/files")
     brain.update(keys[0], content="Edited after the proposal")
     page.reload()
     expect(box).to_contain_text("GitHub cannot merge it")
@@ -5723,7 +5803,7 @@ CHECKS = dict(spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, car
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

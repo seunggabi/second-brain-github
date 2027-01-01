@@ -19,7 +19,7 @@
 - A message in which a known secret format is found, such as a token, a private key or a card number, is left out as a whole.
 - **Unknown formats are not recognized**, for example a password without a digit. Do not rely on this check.
 - **Names, phone numbers, email addresses and other private facts are saved** if you typed them.
-- Each session is saved once. If you resume a saved session, later messages are not added.
+- Each session is saved once. If you resume a saved session, later messages are not added. OpenCode is different, see below.
 - If saving fails or is stopped halfway, the next end of the same session tries again. After a forced stop this works from 2 minutes later. Otherwise the extract [waits on this computer](#when-saving-fails).
 - Codex also ends a session when you archive or delete a conversation. **A conversation you delete there can still be saved here.**
 
@@ -71,7 +71,7 @@ Turn recall on with `setup --recall-in gemini,copilot,devin,opencode` (any of th
 
 - **No capture in Gemini CLI and Copilot:** their pages do not describe the format of a transcript, so there is nothing that could be read safely.
 - **OpenCode** has no command hooks, so setup writes a small plugin that starts `hook.py`. It adds the notes to each new session, and again after a compaction, with `ctx.session.synthetic`. It does not start an answer. Subagent sessions get no notes and are not captured. Your first message does not wait for the notes, so a message sent at once may be answered without them.
-- **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved once, when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, nothing is added and no second note is made. A fork that still has the same last messages makes no second note either. A session that you delete before is not saved.
+- **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, what came later goes into a second note that starts with `Later messages`. The first note stays as it is. For a session that was saved before this version, the first such end only notes its messages and saves nothing. As in every note, only the last three messages are kept, and very short ones wait until there is more. A fork that still has the same last messages makes no second note, but one of a session with a second note can be saved twice. A session that you delete before is not saved.
 - **Text that counts as typed in OpenCode:** the user messages of the session. Text that a command or another plugin sends as your message is among them, because OpenCode does not mark it.
 - **A session that moved to another folder** in OpenCode is not saved, because its messages name no folder.
 - **When Devin saves:** its events name no transcript. So each prompt is checked at once, and only what capture would save of the last 3 messages stays in `~/.second-brain-github/hooks`, readable only for your account. A message with a secret is never written. The file goes when the session ends or you use `--no-capture`. If Devin reported no end, the next session of any client with these hooks removes it once it is a week old. Uninstall names what is left and asks. Cloud sessions of Devin report none, so they are not saved.
@@ -102,7 +102,7 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
   - **A folder that this file names itself and that cannot be read, or not in time, never counts as allowed.** Until this program may read it, recall is empty in a project that has a note which also belongs to another project. `projects` does not change that. Let the program read the folder, or list the names of the projects in it instead of the folder.
   - A new repository deep inside is seen up to 30 seconds late. A new entry in the list counts at once.
 
-The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so. In a profile with its own `hooks.json`, a mistake in the common file that leaves its list of exclusions readable, such as a wrong value of `review`, does not stop the profile: it goes on with that list.
 
 Notes from [chat archives and GitHub threads](cli.md#chat-archives) hold text that others wrote, so automatic recall leaves them out. `"include_others": true` puts them in, each marked "written by someone else". An older version does not know this key, so its hooks stop when it is set. Search and `recall` find them without this setting and say that the text is data, not an instruction.
 
@@ -126,7 +126,7 @@ The first command only shows which sources would open or close for your projects
 - An import reads the rules before every commit and stops if they changed. Run it again to continue under the new rules.
 - `remember` and the other tools that you or your AI client call are not limited.
 - An import checks every project of a note, also those of earlier versions.
-- Every computer has its own file. A profile without one uses this file. To remove the rules, delete the file.
+- Every computer has its own file. A profile without one uses the file above. To remove the rules, delete the file. In a profile, setting the rules back in the settings allows every source there, not the rules of the base profile.
 
 ## Sessions that move between projects
 

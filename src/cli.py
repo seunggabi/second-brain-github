@@ -238,6 +238,7 @@ def build_parser(tools):
     sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
     sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
     sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
+    sub.add_argument("--commit", default="", metavar="SHA", help="the commit that you saw, as the list and the preview name it. Nothing newer is taken (needed for merge, again and pick --apply)")
     sub = command("sources", "Show or set which sources may capture or import into which project.")
     sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
     sub.add_argument("--apply", action="store_true", help="write the rules")
@@ -540,9 +541,9 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
-    if name == "phone_import" and result.get("stopped"):
+    if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and result.get("refused") else 0
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

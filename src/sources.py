@@ -33,8 +33,13 @@ def rules():
     file = path()
     if not os.path.lexists(file):
         return None
+    import hook
+
     try:
-        data = json.loads(file.read_text("utf-8"))
+        data = json.loads(file.read_text("utf-8"), object_pairs_hook=hook.unique)
+        # The user set a profile back to the default, which the rules of the base profile must not replace.
+        if data == {"allow": None} and file.parent != profiles.base():
+            return None
         if set(data) != {"allow"} or not isinstance(data["allow"], list) or not all(isinstance(r, str) for r in data["allow"]):
             raise ValueError
         return parsed(data["allow"])
@@ -82,5 +87,5 @@ def write(pairs):
     file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=file.parent)
     with os.fdopen(handle, "w", encoding="utf-8") as out:
-        json.dump(dict(allow=[f"{p}:{name}" for p, name in pairs]), out, ensure_ascii=False, indent=2)
+        json.dump(dict(allow=None if pairs is None else [f"{p}:{name}" for p, name in pairs]), out, ensure_ascii=False, indent=2)
     os.replace(temporary, file)
