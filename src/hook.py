@@ -692,14 +692,14 @@ def hidden_projects(snapshot, names):
         return {name for name in names if left_out(name, about)}
 
 
-def renamed_here(snapshot, project):
+def renamed_here(snapshot, project, listed=None):
     """Tell whether the project of an allowed folder is excluded by an earlier name, because another computer renamed it.
 
     Only names count: a folder elsewhere that has such a name can be another project.
     """
     import brain
 
-    return any(map(name_excluded, other_names(project, brain.about_projects(snapshot))))
+    return any(name_excluded(n, listed) for n in other_names(project, brain.about_projects(snapshot)))
 
 
 def common_project(folders):
@@ -1203,7 +1203,8 @@ def save(client, job):
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
         if renamed_here(snapshot, job["project"]):
-            return None, {}
+            # Left out only in doubt: the session stays until the user decides.
+            return None if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
@@ -1220,6 +1221,8 @@ def save(client, job):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
         if result == "ask":
             return to_review(unsent)
+        if result == "wait":
+            return claim.unlink(missing_ok=True)
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
@@ -1474,6 +1477,8 @@ def may_send(file, item):
         # Of one that was sent, save() first finds out whether it arrived, and then asks.
         # None: it also does not go for its age.
         if doubt and doubt != "reused":
+            return None
+        if renamed_here(snapshot, project) and not renamed_here(snapshot, project, sure_settings()):
             return None
         if project != item["project"]:
             about = brain.about_projects(snapshot)

@@ -1682,6 +1682,24 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
 
+    def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
+        brain.remember("A note.", "acme")
+        # Captured under the new name, as on a computer that has not seen the rename yet.
+        self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+        self.offline()
+        self.renamed()
+        self.config('{"exclude": ["acme"]}')
+        with patch.object(hook, "sure_settings", return_value=(set(), [], {}, [])), patch.object(hook, "UNSENT_DAYS", -1):
+            hook.send_unsent()
+            # The first try, right after the session, takes the same way.
+            [file] = self.kept()
+            item = json.loads(file.read_text("utf-8"))
+            hook.save("claude", dict(text=item["text"], project=item["project"], key=file.stem))
+        self.assertEqual((self.saved(), len(self.kept()), file.with_suffix(".saved").exists()), ([], 1, False))
+        # The user's own exclusion drops it.
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
     def test_a_project_without_a_description_leaves_no_trace_of_its_earlier_name(self):
         brain.remember("A note.", "acme")
         self.offline()
