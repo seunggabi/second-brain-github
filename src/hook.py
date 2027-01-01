@@ -1218,9 +1218,11 @@ def save(client, job):
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
-        if renamed_here(snapshot, job["project"]):
+        # Also its own name, which can be excluded since the last check.
+        if name_excluded(job["project"]) or renamed_here(snapshot, job["project"]):
             # Left out only in doubt: the session stays until the user decides.
-            return "excluded" if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
+            sure = name_excluded(job["project"], sure_settings()) or renamed_here(snapshot, job["project"], sure_settings())
+            return "excluded" if sure else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
@@ -1366,6 +1368,15 @@ def moment(text):
     return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
 
 
+def later_names(name, about, snapshot):
+    """Return the projects that had this name before, by an alias or a rename made here."""
+    import brain
+
+    found = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
+    return found + [p for p in renames().get(name.casefold(), {}).get("to", ())
+                    if p not in found and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
+
+
 def followed(name, snapshot, at):
     """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
     import brain
@@ -1373,9 +1384,7 @@ def followed(name, snapshot, at):
     about = brain.about_projects(snapshot)
     if "earlier" in about.get(name, {}):
         return name, "unfinished"
-    owners = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
-    owners += [p for p in renames().get(name.casefold(), {}).get("to", ())
-               if p not in owners and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
+    owners = later_names(name, about, snapshot)
     # When each note came to the name: a note that was moved here can be older than the project.
     here = [moment((brain.arrived(r) or {}).get("at") or r["created_at"])
             for r in snapshot.entries.values() if name in brain.projects_of(r)] if owners else []
@@ -1578,6 +1587,8 @@ def may_send(file, item):
             raise
         project, doubt = followed(item["project"], snapshot, item["at"])
         if doubt == "reused" and not item.get("sent"):
+            # The list of waiting sessions says this without asking GitHub.
+            note(file, why="reused", later=later_names(item["project"], brain.about_projects(snapshot), snapshot))
             to_review(file)
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because its project was "
                       "renamed and the earlier name is in use again.")
@@ -1612,6 +1623,8 @@ def may_send(file, item):
         return False
     if asks:
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
+        if not before:
+            note(file, why="rules")
         to_review(file)
         if not before:
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
@@ -1621,6 +1634,13 @@ def may_send(file, item):
 
 
 # ---- review before saving ----
+
+def short(folder):
+    """Return a folder as the list of waiting sessions shows it, without the path of the home folder."""
+    with contextlib.suppress(ValueError):
+        return (Path("~") / Path(folder).relative_to(Path.home().resolve())).as_posix()
+    return folder
+
 
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
@@ -1634,6 +1654,7 @@ def waiting():
         try:
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
+                              place=short(item["folder"]), why=item.get("why", ""), later=", ".join(item.get("later", ())),
                               excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue

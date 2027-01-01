@@ -1656,6 +1656,22 @@ class UnsentTest(HookTest):
         self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
         self.assertIn("in use again", self.log())
 
+    def test_the_list_of_waiting_sessions_says_which_project_and_why(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        hook.send_unsent()
+        [item] = hook.waiting()
+        self.assertEqual((item["place"], item["why"], item["later"]), ("~/work/acme", "reused", "acme-new"))
+
+    def test_a_session_that_waits_for_the_rules_says_so(self):
+        self.offline()
+        self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+        (self.home / ".second-brain-github" / "sources.json").write_text('{"allow": ["claude:acme-new"]}')
+        hook.send_unsent()
+        self.assertEqual([i["why"] for i in hook.waiting()], ["rules"])
+
     def test_an_approval_that_is_left_out_while_it_is_saved_stays(self):
         real = hook.save
         brain.remember("A note.", "acme")
@@ -1665,7 +1681,8 @@ class UnsentTest(HookTest):
         self.renamed()
         rules = self.home / ".second-brain-github" / "sources.json"
         for change, said in ((lambda: rules.write_text('{"allow": []}'), "sources.json"),
-                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded")):
+                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded"),
+                             (lambda: self.config('{"exclude": ["acme-new"]}'), "excluded")):
             [item] = hook.waiting()
             with patch.object(hook, "save", lambda *args: (change(), real(*args))[1]), self.assertRaisesRegex(ValueError, said):
                 hook.settle(item["key"], item["text"])

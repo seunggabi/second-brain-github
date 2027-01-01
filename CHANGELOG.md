@@ -192,6 +192,7 @@ Intended differences from the first four tools:
 - In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once.
 - A proposal whose branch was changed is also refused for a trash time that no tool writes, a field that is set to null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
 - A captured session that waits on this computer follows its project after a rename. If a new project uses the earlier name by then, you decide about sessions from before it. (#212)
+- The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 
 ### Security
 
