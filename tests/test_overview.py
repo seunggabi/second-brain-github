@@ -78,6 +78,20 @@ class ChangesTest(OverviewTest):
         group, = dashboard.ai_changes(store.load(), "b")["groups"]
         self.assertEqual((group["waiting"], group["notes"]), ([elsewhere], []))
 
+    def test_an_entry_whose_time_was_set_back_does_not_hide_the_ones_before(self):
+        key = self.ai(brain.remember, "text", "a")["id"]
+        self.client(brain.update, key, content="by a client")
+        self.ai(brain.update, key, content="by the user")
+        path = store.entry_path(key)
+        row = json.loads(self.github.files[path])
+        row["history"][-1]["at"] = "2000-01-01T00:00:00+00:00"
+        self.github.files[path] = store.dump(row)
+        self.github.commits += 1
+        # Another computer has no log of the write, only the history.
+        store.activity_path().unlink()
+        [group] = overview.changes(store.load(), everywhere=True)["groups"]
+        self.assertEqual([n["id"] for n in group["notes"]], [key])
+
     def client(self, action, *args, **more):
         """Run a write as a tool of an AI client, whose changes sign the history."""
         import proposals
