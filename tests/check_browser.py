@@ -1071,7 +1071,11 @@ def results_in_view(page):
     query.press_sequentially("boi")
     page.wait_for_timeout(300)
     assert page.evaluate("scrollY") == 120
-    for went_on in (lambda: query.press_sequentially("ler"), lambda: page.evaluate("scrollTo(0, 60)"), lambda: page.locator("#text").focus()):
+    for went_on in (lambda: query.press_sequentially("ler"), lambda: (page.mouse.wheel(0, 60), page.wait_for_timeout(100)), lambda: page.locator("#text").focus(),
+                    lambda: page.mouse.move(200, 300), lambda: page.dblclick("#home h2 >> nth=0", position=dict(x=10, y=10))):
+        page.mouse.move(5, 5)
+        query.focus()
+        page.evaluate("scrollTo(0, 0)")
         world.delay = 0.3
         query.press("Enter")
         went_on()
@@ -1080,7 +1084,32 @@ def results_in_view(page):
         world.delay = 0
         page.wait_for_timeout(200)
         assert page.evaluate("scrollY") == at, at
-        query.focus()
+    # The small tools keep a distance from the filters also without the hint between them.
+    world.model = "missing"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    gap = page.evaluate("$('tools').getBoundingClientRect().top - $('filters').getBoundingClientRect().bottom")
+    assert gap >= 8, gap
+    world.model = "ready"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    page.select_option("#mode", "keyword")
+    # The block about this week, when it is open, does not push the results away. A press on the button that only trembles counts as waiting.
+    page.evaluate("scrollTo(0, 0)")
+    page.click("#week summary")
+    becomes(page, "$('week').offsetHeight > 400")
+    query.fill("boiler")
+    world.delay = 0.3
+    search = page.locator("#filters button")
+    search.click()
+    box = search.bounding_box()
+    page.mouse.move(box["x"] + 9, box["y"] + 9)
+    expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+    expect(page.locator("#list article")).to_have_count(1)
+    world.delay = 0
+    page.wait_for_timeout(200)
+    top, left = first.evaluate(sight)
+    assert top >= 0 and left >= 100, (top, left)
 
 
 def large_screen(page):

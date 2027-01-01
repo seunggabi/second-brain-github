@@ -118,9 +118,10 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #chips li{display:flex;margin:0;padding:0;border:0}
 #chips input{width:auto;field-sizing:content;min-width:4em;max-width:60vw;border-radius:8px 0 0 8px}
 #chips button{border-radius:0 8px 8px 0;border-left:0}
-#library>h1{font-size:38px;margin:20px 0 12px}
-#tools{display:flex;flex-wrap:wrap;gap:0 14px}
-#tools>details[open],#tools>:has(>details[open]),#bulk:not([data-on=no]){flex-basis:100%}
+#library-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;margin:20px 0 12px}
+#library-head h1{font-size:38px;margin:0}
+#tools{display:flex;flex-wrap:wrap;gap:0 14px;margin-top:8px}
+#week[open],#tools>details[open],#tools>:has(>details[open]),#bulk:not([data-on=no]){flex-basis:100%}
 #searches{display:flex;flex-wrap:wrap;gap:8px}
 #searches details[open]{flex-basis:100%}
 #searches form,#searches li{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:4px 0;border:0}
@@ -311,7 +312,10 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="home" hidden></div>
 <section id="held" aria-labelledby="held-title" hidden></section>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
+<div id="library-head">
 <h1 tabindex="-1">Library</h1>
+<details id="week" hidden><summary>This week</summary><div></div></details>
+</div>
 <form id="filters" role="search">
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
@@ -333,7 +337,6 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
 <div id="searches" role="group" aria-label="Saved searches"></div>
-<details id="week" hidden><summary>This week</summary><div></div></details>
 <div id="bulk"></div>
 <details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
 </div>
@@ -4175,11 +4178,14 @@ $('text').onkeydown = event => {
 }
 $('filters').onsubmit = async event => {
   event.preventDefault()
-  const asked = $('query').value, at = scrollY
-  if (!await load()) return
-  // The page moves only for a reader who still waits at the search, and not when the first result is in sight already.
-  const waits = $('query').value === asked && ($('filters').contains(document.activeElement) || document.activeElement === document.body)
-    && Math.abs(scrollY - Math.min(at, document.documentElement.scrollHeight - innerHeight)) < 2
+  // The page moves only for a reader who still waits at the search, and not under a pointer that is on its way to something else.
+  const signs = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input']
+  let left = false
+  const leave = ({target}) => { if (target !== event.submitter) left = true }
+  signs.forEach(name => addEventListener(name, leave, {passive:true}))
+  const drawn = await load()
+  signs.forEach(name => removeEventListener(name, leave))
+  const waits = drawn && !left && ($('filters').contains(document.activeElement) || document.activeElement === document.body)
   if (waits && $('list').getBoundingClientRect().top > innerHeight - 120) $('filters').scrollIntoView()
 }
 $('in-project').onchange = $('in-tag').onchange = $('in-kind').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
