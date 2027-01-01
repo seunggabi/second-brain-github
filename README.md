@@ -4,9 +4,13 @@
 [![GitHub Stars](https://img.shields.io/github/stars/seunggabi/second-brain-github?style=social)](https://github.com/seunggabi/second-brain-github/stargazers)
 [![Sponsor](https://img.shields.io/badge/Sponsor-seunggabi-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/seunggabi)
 
-One shared memory for Claude Code, Claude Desktop, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
+Your AI memory, version-controlled. See what an AI changed, and [take it back](docs/cli.md#take-back-a-group-of-changes). It is one shared memory for Claude Code, Claude Desktop, Codex and Cursor, with your notes in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
 
 **Your AI client sends the notes it reads to its AI provider**, such as Anthropic or OpenAI. With automatic recall on, this happens at the start of every session.
+
+Only programs on this computer connect to this memory: AI apps on the web or a phone cannot, and nothing answers them while the computer is off. A phone can still [send a note](docs/cli.md#notes-from-a-phone), and [reminders](docs/reminders.md#while-the-computer-is-off) can run on GitHub, if you turn these on.
+
+![An AI client changes the note “Water the tomatoes in the morning, not at noon” to “Water the tomatoes at noon”. In the dashboard, the user opens the note, reads in its history who changed it and the text before, and clicks Restore this version. The first text is back.](docs/images/demo.gif)
 
 ## Install
 
