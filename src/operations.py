@@ -105,7 +105,8 @@ class Operation:
         snapshot = store.load()
         if known["result"] is not None:
             return known["result"]
-        if not known.get("resumes"):
+        # A record of an earlier version of this program does not say it, so the request does.
+        if not known.get("resumes", self.resumes):
             self.refuse_repeat(snapshot)
         return None
 

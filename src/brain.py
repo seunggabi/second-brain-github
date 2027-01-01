@@ -63,6 +63,7 @@ class Server(FastMCP):
         """Run a change once for each operation ID, and answer a repeated request with the first result."""
         try:
             operation = operations.Operation(key, name, arguments)
+            operation.resumes = name == "move_project"
             if known := operation.earlier():
                 texts = [TextContent(type="text", text=t) for t in known["texts"]]
                 return texts if known["data"] is None else (texts, known["data"])
