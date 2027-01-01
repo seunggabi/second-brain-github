@@ -1104,6 +1104,14 @@ class MergeTest(ProposalTest):
             self.assertTrue(proposals.acceptable(entries[key], made[key]), key)
         self.assertEqual(len({h["at"] for k in keys for h in made[k]["history"][-(made[k]["revision"] - entries[k]["revision"]):]}), 1)
 
+    def test_a_project_move_takes_a_note_that_has_been_in_the_trash_for_weeks(self):
+        keys = self.notes("stays", "goes")
+        brain.forget(keys[1])
+        self.age(40)
+        self.ai("move_project", source="a", target="b", apply=True)
+        code, found = self.cli("proposals", "merge", "1", *self.at(1))
+        self.assertEqual((code, self.row(keys[1])["project"]), (0, "b"), found)
+
     def test_a_new_note_with_the_same_link_or_tag_twice_is_refused(self):
         twice = dict(target="f" * 32, type="relates_to")
         for name, fields in dict(link=dict(links=[twice, twice]), tag=dict(tags=["x", "x"])).items():
@@ -1116,8 +1124,9 @@ class MergeTest(ProposalTest):
     def age(self, days):
         """Put every time on GitHub this many days back, as if all of it had happened then."""
         def older(text):
-            return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+00:00",
-                          lambda found: (datetime.fromisoformat(found[0]) - timedelta(days=days)).isoformat(), text)
+            return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)",
+                          lambda found: (datetime.fromisoformat(found[0]) - timedelta(days=days)).isoformat().replace(
+                "+00:00", "Z" if found[0].endswith("Z") else "+00:00"), text)
         for files in (self.github.files, *self.github.trees.values()):
             files.update({path: older(text) for path, text in files.items()})
         for pull in self.github.pulls:
