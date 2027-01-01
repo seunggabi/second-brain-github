@@ -1568,7 +1568,7 @@ function listNotes(message = '') {
   const query = $('query').value.trim(), mode = $('mode').value
   const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('in-kind').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
-  const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
+  const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown || 0) : 30
   list.dataset.key = key
   const filtered = query || $('in-project').value || $('in-tag').value || $('in-kind').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
