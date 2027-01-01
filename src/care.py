@@ -106,7 +106,7 @@ def disk_use(clear=False, apply=False):
         store.repository_info(store.repository())
         chosen.append(copy)
         # The answers of repeated requests hold text of the same notes, and vectors are made from it.
-        chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
+        chosen += [p for p in [operations.path(), operations.spare(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
     freed = sum(map(size_of, chosen))
     if apply:
         for path in chosen:

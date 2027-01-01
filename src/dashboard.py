@@ -466,11 +466,14 @@ def resolve(data):
 
 
 def perform(data):
-    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it."""
+    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it.
+
+    again: this is such a retry, because the answer to the first try was lost.
+    """
     if not data.get("operation"):
         return ACTIONS[data["action"]](data)
-    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
-    operation.optional = True
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k not in ("operation", "again")})
+    operation.optional, operation.again = True, data.get("again") is True
     with LOCK:
         if operation.key in RUNNING:
             raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")

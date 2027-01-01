@@ -1461,7 +1461,7 @@ def appended_after_closing(page):
     unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
                    append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
 
-    first = []
+    first, again = [], []
 
     def answer(*known, abort=()):
         def route(route):
@@ -1469,6 +1469,7 @@ def appended_after_closing(page):
             action = sent["action"]
             if action == "append":
                 first.append(sent["operation"])
+                again.append(sent["again"])
             # The server knows no other operation than the first one.
             other = action == "append" and sent["operation"] != first[0]
             route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known and not other else route.continue_()
@@ -1485,6 +1486,8 @@ def appended_after_closing(page):
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
     assert note_with("Morning walks")["text"].count("UNKNOWN") == 1
+    # The server hears which one is a retry. The last one has a key of its own.
+    assert again == [False, True, False], again
     # Once it is known to be saved, the same words are a new update.
     open_note(page, "Morning walks")
     page.fill(add, "RELOADED")

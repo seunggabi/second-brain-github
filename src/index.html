@@ -3535,7 +3535,7 @@ function addition(note) {
           twice = tried.twice
           forget()
         }
-        const add = () => write('append', {id:note.id, text:sent, operation})
+        const add = () => write('append', {id:note.id, text:sent, operation, again:!!tried})
         result = await add().catch(error => {
           // Nobody can say any more whether a try from before the note was closed arrived. Text that is there twice is better than none.
           if (!before || !tried || !error.error?.startsWith('An earlier try')) throw error

@@ -166,6 +166,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
 - Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
+- After a lost answer, the dashboard offers Undo only for its own edit, and not for the same edit of another device.
+- An update whose answer was lost is stored once, also when the cache folder cannot be written and the dashboard restarts. The record of the try is then in `~/.second-brain-github/operations`, without note text.
+- A `move_project` that was cut off before an update of the program goes on when it is sent again with the same operation ID.
 
 Intended differences from the first four tools:
 

@@ -17,6 +17,7 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 import brain
+import care
 import dashboard
 import hook
 import limits
@@ -237,6 +238,35 @@ class ActionTest(RepositoryTest):
         self.assertEqual([brain.get(key)["text"].count(w) for w in ("later", "lost")], [1, 0])
         self.call("append", id=key, text="lost", operation="new")
         self.assertEqual(brain.get(key)["text"].count("lost"), 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
+    def test_an_update_is_stored_once_when_the_cache_folder_cannot_be_written_and_the_server_restarts(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.addCleanup(operations.UNRECORDED.clear)
+        key, folder, real = brain.remember("walk", "p")["id"], operations.path().parent, store.commit
+
+        def lost(*args):
+            real(*args)
+            raise store.Unconfirmed("GitHub may or may not have saved it.")
+        self.addCleanup(folder.chmod, 0o700)
+        folder.chmod(0o500)
+        with patch("hook.home", lambda: Path(home.name)):
+            with patch.object(store, "commit", lost):
+                self.call("append", 502, id=key, text="ok", operation="a")
+            operations.UNRECORDED.clear()
+            self.assertEqual(self.said(key, "a"), (True, True))
+            self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+            self.assertNotIn("walk", operations.spare().read_text())
+            self.assertIn(operations.spare().name, care.disk_use(clear=True)["cleared"])
+        self.assertEqual(brain.get(key)["text"].count("ok"), 1)
+        # Here no other folder takes the record either, so the first try is saved, and a retry of it is not.
+        with patch.object(store, "commit", lost):
+            self.call("append", 502, id=key, text="full", operation="b")
+        operations.UNRECORDED.clear()
+        self.assertEqual(self.said(key, "b"), (None, False))
+        self.assertIn("Read the note", self.call("append", 502, id=key, text="full", operation="b", again=True)["error"])
+        self.assertEqual(brain.get(key)["text"].count("full"), 1)
 
     def test_a_try_older_than_the_history_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]
