@@ -3894,12 +3894,12 @@ def spanish(page):
             .map(n => n.outerHTML.slice(0, 120))"""):
             cut[name] = over
         # A select hides what does not fit without getting wider: every choice of a filter, and the chosen one elsewhere.
-        # Not the versions to compare: a date with its time zone does not fit there in English either.
+        # Not the versions to compare: a date with its time and zone does not fit there in English either.
         if short := page.evaluate("""() => [...document.querySelectorAll('select')].filter(n => n.checkVisibility()).flatMap(n => {
             const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(n)
             c.font = s.font
             const room = n.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => !o.text.includes(' GMT')).filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
+            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => !/\\d:\\d\\d:\\d\\d/.test(o.text)).filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
             cut[f"{name} select"] = short
     page.reload()
     expect(page.locator("#status")).to_have_text(re.compile(r"\d"))
