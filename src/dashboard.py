@@ -610,21 +610,22 @@ def refused_names(waiting):
 
 
 def capturing():
-    """Return the clients whose settings hold the hook that captures, and those whose settings cannot be read."""
-    on, unread = [], []
-    for client, name in hook.CLIENTS.items():
-        if client in hook.RECALL_ONLY:
-            continue
-        if hook.capture_on(client):
-            on.append(name)
-            continue
+    """Return for each client whether its settings hold the hook that captures: on, off or unknown.
+
+    Nothing else of these files leaves here, because they can hold keys.
+    """
+    def state(client):
         try:
-            hook.capture_file(client).read_text("utf-8")
+            text = hook.capture_file(client).read_text("utf-8")
+            # The file of OpenCode is a program.
+            if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
+                return "unknown"
         except FileNotFoundError:
-            pass
-        except (OSError, UnicodeError):
-            unread.append(name)
-    return dict(on=on, unread=unread)
+            return "off"
+        except (OSError, ValueError, RecursionError):
+            return "unknown"
+        return "on" if hook.capture_on(client) else "off"
+    return {name: state(client) for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY}
 
 
 def captures(data=None):

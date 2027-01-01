@@ -1156,7 +1156,8 @@ async function captured(given) {
   if (!given && box.key === key) return void otherNames(found)
   box.key = key
   if (given) preferred()
-  const {waiting, exclude, review, problem, limit, notice, capturing} = found
+  const {waiting, exclude, review, problem, limit, notice, capturing = {}} = found
+  const [on, unknown] = ['on', 'unknown'].map(state => Object.keys(capturing).filter(name => capturing[name] === state))
   const change = (action, fields, message) => async event => {
     event.preventDefault()
     const form = event.target.closest('li,form'), told = form?.querySelector('.error')
@@ -1226,11 +1227,11 @@ async function captured(given) {
     if (field) field.value = text + (field.defaultValue.startsWith(before) ? field.defaultValue.slice(before.length) : '')
   }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
-      capturing.on.length > 0 && el('p', {}, `The hook that captures sessions is set up in: ${capturing.on.join(', ')}.`),
-      capturing.on.includes('Codex') && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
-      capturing.unread.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${capturing.unread.join(', ')}. Its settings file cannot be read.`),
-      !capturing.on.length && !capturing.unread.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
-      !capturing.on.length && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', el('code', {}, 'node bin/second-brain-github.js --capture')),
+      on.length > 0 && el('p', {}, `The hook that captures sessions is set up in: ${on.join(', ')}.`),
+      on.includes('Codex') && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
+      unknown.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`),
+      !on.length && !unknown.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
+      !on.length && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', el('code', {}, 'node bin/second-brain-github.js --capture')),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'When a session is captured, it waits in Library for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions in Library before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
