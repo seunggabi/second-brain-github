@@ -241,9 +241,9 @@ def rename_tag(data):
 QUOTED = 30
 
 
-def quoted(row, query, size):
+def quoted(row, query, size, least):
     """Quote the place of a long note that matched, when the start of the note, which the list shows, does not hold it."""
-    quote = brain.evidence(row, query, False, size)["snippet"] if "part" in row else ""
+    quote = brain.evidence(row, query, False, size, least)["snippet"] if "part" in row else ""
     return dict(quote=quote) if quote and quote not in " ".join(row["text"][:400].split()) else {}
 
 
@@ -290,14 +290,14 @@ def load(data):
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
                if brain.is_event(e) and tasks.day_here(e) == before]
     numbers = brain.choices.numbers()
-    size = brain.snippet_length(numbers)
+    size, least = brain.snippet_length(numbers), brain.least_needed()
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided, snapshot),
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
-        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query, size) if i < QUOTED else {})) for i, r in enumerate(rows)],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query, size, least) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"], numbers),
         agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
@@ -325,10 +325,10 @@ def ask(data):
     # The rule of settings_help in recall.
     strict = {f"search_least_{k}": [v, search_text.NEEDED[k]] for k, v in search_text.needed().items()
               if v > search_text.NEEDED[k]} if used == "hybrid" and rows and not found else {}
-    size = brain.snippet_length()
+    size, least = brain.snippet_length(), brain.least_needed()
     return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), strict=strict, evidence=[
         dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
-             **brain.evidence(r, question, by_id and i == 0, size), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
+             **brain.evidence(r, question, by_id and i == 0, size, least), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
 
 
 def newest(data):

@@ -448,7 +448,7 @@ class NumbersTest(HistoryCase):
         embed = lambda texts: np.ones((len(texts), 1))
         runs = dict(recall=lambda: brain.recall("garden", topK=20, project="p"), list=brain.review_stale,
                     page=lambda: dashboard.load(dict(query="garden", mode="keyword", tag="", project="")),
-                    ask=lambda: dashboard.ask(dict(question="garden", project="p")),
+                    ask=lambda: dashboard.ask(dict(question="garden", project="a"))["evidence"],
                     start=lambda: hook.start("claude", dict(source="startup"), ["/p"]))
         for text in (None, '{"snippet_length": 400}', '{"snippet_length": 4', ""):
             if text is not None:
@@ -463,6 +463,28 @@ class NumbersTest(HistoryCase):
                     if name == "recall":
                         self.assertEqual((found["standing_instruction"]["matched"], len(found["general_instructions"])), ("similar meaning", 1))
                     self.assertLessEqual(len([r for r in calls if r is choices.RANGES]), 1)
+
+    def test_a_search_reads_its_least_values_as_often_for_many_results_as_for_one(self):
+        import numpy as np
+
+        self.notes(*(f"garden {n} " + "and more " * 200 for n in range(25)))
+        calls, read = [], choices.read
+        # What the model finds without a word of the query needs the least values, in a long note too.
+        ranked = lambda count: lambda rows, *_, **__: ([dict(r, similarity=0.9, part=r["text"][:300]) for r in rows[:count]], "hybrid")
+        runs = dict(recall=lambda: brain.recall("flowers", topK=25)["results"],
+                    ask=lambda: dashboard.ask(dict(question="flowers", project="a"))["evidence"],
+                    page=lambda: [r for r in dashboard.load(dict(query="flowers", mode="hybrid", tag="", project=""))["rows"]])
+        for name, run in runs.items():
+            seen = []
+            for count in (1, 25):
+                calls.clear()
+                with patch.object(choices, "read", lambda file, ranges: calls.append(ranges) or read(file, ranges)), patch.object(brain, "search", ranked(count)), \
+                        patch.object(brain, "embed", lambda texts: np.ones((len(texts), 1))):
+                    found = run()
+                seen.append((len(found), len([r for r in calls if r is search_text.RANGES])))
+            with self.subTest(name):
+                self.assertGreater(seen[1][0], 1)
+                self.assertEqual([reads for _, reads in seen], [1, 1])
 
 
 if __name__ == "__main__":

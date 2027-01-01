@@ -1139,8 +1139,11 @@ def snippet_length(numbers=None):
     return choices.chosen("snippet_length", SNIPPET, numbers)
 
 
-def evidence(row, query, by_id=False, size=SNIPPET):
-    """Say why recall found a note, and quote the line that shows it. size: snippet_length(), read once for all results."""
+def evidence(row, query, by_id=False, size=SNIPPET, least=None):
+    """Say why recall found a note, and quote the line that shows it.
+
+    size and least: snippet_length() and least_needed(), read once for all results.
+    """
     query, text = fold(query), fold(row["text"])
     score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
     exact, words, tags_only = score(fields), quoted(query)[1], False
@@ -1154,7 +1157,7 @@ def evidence(row, query, by_id=False, size=SNIPPET):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= least_needed()["part" in row]:
+    elif row.get("similarity", 0) >= (least or least_needed())["part" in row]:
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
@@ -1252,8 +1255,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
     numbers = choices.numbers()
-    size = snippet_length(numbers)
-    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size)) for i, r in enumerate(ranked[:topK])]
+    size, least = snippet_length(numbers), least_needed()
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size, least)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
