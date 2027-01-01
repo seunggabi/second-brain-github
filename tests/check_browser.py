@@ -5344,7 +5344,9 @@ def outcome_behind_silence(page):
     expect(page.locator("#toast")).to_contain_text("Outcome saved.")
     text = store.load().entries[key]["text"]
     assert text.count("It held") == 1, text
-    assert text.count("Mine.") <= 1, text
+    # The update never arrived. It waits in its field, and nothing calls it saved.
+    assert "Mine." not in text, text
+    expect(page.locator(UPDATE)).to_have_value("Mine.")
 
 
 def hanging_import(page):
