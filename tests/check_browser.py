@@ -5383,7 +5383,7 @@ def proposed_changes(page):
     expect(box.get_by_role("button")).to_have_count(0)
     with patch.object(proposals, "altered", return_value="got more commits"):
         page.reload()
-        expect(box).to_contain_text("The branch of this proposal changed after it was proposed")
+        expect(box).to_contain_text("This proposal changed after it was made")
         expect(box.get_by_role("link", name="Look at it as it is now")).to_have_attribute("href", "https://github.com/example/notes/pull/1/files")
     brain.update(keys[0], content="Edited after the proposal")
     page.reload()

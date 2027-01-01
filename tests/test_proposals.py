@@ -667,13 +667,61 @@ class MergeTest(ProposalTest):
         with self.assertRaisesRegex(ValueError, f"Notes that differ on it: {keys[0]}"):
             proposals.pick(1, keys, True)
 
-    def test_a_push_to_another_note_does_not_stop_the_chosen_ones(self):
-        """The button of GitHub that updates a branch does this too. What came with it is not taken."""
-        *keys, other = self.notes("one", "two", "three")
+    def slipped(self, **fields):
+        """Propose a tag for two notes, then let somebody push another text. fields: what GitHub says of the pull request now."""
+        self.github.refs, self.github.pulls = {}, []
+        keys = self.notes(*(f"{n} {len(self.github.files)}" for n in ("one", "two")))
         self.tag(keys)
-        self.push({store.entry_path(other): store.dump(dict(self.row(other), text="slipped in"))})
-        proposals.pick(1, keys, True)
-        self.assertEqual([(self.row(k)["text"], self.row(k)["tags"]) for k in (*keys, other)], [("one", ["new"]), ("two", ["new"]), ("three", [])])
+        seen, item = proposals.show()[0]["commit"], self.github.pulls[0]
+        path = store.entry_path(keys[0])
+        row = json.loads(self.github.trees[self.github.refs[item["headRefName"]]][path])
+        self.push({path: store.dump(dict(row, text="slipped in"))})
+        item.update(fields)
+        return keys, seen
+
+    def ways(self, keys, seen=""):
+        """Return each way to take the proposal, as a command."""
+        more = ("--commit", seen) if seen else ()
+        chosen = ("--ids", keys[0], "--ids", keys[1])
+        return dict(merge=("merge", "1", *more), again=("again", "1", *more), preview=("pick", "1", *chosen, *more), pick=("pick", "1", *chosen, "--apply", *more))
+
+    def test_no_way_takes_a_branch_with_another_history_or_base(self):
+        self.github.trees["older"] = {}
+        for name, words, fields in (("a merge brought an older commit in, which comes first", "got more commits", dict(first="older")),
+                                    ("another base holds the proposed commit", "pointed at another branch", dict(first="pushed", onto="other"))):
+            for way in ("merge", "again", "preview", "pick"):
+                with self.subTest(name, way=way):
+                    keys, _ = self.slipped(**fields)
+                    self.github.trees["older"] = self.github.trees["pushed"]
+                    before = dict(self.github.files)
+                    code, found = self.cli("proposals", *self.ways(keys)[way])
+                    self.assertEqual(code, 1, found)
+                    self.assertIn(words, found["error"]["message"])
+                    self.assertEqual((self.github.files, self.github.pulls[0]["state"], proposals.show()[0]["state"]), (before, "OPEN", "changed"))
+
+    def test_only_the_commit_that_was_seen_is_taken(self):
+        """The proposed commit was put on the default branch by hand, so the one pushed after it is alone in the pull request."""
+        for way in ("merge", "again", "preview", "pick"):
+            with self.subTest(way):
+                keys, seen = self.slipped(first="pushed")
+                before = dict(self.github.files)
+                code, found = self.cli("proposals", *self.ways(keys, seen)[way])
+                self.assertEqual(code, 1, found)
+                self.assertIn("not at the commit that you saw, but at pushed", found["error"]["message"])
+                self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
+
+    def test_the_commit_of_the_list_and_of_the_preview_is_accepted(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        [item] = self.cli("proposals")[1]["proposals"]
+        shown = self.cli("proposals", *self.ways(keys, item["commit"])["preview"])[1]
+        self.assertEqual(shown["commit"], item["commit"])
+        self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0], "--apply", "--commit", shown["commit"])[0], 0)
+        self.assertEqual(self.cli("proposals", "merge", "1", "--commit", item["commit"]), (0, dict(number=1, merged=True)))
+        self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
+        # Asked again after a lost answer, and with a commit that somebody else did not merge.
+        self.assertEqual(self.cli("proposals", "merge", "1", "--commit", item["commit"]), (0, dict(number=1, merged=True)))
+        self.assertIn("another commit than the one you saw", self.cli("proposals", "merge", "1", "--commit", "x")[1]["problem"])
 
     def test_a_force_push_of_the_first_commit_is_noticed(self):
         """The branch has one commit again, so its commits alone look like the ones that were proposed."""
@@ -977,7 +1025,9 @@ class PageTest(ProposalTest):
                          [(1, "ready", "https://github.com/user/notes/pull/1")])
         brain.update(keys[0], content="one, edited")
         self.assertEqual(act("proposals")["items"][0]["state"], "conflict")
-        found = act("propose_again", number=1)
+        with self.assertRaisesRegex(ValueError, "not at the commit that you saw"):
+            act("propose_again", number=1, commit="x")
+        found = act("propose_again", number=1, commit=act("proposals")["items"][0]["commit"])
         self.assertEqual((found["proposal"]["number"], [p["number"] for p in found["items"]]), (2, [2]))
         self.assertEqual(act("review_proposals", on=False), dict(on=False, items=[], problem=""))
         with patch.object(store, "api") as api:

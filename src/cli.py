@@ -238,6 +238,7 @@ def build_parser(tools):
     sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
     sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
     sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
+    sub.add_argument("--commit", default="", metavar="SHA", help="stop if the proposal is not at this commit, which the list and the preview name (merge, again and pick)")
     sub = command("sources", "Show or set which sources may capture or import into which project.")
     sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
     sub.add_argument("--apply", action="store_true", help="write the rules")

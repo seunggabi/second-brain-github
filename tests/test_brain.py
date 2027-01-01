@@ -94,14 +94,15 @@ class FakeGitHub:
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
 
             def since(p):
-                return dict(commits=dict(nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]),
+                first, head = p["first"], self.refs.get(p["headRefName"], p["first"])
+                return dict(baseRefName=p.get("onto", "main"), commits=dict(totalCount=1 + (first != head), nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]),
                             timelineItems=dict(nodes=[dict(__typename="HeadRefForcePushedEvent")] * p.get("forced", False)))
             state = values.get("state", "OPEN")
             if state != "OPEN":
                 nodes = [dict(p, **since(p), mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
                     dict(id=p["headRefName"], target=dict(oid=self.refs[p["headRefName"]])) if p["headRefName"] in self.refs else None))
                     for p in self.pulls if p["state"] == state]
-                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
+                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, defaultBranchRef=dict(name="main"), ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
                           headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
@@ -109,7 +110,7 @@ class FakeGitHub:
                           **since(p))
                      for p in reversed(self.pulls) if p["state"] == "OPEN"]
             name = values["ref"].removeprefix("refs/heads/")
-            return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission,
+            return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, defaultBranchRef=dict(name="main"),
                                         ref=dict(id=name) if name in self.refs else None, pullRequests=dict(nodes=nodes)))
         data, action = values["input"], query.split("{", 1)[1].split("(")[0]
         self.sent.append((action, data))
