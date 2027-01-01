@@ -215,6 +215,7 @@ Intended differences from the first four tools:
 - What you set up on a page of the dashboard stays when an answer draws it again: text typed in another setting, lists opened with **Show more**, and the focus in the weekly review. Of two summaries of a project the newer one stays. (#316)
 - Lists outside the search come in the same order in every run: what stays after an import is taken back, the projects that a move names, and the reason why a proposal is refused. A list that is cut names the same notes each time. (#307)
 - On a very small screen, or at 400% zoom, the message at the bottom of the dashboard no longer covers the text field that you are in. (#314)
+- When the summary of a project leaves out a digest, **Reject the one left out** moves a proposal to the trash, and the digest shown instead is called an older one. The guide says how to import again only one Obsidian file that you deleted for good. (#303)
 
 ### Security
 
