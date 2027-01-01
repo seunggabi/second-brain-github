@@ -4,7 +4,7 @@ Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tre
 
 ## Status
 
-Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. The rows that were partial or missing were looked at again at `main` 4219257, where upstream 4.2.8 was also tried. Rows that were already full were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
+Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. At `main` 4219257 upstream 4.2.8 was tried, and `i18n.js`, `config.ts` and `staleness` of the partial rows were run or checked in the code again. The other partial and missing rows were judged from what changed since, and full rows were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
 
 - **implemented**: the code does what the item names.
 - **partial**: some of it is missing. An item with several parts is partial when one part is missing.
@@ -13,7 +13,7 @@ Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **89.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 81.0. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **89.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 80.3. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
 The number before was 87.7. The rows then added up to 89.0, because later work had closed four rows that the number still counted as partial. The second look moved `i18n.js` and `config.ts` up and `projects.js` down.
 
@@ -51,12 +51,12 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | --- | --- | --- |
 | Finish a first setup that failed partway | same | A second run finished the setup after the server failed to start, with the repository already there. An empty repository was given a README |
 | Forget or mark wrong also removes digests built on a note | gap | In the trash: the text is hidden and the digest leaves recall. Marked wrong: it leaves recall, **This week** says that it cannot be confirmed, but the project summary shows it without a warning and confirms it ([#287](https://github.com/seunggabi/second-brain-github/issues/287)). The other notes can go into a new digest. Proposed links and patterns leave the note out |
-| A note marked wrong is not in new digests | same | |
+| A note marked wrong is not in new digests | same | After one of three notes was marked wrong, `digest` offered the other two |
 | Notion and calendar sync do not bring back a deleted note | gap | A note in the trash stays there. A calendar note that you restore follows its event again, and an event that was cancelled and comes back does too. Deleted for good, it is saved again ([#288](https://github.com/seunggabi/second-brain-github/issues/288)). Here these are imports of files, and a Notion import never rewrites a note, on purpose |
-| Dates that do not exist, with a time zone | same | Refused for `when`. `when` also refuses `Jun 15 2026 09:00:00 GMT-0500` |
+| Dates that do not exist, with a time zone | same | `when` refuses them, and also `Jun 15 2026 09:00:00 GMT-0500`. `valid_from` and `valid_until` refuse them too, because they refuse any time |
 | The Codex hooks follow `CODEX_HOME` | same | Setup wrote `hooks.json` there and nothing to `~/.codex/hooks.json` |
 | Current instruction files for the clients, and new tips of the connect script | does not apply | The instructions are part of the server, and there is no connect script |
-| `valid_from`, `valid_until` and `as_of` take the formats of `when` | different on purpose | Here they are days. A time is refused with a message |
+| `valid_from`, `valid_until` and `as_of` take the formats of `when` | different on purpose | Here they are days, and any time is refused with a message, which was so before this release too (`brain.day`) |
 
 4.2.8 adds no route, tool or page script, so the 155 items are the same.
 
