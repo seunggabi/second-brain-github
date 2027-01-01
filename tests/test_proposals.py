@@ -1065,6 +1065,45 @@ class MergeTest(ProposalTest):
             with self.subTest(name):
                 self.refused("cannot be accepted", self.alone(change))
 
+    def test_again_keeps_a_change_of_two_entries_beside_a_move_to_the_trash(self):
+        proposals.switch(False)
+        old, other = self.notes("old", "other")
+        proposals.switch(True)
+        with patch.object(activity, "program", return_value="brain"):
+            new = self.ai("remember", content="new", project="a")["id"]
+            self.ai("update", id=old, content="newer words")
+            proposals.switch(False)
+            self.ai("link", source_id=new, target_id=old, type="supersedes")
+            self.ai("update", id=other, content="more words")
+            proposals.switch(True)
+            self.ai("undo", group="latest", apply=True)
+        branch = self.github.trees[self.github.refs[self.github.pulls[0]["headRefName"]]]
+        self.assertEqual(len(json.loads(branch[store.entry_path(old)])["history"]), 4)
+        self.age(10)
+        brain.update(other, tags=["mine"])
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual(code, 0, found)
+        code, merged = self.cli("proposals", "merge", "2", *self.at(2))
+        self.assertEqual((code, merged), (0, dict(number=2, merged=True)))
+
+    def test_again_gives_a_change_of_three_entries_times_that_are_accepted(self):
+        keys = self.notes("one", "two")
+        brain.update(keys[0], content="newer")
+        entries = store.load().entries
+        with patch.object(store, "now", return_value=ago(days=10)):
+            trashed = store.revise(entries[keys[1]], "undo", deleted_at=store.now())
+            changed = store.revise(entries[keys[0]], "undo", text="one")
+        for action, status in (("superseded", "deprecated"), ("restored", "active")):
+            with patch.object(store, "now", return_value=ago(days=10, microseconds=-len(changed["history"]))):
+                changed = store.revise(changed, action, status=status)
+        # One undo of a group gives its entries one time.
+        changed["history"][-3:] = [dict(h, at=trashed["updated_at"]) for h in changed["history"][-3:]]
+        found = {k: (entries[k], row) for k, row in zip(keys, (changed, trashed))}
+        made = proposals.restamp(store.load(), found, {k: row for k, (_, row) in found.items()})
+        for key in keys:
+            self.assertTrue(proposals.acceptable(entries[key], made[key]), key)
+        self.assertEqual(len({h["at"] for k in keys for h in made[k]["history"][-(made[k]["revision"] - entries[k]["revision"]):]}), 1)
+
     def test_a_new_note_with_the_same_link_or_tag_twice_is_refused(self):
         twice = dict(target="f" * 32, type="relates_to")
         for name, fields in dict(link=dict(links=[twice, twice]), tag=dict(tags=["x", "x"])).items():

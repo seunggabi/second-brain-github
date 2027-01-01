@@ -903,9 +903,10 @@ def restamp(snapshot, found, changed):
     for key, row in changed.items():
         if at.get(key) in old and (now := snapshot.entries.get(key)):
             first, *others = row["history"][now["revision"] - row["revision"]:]
-            # The state between two entries of one change has its time too.
-            history = [dict(first, at=stamp), *(dict(h, at=stamp, before=dict(h["before"], updated_at=stamp)) for h in others)]
-            changed[key] = dict(row, updated_at=stamp, history=[*row["history"][:now["revision"] - row["revision"]], *history],
+            # dated() wants another time for each state of a change, and that of the first entry for the state after it.
+            times = [(datetime.fromisoformat(stamp) + timedelta(microseconds=n)).isoformat() for n in range(len(others) + 1)]
+            history = [dict(first, at=stamp), *(dict(h, at=stamp, before=dict(h["before"], updated_at=t)) for h, t in zip(others, times))]
+            changed[key] = dict(row, updated_at=times[-1], history=[*row["history"][:now["revision"] - row["revision"]], *history],
                                 **(dict(deleted_at=stamp) if key in trashed else {}))
     return changed
 
