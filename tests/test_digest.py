@@ -100,6 +100,26 @@ class DigestTest(DigestCase):
         brain.set_status(made, "deprecated")
         brain.undo(made)
         self.assertEqual(brain.get(made)["status"], "active")
+        # Set back to draft, it is a proposal, and undo still only brings back what the user confirmed.
+        brain.set_status(made, "draft")
+        brain.undo(made)
+        self.assertEqual(brain.get(made)["status"], "active")
+
+    def test_a_proposal_that_was_held_and_released_is_a_proposal_still(self):
+        first = self.save("roof is fixed")
+        found = brain.digest("a")
+        sources = [brain.Source(id=first, revision=1)]
+        token = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.set, store.USER)
+        with patch.object(digest, "BURST_NOTES", 0):
+            made = brain.save_digest("a", "roof done", found["start"], found["end"], sources)["id"]
+        store.WRITER.reset(token)
+        self.assertTrue(digest.is_held(store.load().entries[made]))
+        brain.set_status(first, "deprecated")
+        row = brain.review_held()["items"][0]
+        brain.settle_held([brain.Source(id=made, revision=row["revision"])], "release")
+        self.assertEqual(brain.get(made)["status"], "draft")
+        self.assertFalse(brain.digest("a")["saved"][0]["confirmed"])
 
     def test_sources_stay_in_project_period_and_tag(self):
         kept = self.save("roof is fixed", tags=["home"])
@@ -402,8 +422,12 @@ class DigestTest(DigestCase):
     def test_source_changes_are_reported(self):
         keys = [self.save(f"fact {i}") for i in range(5)]
         key = self.propose()
-        brain.set_status(key, "active")
         changes = lambda: {c["id"]: c["change"] for c in brain.digest("a")["saved"][0]["source_changes"]}
+        # A proposal reports them too.
+        brain.append(keys[0], "more")
+        self.assertEqual(changes(), {keys[0]: "changed"})
+        brain.undo(keys[0])
+        brain.set_status(key, "active")
         brain.link(keys[0], keys[1])
         brain.move_task(keys[0], "done")
         self.assertEqual(changes(), {})

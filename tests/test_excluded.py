@@ -101,6 +101,13 @@ class World(test_hook.HookTest):
                 blur = patch.object(os.path, "realpath", realpath)
                 blur.start()
                 self.addCleanup(blur.stop)
+            elif step == "bare":
+                store_of = self.home / f"{value}.git"
+                self.worktree(self.home / "trees" / "side", "side", store_of)
+                (store_of / "config").write_text("[core]\n\tbare = true\n")
+            elif step == "remove":
+                # Out of the way, as a removed worktree or a disk that is not plugged in.
+                (self.home / value).rename(self.home / f"away-{self.turn()}")
             elif step == "close":
                 self.addCleanup((self.home / value).chmod, 0o700)
                 (self.home / value).chmod(0)
@@ -242,8 +249,7 @@ class World(test_hook.HookTest):
         turn = self.turn()
         file = hook.home() / "hooks" / f"{turn:024x}.review"
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(text="x", project=project, client="claude", folder=str(self.home / folder), folders=[str(self.home / folder)],
-                                        secrets=0, at=YESTERDAY)))
+        file.write_text(json.dumps(self.item(turn, project, folder)))
         try:
             dashboard.settle_capture(dict(key=file.stem, text=f"Approved {turn}"))
         except (ValueError, RuntimeError) as error:
@@ -329,12 +335,14 @@ class World(test_hook.HookTest):
                     (self.home / "damaged" / ".git").unlink()
                 if file.exists():
                     hook.send_unsent()
-                out.append("waits" if file.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
+                review = file.with_suffix(".review")
+                out.append("waits" if file.exists() else "asks the user" if review.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
         if mode is not None:
             closed.chmod(mode)
         if (self.home / "damaged").exists():
             (self.home / "damaged" / ".git").write_text("gitdir: ../nowhere")
-        file.unlink(missing_ok=True)
+        for left in (file, review):
+            left.unlink(missing_ok=True)
         return ", then ".join(dict.fromkeys(out))
 
     def ask_moved(self, before, now):
@@ -366,14 +374,21 @@ class World(test_hook.HookTest):
                 except ValueError:
                     pass
             sent = any(f"{SAID} {turn}" in r["text"] for r in store.load().entries.values())
-            out.setdefault(way, "sent" if sent else "stays" if file.exists() else "deleted")
-            file.unlink(missing_ok=True)
+            asked = way == "send" and file.with_suffix(".review").exists()
+            out.setdefault(way, "sent" if sent else "asks the user" if asked else "stays" if file.exists() else "deleted")
+            for left in (file, file.with_suffix(".review")):
+                left.unlink(missing_ok=True)
         return grouped(out)
 
     def item(self, turn, project, *folders, client="claude"):
         """Return a session as it waits on this computer."""
-        paths = [str(self.home / folder) for folder in folders]
-        return dict(text=f"{SAID} {turn}", project=project, client=client, folder=paths[0], folders=paths, secrets=0, at=YESTERDAY, **hook.destination())
+        paths, was = [str(self.home / folder) for folder in folders], {}
+        for path in paths:
+            try:
+                was[path] = None if excluded.gone(path) else excluded.facts(path)
+            except (RuntimeError, OSError):
+                was[path] = None
+        return dict(text=f"{SAID} {turn}", project=project, client=client, folder=paths[0], folders=paths, secrets=0, at=YESTERDAY, was=was, **hook.destination())
 
     def turn(self):
         self.turns += 1
@@ -408,7 +423,12 @@ GOES = "deleted: crowd; sent: send; stays: discard turn away review"
 STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
 
-UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
+FREE = "listed with save: review; sent: send approve; stays: discard"
+ASKS = "asks the user: send; stays: discard crowd turn away review"
+ASKS_SECOND = "asks the user: send; listed with save: review; sent: approve; stays: discard"
+OUT_SECOND = "deleted: send discard; listed without save: review; stays: approve"
+# One that nobody can judge is counted apart from those that can be sent (#296).
+UNKNOWN = "listed without save: review; stays: send discard crowd turn away"
 
 
 def short(*answers):
@@ -501,6 +521,23 @@ TABLE = [
           ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
+    # A folder of the session is gone: a removed worktree, or a disk that is not plugged in (#296).
+    *(Row(f"a folder is gone, {about}", dict(exclude=exclude), {
+        ("waiting", "gone", "work/gone"): ways, ("approve", "gone", "work/gone"): approve, ("goes_on", "cursor", "work/tools", "work/gone"): later, ("goes_on", "devin", "work/gone"): later,
+        ("second folder", "work/tools", "work/gone"): second}, repositories=("work/gone",), steps=(("remove", "work/gone"),))
+      for about, exclude, ways, approve, later, second in (
+          ("nothing is excluded", [], GOES, "saved", "saved", FREE),
+          ("another name is", ["acme"], ASKS, "saved", "asks the user", ASKS_SECOND),
+          ("another folder is", ["~/work/acme"], ASKS, "saved", "asks the user", ASKS_SECOND),
+          ("its name is", ["Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("its path is", ["~/work/gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("its path is, in other letters", ["~/WORK/Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("the folder above it is", ["~/work"], "deleted", "excluded", "deleted", OUT_SECOND))),
+    # Nothing in the path tells that the folder belonged to what is excluded.
+    Row("a removed worktree of an excluded repository without files", dict(exclude=["secret"]), {("waiting", "side", "trees/side"): ASKS, ("approve", "side", "trees/side"): "saved"},
+        steps=(("bare", "secret"), ("remove", "trees/side"))),
+    Row("a removed repository inside an excluded one", dict(exclude=["acme"]), {("waiting", "inner", "work/acme/inner"): ASKS, ("approve", "inner", "work/acme/inner"): "saved"}, steps=(("remove", "work/acme"),)),
+    Row("a removed link with an excluded name", dict(exclude=["short"]), {("waiting", "docs", "short/docs"): ASKS, ("approve", "docs", "short/docs"): "saved"}, steps=(("remove", "short"),)),
     # A session of before hooks.json gave its folder that name. The name decides, whether the folder can be read or not (#279).
     Row("the name that hooks.json gives to a folder that cannot be read is excluded", dict(exclude=["barn"], projects={"~/damaged": "barn", "~/work/acme": "barn"}), {
         ("waiting", "two", "damaged"): "deleted", ("waiting", "two", "work/acme"): "deleted",

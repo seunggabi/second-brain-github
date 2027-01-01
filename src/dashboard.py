@@ -95,10 +95,32 @@ def translated(page, language):
         return page
 
 
+def asked(header):
+    """Return the language of the page that an Accept-Language header wants most, or "en"."""
+    # Browsers send far less, so a longer header is not read at all.
+    if len(header) > 1000:
+        return "en"
+    best, most = "en", 0
+    for part in header.split(","):
+        tag, _, weight = part.partition(";")
+        language = tag.strip().lower().split("-")[0]
+        name, _, value = weight.partition("=")
+        try:
+            weight = float(value) if name.strip().lower() == "q" else 1
+        except ValueError:
+            continue
+        # Of two with the same weight the first wins.
+        if language in ("en", *LANGUAGES) and most < weight <= 1:
+            best, most = language, weight
+    return best
+
+
 async def index(request):
     # /clip is the small page that the bookmark opens.
     page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
-    page = translated(page, request.cookies.get("brain_lang"))
+    # A chosen language stays. Without one the browser says which to use.
+    chosen = request.cookies.get("brain_lang")
+    page = translated(page, chosen if chosen in ("en", *LANGUAGES) else asked(request.headers.get("accept-language", "")))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
@@ -570,15 +592,20 @@ def hidden_by_folders(exclude):
 
 
 def refused_names(waiting):
-    """Return {key: why} for the sessions that cannot be saved because of another name of their project."""
+    """Return {key: why} for the sessions that cannot be saved because of another name of their project, or not now."""
     found = {}
     with contextlib.suppress(RuntimeError, ValueError, OSError):
         snapshot = store.load()
         for item in waiting:
             # A folder that cannot be read says nothing about the other sessions.
-            with contextlib.suppress(RuntimeError, ValueError, OSError):
+            try:
                 if not item["excluded"] and (why := hook.other_name_out(item, snapshot)):
                     found[item["key"]] = why
+            except (RuntimeError, ValueError, OSError) as error:
+                folder = getattr(error, "folder", None)
+                found[item["key"]] = (f"It cannot be decided now whether another name of this project is excluded, because this folder cannot be read: {hook.short(folder)}. "
+                                      "To save this, let this program read it and reload the page." if folder else
+                                      "It cannot be decided now whether another name of this project is excluded, so this cannot be saved yet. Reload the page later, or discard it.")
     return found
 
 

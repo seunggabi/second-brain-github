@@ -714,6 +714,25 @@ const importing = async (file, fields) => {
   return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
 }
 importing.marks = new WeakMap()
+/* The press that is under way, and how many answers wait for its click: drawing the page would replace or move what is pressed. */
+let hold = null, held = 0
+function startHold(by) {
+  // Answers keep their order, also when the end of the press before was missing.
+  hold?.end()
+  let end
+  const mine = hold = new Promise(done => end = done)
+  mine.by = by
+  mine.end = () => { end(); if (hold === mine) hold = null }
+  setTimeout(mine.end, 3000)
+}
+// The list of a select opens at once and can swallow the end of the press.
+addEventListener('pointerdown', event => event.button || event.target.closest('select') || startHold(event.pointerId), true)
+addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(event.key), true)
+// WebKit can tell no end of a press that becomes a drag, and a menu or a scrollbar can hide it until the mouse moves again.
+// Another key or finger ends nothing. The work of a click comes first, and a touch has its click a little after the finger is up.
+const over = event => event.type.startsWith('pointer') ? event.pointerId === hold.by && !event.buttons : event.type !== 'keyup' || event.key === hold.by
+for (const [name, after] of Object.entries({click:0, dragstart:0, contextmenu:0, pointercancel:0, pointermove:0, keyup:0, pointerup:300}))
+  addEventListener(name, event => hold && over(event) && setTimeout(hold.end, after), true)
 async function send(address, body, limited) {
   const stop = new AbortController(), silent = () => stop.abort()
   // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
@@ -733,6 +752,9 @@ async function send(address, body, limited) {
   } finally {
     answered = true
     clearTimeout(timer)
+    held++
+    while (hold) await hold
+    held--
   }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
@@ -1118,7 +1140,7 @@ async function captured(given) {
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
     return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
-      el('div', {id:about}, el('p', {}, `Folder: ${c.place}`),
+      el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
           : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
@@ -1129,17 +1151,23 @@ async function captured(given) {
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
       c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
       c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.')
-        : c.unread ? el('p', {}, `This folder cannot be read or its .git is damaged, so nobody can tell whether it is excluded: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
+        : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, 'Save as a draft'),
+        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
+  // The answer to one session must not undo the trimming of another.
+  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+  for (const [of, text] of trimmed) {
+    const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
+    if (field) field.value = text
+  }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
@@ -1414,7 +1442,7 @@ async function load(message = '') {
 function fill(select, first, names, label = n => n) {
   const value = select.value
   // The chosen filter stays visible even when its last note is gone.
-  select.replaceChildren(new Option(first, ''), ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
+  select.replaceChildren(...first ? [new Option(first, '')] : [], ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
   select.value = value
 }
 
@@ -1426,6 +1454,12 @@ function render(query, mode, message) {
   fill($('in-project'), 'All projects', data.projects, p => data.about[p]?.archived ? p + ' (archived)' : p)
   aboutProjects()
   $('projectbook').hidden = !upgraded() || !data.projects.length
+  // What is chosen and typed there stays. Only the lists get the projects that are new.
+  const [pick, into] = $('projectbook').querySelectorAll('select')
+  if (pick) {
+    fill(pick, '', data.projects)
+    fill(into, '', ['default', ...data.projects].filter(p => p !== pick.value))
+  }
   heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
@@ -1897,7 +1931,7 @@ async function projectSummary(name, box) {
   })
   const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
+    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
     digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
@@ -4106,7 +4140,8 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  // A change that waits for the one before is not sent yet.
+  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')

@@ -34,7 +34,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `none` after the day, as in `"2026-06-15 none"`, removes only the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
-- The dashboard speaks Korean when you choose it in **Settings**, also in errors that hold a value. English stays the default.
+- The dashboard speaks Korean when you choose it in **Settings**, also in errors that hold a value.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
 - **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
 - **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text. It says the site that a link opens when the words of the link do not name it.
@@ -142,7 +142,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A **Move** menu or a list of tasks to wait for that is open on a task card stays open, with the focus, when the board reads the list again.
 - **Needs a look** and `review_stale` notice more notes that went out of date, in English who is employed at what, a job or role at a company and a plan, and in English and Korean an appointment, meeting or deadline that is ahead without a day. Write a person as I, he, she or a relative without the name: a name looks the same as a program.
 - Five more settings, with the values of before as their defaults: `snippet_length`, `old_note_days`, `decision_review_days`, `trigger_least_meaning` and `burst_notes`. Only you can change them, and none can turn the hold of a burst off.
-- The dashboard also speaks Spanish: choose it in **Settings**. English stays the default.
+- The dashboard also speaks Spanish: choose it in **Settings**.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 
 ### Changed
@@ -198,6 +198,8 @@ Intended differences from the first four tools:
 - A saved session that goes on where its local record is missing no longer loses what is new. The new messages wait for your decision in the dashboard. (#268)
 - A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271, #276)
 - A session that waits is no longer deleted when one of its folders cannot be read. It waits until the folder can be read again, and `hooks.log` and the dashboard name the folder. Before, one such session could also hide the whole list of captured sessions. (#285)
+- A session could be sent although you had excluded its project: when saving it failed, its folder, repository or link was removed while it waited, and you excluded the project only after that. A short excerpt then went to your own memory repository as a draft. This was so since sessions wait on this computer (commit `a66ede2`, 1 January 2027). Now the paths and names of a folder are noted when the session ends. Sessions that wait from before the update have none, so while anything is excluded, the dashboard asks you about each of them. (#296)
+- A Cursor or Devin session that waits is no longer deleted when it goes on in a folder that is gone. If nobody can tell whether a session is excluded, the dashboard names the folder and asks you. Such sessions have a limit of 20 of their own, and the list says why one cannot be saved now. What waits of a Cursor session also stays while its transcript cannot be read. (#296)
 - With Python 3.13 or later, an excluded folder that is a link which cannot be read is refused, as before with 3.11 and 3.12, and the message names it. Until now it excluded nothing, without a word. A session in a folder behind such a link waits. (#282)
 - With Python 3.11 or 3.12, a link that cannot be read inside an excluded folder, such as `/proc/1/cwd` when `/` is excluded, no longer stops the hooks and the settings with an error. (#280)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
@@ -205,6 +207,11 @@ Intended differences from the first four tools:
 - A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
 - The [comparison with the upstream project](docs/upstream-parity.md) also covers its release 4.2.8, and counts what is covered anew.
 - `calendar_import`, `mail`, `obsidian` and `notion` no longer save again by themselves what you deleted for good. They name it, and `--include-deleted` saves it. (#288)
+- An import that asks about deleted notes stops at once when GitHub refuses the sign-in, and never reads an empty answer as "not deleted". It ends with exit code 3 when it left a deleted note out. A second Obsidian file with the text of a deleted note stays out too, and a link to a left-out Notion page works again when the page is saved. (#298)
+- The project summary says when a digest is left out because its source is in the trash or missing. It was silent before.
+- The same search on the same notes gives the same order in every run. Until now two notes that matched the query almost equally could swap places from one run to the next. (#297)
+- Before you choose a language under **Settings**, the dashboard follows the language of your browser: Korean, Spanish or English.
+- The dashboard no longer loses a click because an answer draws the page while you press. **Change projects** shows a project that arrives while it is open, and saving or discarding one captured session keeps what you shortened in the others.
 
 ### Security
 

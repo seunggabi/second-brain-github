@@ -402,7 +402,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | implemented | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | partial | `korean.json`, `spanish.json` and `dashboard.translated`. Three languages like upstream: English, Korean and Spanish (upstream has Italian, not Korean), also for server messages with a value in them. Missing: at the first visit the language of the browser does not count, only the one chosen in Settings ([#293](https://github.com/seunggabi/second-brain-github/issues/293)) |
+| `i18n.js` | partial | `korean.json`, `spanish.json` and `dashboard.translated`. Three languages like upstream: English, Korean and Spanish (upstream has Italian, not Korean), also for server messages with a value in them. The first visit follows the language of the browser |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |

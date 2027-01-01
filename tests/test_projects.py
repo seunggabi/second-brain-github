@@ -212,6 +212,32 @@ class ProjectsTest(ProjectsCase):
         with patch.object(digest, "MAX_SOURCES", 1):
             self.assertIn("First lines of the newest 1 of 2 notes in a, ", (lambda made: store.load().entries[made["id"]]["text"])(projects.write_digest("a")))
 
+    def test_the_summary_says_that_a_digest_is_left_out(self):
+        keep = brain.remember("Kept", "a")["id"]
+        older = projects.write_digest("a")["id"]
+        extra = brain.remember("Extra", "a")["id"]
+        newer = projects.write_digest("a")["id"]
+        # In the order of their making, also when both were made within one tick of the clock.
+        path = store.entry_path(older)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": "2000-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        shown = lambda: (lambda found: (found["digest"] and found["digest"]["id"], found["left_out"]))(projects.shown("a"))
+        self.assertEqual(shown(), (newer, False))
+        # A changed source leaves the digest in sight, with its own sentence.
+        brain.append(extra, "more")
+        self.assertEqual(shown(), (newer, False))
+        brain.undo(extra)
+        brain.forget(extra)
+        self.assertEqual(shown(), (older, True))
+        brain.forget(keep)
+        brain.remember("Still a project", "a")
+        self.assertEqual(shown(), (None, True))
+        brain.undo(extra)
+        brain.undo(keep)
+        del self.github.files[store.entry_path(extra)]
+        self.github.commits += 1
+        self.assertEqual(shown(), (older, True))
+
     def test_an_unconfirmed_list_changes_nothing_in_recall(self):
         for text in ("Paint the fence green", "The fence needs paint", "Unrelated"):
             brain.remember(text, "a")
