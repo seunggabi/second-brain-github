@@ -3248,6 +3248,34 @@ def captured_sessions(page):
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
         expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        # A waiting session of one keeps its text and says why it cannot be saved, instead of offering what is refused.
+        for name in ("one", "two"):
+            (folder / f"later-{name}.review").write_text(json.dumps(dict(text=f"Later in {name}", project=name, client="claude",
+                folder=str(places["two"]), secrets=0, at="2027-01-01T00:00:00+00:00")))
+        page.goto(shown)
+        page.reload()
+        one, two = (page.locator("#captured section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in ("one", "two"))
+        expect(one).to_contain_text('This project has or had the name "barn" too, and that name is excluded now.')
+        expect(one.get_by_role("button", name="Save as a draft")).to_have_count(0)
+        expect(one.get_by_role("button", name="Discard", exact=True)).to_be_visible()
+        expect(one.locator("textarea")).to_have_value("Later in one")
+        expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        expect(two).not_to_contain_text("is excluded now")
+        try:
+            hook.settle("later-one", "Later in one")
+            raise AssertionError("It was saved.")
+        except ValueError as error:
+            assert 'the name "barn" too' in str(error), error
+        hook.configure(include="barn")
+        page.evaluate("captured()")
+        expect(one.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        expect(one).not_to_contain_text("is excluded now")
+        for name in ("one", "two"):
+            hook.settle(f"later-{name}")
+        hook.configure(exclude="barn")
+        page.reload()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
         hook.configure(exclude="One")
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
