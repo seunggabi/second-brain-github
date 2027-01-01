@@ -104,18 +104,31 @@ def discard(file, item):
     kept = (home() / "hooks" / Path(item.get("had") or file).name).with_suffix(".prompts")
     # First, because without the session nothing tells any more where these messages came from.
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
-        rows = {row["cwd"] for row in json.loads(kept.read_text("utf-8"))["rows"]}
         # The version before named only the first folder of some sessions, so nobody knows the others.
-        if "folders" not in item or any(same_place(cwd, folder) for cwd in rows for folder in places(item)):
-            kept.unlink()
+        there = set().union(*map(spelled, places(item))) if "folders" in item else None
+        drop_rows(kept, lambda cwd: there is None or is_in(cwd, there))
     file.unlink(missing_ok=True)
 
 
-def same_place(cwd, folder):
-    """Tell whether a message was typed in this folder of a session or in this repository, however the path is written."""
-    def spelled(path):
-        return {excluded.same_case(p) for p in (path, excluded.real_path(path))}
-    here, there = spelled(cwd), spelled(folder)
+def drop_rows(file, left_out):
+    """Take the messages out of what Devin kept whose folder is left out. The others can belong to another project."""
+    kept = json.loads(file.read_text("utf-8"))
+    # Asked once for each folder.
+    dropped = {cwd for cwd in {row["cwd"] for row in kept["rows"]} if left_out(cwd)}
+    if rows := [row for row in kept["rows"] if row["cwd"] not in dropped]:
+        if dropped:
+            replace(file, json.dumps(dict(kept, rows=rows)), follow=False)
+    else:
+        file.unlink()
+
+
+def spelled(path):
+    return {excluded.same_case(p) for p in (path, excluded.real_path(path))}
+
+
+def is_in(cwd, there):
+    """Tell whether a message was typed in one of these folders or repositories, however the path is written. there: spelled() of them."""
+    here = spelled(cwd)
     with contextlib.suppress(RuntimeError, ValueError, OSError):
         here |= spelled(excluded.describe(cwd)[0])
     # Of one that is gone only the path tells the repository.
@@ -132,9 +145,13 @@ def discard_excluded():
                 discard(file, item)
     for file in (home() / "hooks").glob("*.prompts"):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-            # As in extract(), one excluded folder is enough.
-            if excluded.session({row["cwd"] for row in json.loads(file.read_text("utf-8"))["rows"]}) == "out":
-                file.unlink(missing_ok=True)
+            was = earlier_facts(file.with_suffix(".was")) or {}
+
+            def out(cwd):
+                # One that nobody can judge stays, and the others go.
+                with contextlib.suppress(RuntimeError, ValueError, OSError):
+                    return excluded.session([cwd], was=was) == "out"
+            drop_rows(file, out)
     for item in waiting():
         if not item["excluded"]:
             continue
@@ -1593,7 +1610,7 @@ def run(client, event, stream):
         folders, before = (), {}
         try:
             folders = workspaces(client, payload)
-            if event == "end" and folders:
+            if event in ("end", "prompt") and folders:
                 # First, because the folder can be on its way out. What fails here counts as not known.
                 with contextlib.suppress(RuntimeError, ValueError, OSError):
                     before = noted(folders)

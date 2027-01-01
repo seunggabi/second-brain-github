@@ -2548,6 +2548,50 @@ class UnsentTest(HookTest):
                 sent = [r["project"] for r in self.saved() if r["project"] == name]
                 self.assertEqual((sent, self.kept(), hook.waiting()), ([name] if case.startswith("nothing") else [], [], []))
 
+    def in_devin(self, folder, text=None):
+        """Type a prompt in this folder, or end the session there without one."""
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
+            self.finish("devin") if text is None else self.call("devin", "prompt", self.payload("devin", prompt=text))
+
+    def test_devin_drops_the_messages_of_a_worktree_that_was_gone_before_the_exclusion(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        with patch.object(hook, "capture_on", return_value=True):
+            for by_page in (True, False):
+                with self.subTest(by_page=by_page):
+                    self.config("{}")
+                    self.in_devin(side, ONE + TWO)
+                    side.rename(self.home / f"old-{by_page}")
+                    self.config('{"exclude": ["secret"]}')
+                    if by_page:
+                        hook.discard_excluded()
+                        self.assertEqual(list(self.folder.glob("*.prompts")), [])
+                    (side / ".git").mkdir(parents=True)
+                    self.in_devin(side)
+                    hook.send_unsent()
+                    self.assertEqual((self.saved(), self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], [], []))
+                    side.rename(self.home / f"new-{by_page}")
+                    (self.home / f"old-{by_page}").rename(side)
+
+    def test_devin_keeps_the_messages_of_the_project_that_is_not_excluded(self):
+        alpha, beta = self.repository("alpha"), self.repository("beta")
+        for name in ("prompts", "session"):
+            with self.subTest(name), patch.object(hook, "capture_on", return_value=True):
+                self.config("{}")
+                self.in_devin(beta, f"{ONE} {TWO} in beta {name}")
+                self.in_devin(alpha, f"{ONE} {TWO} in alpha {name}")
+                if name == "session":
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.in_devin(alpha)
+                    self.assertEqual(len(self.kept()), 1)
+                self.config('{"exclude": ["alpha"]}')
+                hook.discard_excluded()
+                self.assertEqual(self.kept(), [])
+                [file] = self.folder.glob("*.prompts")
+                self.assertEqual([r["cwd"] for r in json.loads(file.read_text("utf-8"))["rows"]], [str(beta)])
+                file.unlink()
+
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
         self.repository("work/acme/inner")
