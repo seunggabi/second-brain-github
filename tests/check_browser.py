@@ -725,17 +725,23 @@ def unbroken(page):
 
 def model(page):
     world.model = "missing"
-    page.fill("#query", "automobile")
+    # The demo never starts the download, and then the page must not wait for one.
+    with patch.object(brain, "download_model"):
+        page.fill("#query", "automobile")
+        page.press("#query", "Enter")
+        expect(page.locator("#search-state")).to_contain_text("is not being downloaded here")
     page.press("#query", "Enter")
-    expect(page.locator("#search-state")).to_contain_text("exact word matches only")
+    expect(page.locator("#search-state")).to_contain_text("running in the background")
     expect(page.locator("#list")).to_contain_text("No memories match")
     page.fill("#text", "typing during the download")
     world.model = "failed"
     expect(page.locator("#search-state")).to_contain_text("could not be loaded")
     page.locator("#search-state").get_by_role("button", name="Try again").click()
     expect(page.locator("#search-state")).to_contain_text("running in the background")
+    expect(page.locator("[data-hint=search]")).to_be_hidden()
     world.model = "ready"
     expect(page.locator("#status")).to_contain_text("Search by meaning is ready")
+    expect(page.locator("[data-hint=search]")).to_be_visible()
     expect(page.locator("#list article").first).to_contain_text("A car with four wheels")
     expect(page.locator("#search-state")).to_be_empty()
     expect(page.locator("#text")).to_have_value("typing during the download")

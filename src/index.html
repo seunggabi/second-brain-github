@@ -323,7 +323,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 </select>
 <button>Search</button>
 </form>
-<div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
+<div data-hint="search" hidden>Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
@@ -1688,14 +1688,17 @@ function chips() {
 function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
 
 function searchState(query, mode) {
-  const box = $('search-state'), limited = query && data.mode !== mode
+  const box = $('search-state'), limited = query && data.mode !== mode, hint = document.querySelector('[data-hint=search]')
+  // It promises what only the model can do.
+  if (hint) hint.hidden = data.model !== 'ready'
   if (!limited) return box.replaceChildren()
-  const failed = data.model === 'failed'
+  const failed = data.model === 'failed', loading = data.model === 'downloading'
   box.replaceChildren(el('div', {className:'notice'}, failed
     ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
+    : !loading ? 'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
-  if (!failed) watch(turn)
+  if (loading) watch(turn)
 }
 
 async function watch(mine) {
