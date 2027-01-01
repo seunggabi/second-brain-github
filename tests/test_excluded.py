@@ -101,6 +101,13 @@ class World(test_hook.HookTest):
                 blur = patch.object(os.path, "realpath", realpath)
                 blur.start()
                 self.addCleanup(blur.stop)
+            elif step == "bare":
+                store_of = self.home / f"{value}.git"
+                self.worktree(self.home / "trees" / "side", "side", store_of)
+                (store_of / "config").write_text("[core]\n\tbare = true\n")
+            elif step == "remove":
+                # Out of the way, as a removed worktree or a disk that is not plugged in.
+                (self.home / value).rename(self.home / f"away-{self.turn()}")
             elif step == "close":
                 self.addCleanup((self.home / value).chmod, 0o700)
                 (self.home / value).chmod(0)
@@ -408,6 +415,9 @@ GOES = "deleted: crowd; sent: send; stays: discard turn away review"
 STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
 
+FREE = "listed with save: review; sent: send approve; stays: discard"
+GONE = "deleted: crowd turn away; sent: send; stays: discard review"
+OUT_SECOND = "deleted: send discard; listed without save: review; stays: approve"
 UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
 
 
@@ -501,6 +511,23 @@ TABLE = [
           ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
+    # A folder of the session is gone: a removed worktree, or a disk that is not plugged in (#296).
+    *(Row(f"a folder is gone, {about}", dict(exclude=exclude), {
+        ("waiting", "gone", "work/gone"): ways, ("approve", "gone", "work/gone"): approve, ("goes_on", "cursor", "work/tools", "work/gone"): later, ("goes_on", "devin", "work/gone"): later,
+        ("second folder", "work/tools", "work/gone"): second}, repositories=("work/gone",), steps=(("remove", "work/gone"),))
+      for about, exclude, ways, approve, later, second in (
+          ("nothing is excluded", [], GONE, "saved", "deleted", FREE),
+          ("another name is", ["acme"], GONE, "saved", "deleted", FREE),
+          ("another folder is", ["~/work/acme"], GONE, "saved", "deleted", FREE),
+          ("its name is", ["Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("its path is", ["~/work/gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("its path is, in other letters", ["~/WORK/Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
+          ("the folder above it is", ["~/work"], "deleted", "excluded", "deleted", OUT_SECOND))),
+    # Nothing in the path tells that the folder belonged to what is excluded.
+    Row("a removed worktree of an excluded repository without files", dict(exclude=["secret"]), {("waiting", "side", "trees/side"): GONE, ("approve", "side", "trees/side"): "saved"},
+        steps=(("bare", "secret"), ("remove", "trees/side"))),
+    Row("a removed repository inside an excluded one", dict(exclude=["acme"]), {("waiting", "inner", "work/acme/inner"): GONE, ("approve", "inner", "work/acme/inner"): "saved"}, steps=(("remove", "work/acme"),)),
+    Row("a removed link with an excluded name", dict(exclude=["short"]), {("waiting", "docs", "short/docs"): GONE, ("approve", "docs", "short/docs"): "saved"}, steps=(("remove", "short"),)),
     # A session of before hooks.json gave its folder that name. The name decides, whether the folder can be read or not (#279).
     Row("the name that hooks.json gives to a folder that cannot be read is excluded", dict(exclude=["barn"], projects={"~/damaged": "barn", "~/work/acme": "barn"}), {
         ("waiting", "two", "damaged"): "deleted", ("waiting", "two", "work/acme"): "deleted",
