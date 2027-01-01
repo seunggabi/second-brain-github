@@ -394,6 +394,21 @@ print('a' in hook.sure_settings()[0])"""), "False")
         self.run_python("hook.py", "--client", "claude", "--event", "start", input=payload, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         self.assertIn("hooks.json is not valid", (self.base / "profiles/work/hooks.log").read_text().splitlines()[-1])
 
+    def test_a_broken_list_stops_a_cursor_or_devin_session_and_keeps_what_waits(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        (self.base / "profiles/work/hooks.json").write_text("{")
+
+        def run(*arguments, **given):
+            return self.run_python(*arguments, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes", DEVIN_PROJECT_DIR=str(self.home), **given).stdout.strip()
+        for client in ("cursor", "devin"):
+            with self.subTest(client):
+                payload = json.dumps(dict(session_id=client, **(dict(workspace_roots=[str(self.home)]) if client == "cursor" else {})))
+                file = Path(run("-c", f"import hook, json; print(hook.session_files({client!r}, json.loads({payload!r}))[2])")).with_suffix(".unsent")
+                file.write_text("{}")
+                run("hook.py", "--client", client, "--event", "end", input=payload)
+                self.assertTrue(file.exists())
+                self.assertTrue(list(file.parent.glob("*.blocked")))
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)

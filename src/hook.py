@@ -942,7 +942,13 @@ def blocked(client, payload):
 
 
 def held(file, folders):
-    """Tell whether the folders leave this session out only in doubt. As in may_send, it is then not deleted."""
+    """Tell whether what waits of this session stays: the folders leave it out only in doubt, as in may_send, or the
+    settings cannot be read. Nothing is sent while they cannot, and may_send asks them again.
+    """
+    try:
+        settings()
+    except (RuntimeError, ValueError, OSError):
+        return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         listed = sure_settings()
         return (any(map(excluded, folders)) and not any(excluded(f, listed) for f in folders)
