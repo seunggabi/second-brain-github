@@ -1698,13 +1698,13 @@ def needs_a_look(page):
     expect(toast).to_contain_text("Saved.")
     page.keyboard.press("Escape")
     title(1)
-    # The reason names the days that the user chose.
+    # With other days than the default the reason has other words.
     import choices
     choices.write(choices.path, choices.RANGES, "old_note_days", 90)
     with patch.object(store, "now", lambda: (datetime.now(timezone.utc) - timedelta(days=100)).isoformat()):
         brain.remember("The fence is green", "home")
     page.reload()
-    expect(row("fence")).to_contain_text("Not changed for 90 days.")
+    expect(row("fence")).to_contain_text("Not changed for as many days as you set.")
     choices.path().unlink()
 
 
@@ -5369,6 +5369,17 @@ def all_settings(page):
         expect(burst.get_by_role("textbox")).to_have_value(value)
         assert choices.chosen("burst_notes", None) == int(value) and len(asked) == questions, asked
     assert "Let 40 notes" in asked[-1], asked
+    # Without a yes a looser limit stays as it was.
+    agree[0] = False
+    trigger = box.locator("form").filter(has_text="brings up a standing instruction")
+    for form, value, words in ((burst, "60", "Let 60 notes"), (trigger, "30", "from 30% closeness")):
+        form.get_by_role("textbox").fill(value)
+        with page.expect_event("dialog"):
+            form.get_by_role("button", name="Save").click()
+        expect(form.get_by_role("button", name="Save")).to_be_enabled()
+        assert words in asked.pop(), asked
+    assert choices.numbers() == dict(burst_notes=40), choices.numbers()
+    agree[0] = True
     # The other checks save many notes at once.
     choices.path().unlink()
     page.reload()

@@ -456,7 +456,7 @@ const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeat
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
-  unchanged_for_a_year:'Not changed for a year', may_have_changed:'You said that it changes over time, and it is old by now',
+  unchanged_for_a_year:'Not changed for a year', unchanged_for_long:'Not changed for as many days as you set', may_have_changed:'You said that it changes over time, and it is old by now',
   likely_to_change:'Its words name a price, a version, a plan or a day that has probably changed or passed'}
 const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
 const PURGING = 'It cannot be restored here afterwards. Digests made from it stay hidden. Its text stays in the Git history of your repository, and in clones, exports and backups.'
@@ -1898,7 +1898,7 @@ function needs() {
     return el('article', {className:'note', data:{row:note.id}},
       el('time', {dateTime:note.created_at}, show(note.created_at)),
       el('div', {}, item(note), labels(note),
-        note.reasons.length > 0 && el('small', {}, note.reasons.map(r => REASONS[r] || r.replace(/^unchanged_for_(\d+)_days$/, (_, days) => `Not changed for ${days} days`)).join('. ') + '.'),
+        note.reasons.length > 0 && el('small', {}, note.reasons.map(r => REASONS[r] || r).join('. ') + '.'),
         el('div', {className:'row'},
           draft && press('accept', 'Accept', event => act(note, 'accept', {expected}, 'Accepted.', event.target)),
           !auto && press('keep', 'Keep', event => act(note, 'keep', {expected}, 'Kept.', event.target)),

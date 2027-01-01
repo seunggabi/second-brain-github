@@ -33,5 +33,10 @@ def write(file, ranges, name, value):
         hook.replace(file(), json.dumps(dict(read(file, ranges), **{name: value})) + "\n")
 
 
-def chosen(name, default):
-    return read(path, RANGES).get(name, default)
+def numbers():
+    return read(path, RANGES)
+
+
+def chosen(name, default, known=None):
+    """Return one number. known: what numbers() gave, for a call that needs several and reads the file once."""
+    return (numbers() if known is None else known).get(name, default)

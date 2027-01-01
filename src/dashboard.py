@@ -191,11 +191,11 @@ def receipt(key):
     return out
 
 
-def review(snapshot, on, project):
+def review(snapshot, on, project, numbers=None):
     """List automatic drafts, then notes that may be out of date. The rules are those of review_stale."""
     if snapshot.format == 1:
         return []
-    stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on)}
+    stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on, numbers=numbers)}
     draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
     rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
@@ -289,7 +289,8 @@ def load(data):
     before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
                if brain.is_event(e) and tasks.day_here(e) == before]
-    size = brain.snippet_length()
+    numbers = brain.choices.numbers()
+    size = brain.snippet_length(numbers)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided, snapshot),
@@ -298,7 +299,7 @@ def load(data):
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query, size) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
-        review=review(snapshot, on, data["project"]),
+        review=review(snapshot, on, data["project"], numbers),
         agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
         trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), back=trash.comes_back(r), days_left=trash.days_left(r, kept))
                for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],

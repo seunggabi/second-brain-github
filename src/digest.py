@@ -729,11 +729,12 @@ def stale_reasons(snapshot, row, on, guess=False, old=STALE_DAYS["unchanged"]):
         unchanged_for_a_year=not given and guessed != "durable" and age >= old,
         may_have_changed=limit is not None and age >= limit,
         likely_to_change=likely is not None and age >= likely or sounds_outdated(row, on, age))
-    chosen = {} if old == STALE_DAYS["unchanged"] else dict(unchanged_for_a_year=f"unchanged_for_{old}_days")
+    # Only two names, because clients and the page know a fixed list.
+    chosen = {} if old == STALE_DAYS["unchanged"] else dict(unchanged_for_a_year="unchanged_for_long")
     return [chosen.get(name, name) for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on, among=None, guess=False):
+def stale(snapshot, project, on, among=None, guess=False, numbers=None):
     """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes.
 
     guess: also warn by words that only often mean it. Without it only the clear ones of sounds_outdated count, because
@@ -743,7 +744,7 @@ def stale(snapshot, project, on, among=None, guess=False):
     rows = [r for r in chosen if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
-    old = choices.chosen("old_note_days", STALE_DAYS["unchanged"])
+    old = choices.chosen("old_note_days", STALE_DAYS["unchanged"], numbers)
     return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess, old))]
 
 

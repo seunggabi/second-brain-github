@@ -512,13 +512,13 @@ def judge(rows, project, prompt):
         yield row, phrases, hits, reason
 
 
-def closeness(query, phrases, embed):
+def closeness(query, phrases, embed, numbers=None):
     """Return {trigger: how close it is to a question by meaning, or 0 when it does not fit}."""
     asked, texts = query.split()[:64], list(dict.fromkeys(t for p in phrases for t in (p, *p.split())))
     # One call, because a pasted page as the question takes long to read.
     whole, *rows = embed([query, *asked, *texts])
     words, found = rows[:len(asked)], dict(zip(texts, rows[len(asked):]))
-    least = choices.chosen("trigger_least_meaning", TRIGGER_SIMILARITY * 100) / 100
+    least = choices.chosen("trigger_least_meaning", TRIGGER_SIMILARITY * 100, numbers) / 100
 
     def close(phrase):
         parts, score = phrase.split(), float(whole @ found[phrase])
@@ -527,7 +527,7 @@ def closeness(query, phrases, embed):
     return {p: close(p) for p in phrases}
 
 
-def fitting(rows, project, query, embed=None, most=1):
+def fitting(rows, project, query, embed=None, most=1, numbers=None):
     """Return the instructions that most trigger phrases bring up, the best first. One without a trigger would come each time.
 
     embed: compare the meaning too when no phrase is in the question.
@@ -539,7 +539,7 @@ def fitting(rows, project, query, embed=None, most=1):
         near = [(row, words) for row, phrases, _, reason in judged if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT
                 and (words := [p for p in phrases if not is_acronym(project, p)])]
         try:
-            scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
+            scores = closeness(query, [p for _, phrases in near for p in phrases], embed, numbers) if near else {}
         except Exception:
             # A damaged model must not take the recall down with it: only words count then.
             return []
@@ -557,12 +557,12 @@ def left_out(snapshot, projects):
         return True
 
 
-def general(snapshot, rows, query, embed=None):
+def general(snapshot, rows, query, embed=None, numbers=None):
     """Return up to RECALL_MOST instructions of the project default for a recall that names another project."""
     rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
     if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or left_out(snapshot, [EVERYWHERE]):
         return []
-    return fitting(rows, EVERYWHERE, query, embed, RECALL_MOST)
+    return fitting(rows, EVERYWHERE, query, embed, RECALL_MOST, numbers)
 
 
 def preview_instructions(project, prompt, instruction="", triggers=()):

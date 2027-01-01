@@ -6,7 +6,8 @@ import subprocess
 import sys
 import threading
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -367,7 +368,7 @@ class NumbersTest(HistoryCase):
         self.assertEqual([reasons(n) for n in (362, 367)], [[], [["unchanged_for_a_year"]]])
         for chosen in choices.RANGES["old_note_days"]:
             preferences.change("old_note_days", chosen)
-            self.assertEqual([reasons(n) for n in (chosen - 3, chosen + 2)], [[], [[f"unchanged_for_{chosen}_days"]]])
+            self.assertEqual([reasons(n) for n in (chosen - 3, chosen + 2)], [[], [["unchanged_for_long"]]])
 
     def test_a_burst_waits_from_the_chosen_number(self):
         for most in choices.RANGES["burst_notes"]:
@@ -381,8 +382,8 @@ class NumbersTest(HistoryCase):
                 self.assertFalse(digest.kept_in_burst(SimpleNamespace(entries=checked)))
                 checked["last"] = dict(store.new_entry("last", "p"), history=[dict(action="keep", at=store.now())])
                 self.assertTrue(digest.kept_in_burst(SimpleNamespace(entries=checked)))
-        preferences.change("burst_notes", 10)
-        self.assertEqual(["held" in brain.remember(f"fact {n}", "p") for n in range(11)], [False] * 10 + [True])
+        # The loosest value still holds what an AI client writes.
+        self.assertEqual(["held" in brain.remember(f"fact {n}", "p") for n in range(62)], [False] * 60 + [True] * 2)
 
     def test_a_trigger_comes_up_from_the_chosen_closeness(self):
         import numpy as np
@@ -394,6 +395,16 @@ class NumbersTest(HistoryCase):
         for chosen in (30, 70):
             preferences.change("trigger_least_meaning", chosen, apply=True)
             self.assertEqual([fits(n) for n in (chosen / 100 - 0.01, chosen / 100)], [False, True])
+
+    @unittest.skipUnless(brain.model_state() == "ready", "embedding model is not cached")
+    def test_the_lowest_closeness_does_not_bring_up_a_trigger_for_everything(self):
+        tune = Path(__file__).parents[1].joinpath("benchmarks/standing.txt").read_text("utf-8").split("\n[tune]\n")[1].split("\n[held]")[0]
+        rows = [line.split("|") for line in tune.strip().splitlines()]
+        preferences.change("trigger_least_meaning", 30, apply=True)
+        counted = lambda at: [bool(decisions.closeness(q, [row[0]], brain.embed)[row[0]]) for row in rows for q in row[at].split(";")]
+        meant, others = counted(1), counted(2)
+        self.assertGreater(sum(meant) / len(meant), 0.4)
+        self.assertLess(sum(others) / len(others), 0.05)
 
     def test_a_snippet_has_the_chosen_length(self):
         brain.remember("garden " * 400, "p")
@@ -417,15 +428,41 @@ class NumbersTest(HistoryCase):
             self.assertEqual(suggested(), max(1, chosen // 2))
             brain.undo(key)
 
-    def test_a_list_and_a_search_read_the_numbers_once_and_not_for_each_note(self):
+    def test_the_list_for_review_names_the_days_beside_the_fixed_reason(self):
+        with patch.object(store, "now", lambda: (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()):
+            brain.remember("Plain old fence", "p")
+        told = lambda: [(i["reasons"], i.get("old_after_days")) for i in brain.review_stale()["items"]]
+        self.assertEqual(told(), [(["unchanged_for_a_year"], None)])
+        preferences.change("old_note_days", 90)
+        self.assertEqual(told(), [(["unchanged_for_long"], 90)])
+        self.assertEqual(brain.recall("fence")["results"][0]["may_be_outdated"], ["unchanged_for_long"])
+
+    def test_each_call_reads_the_numbers_at_most_once(self):
+        """With whole, missing and damaged files, and a recall that also compares triggers of two projects."""
+        import numpy as np
+
         self.notes(*(f"garden {n}" for n in range(25)))
+        for project in ("p", "default"):
+            decisions.add_standing_instruction(f"Water it in {project}", project, ["flowers"])
         calls, read = [], choices.read
-        for name, run in (("recall", lambda: brain.recall("garden", topK=20)), ("list", brain.review_stale),
-                          ("page", lambda: dashboard.load(dict(query="garden", mode="keyword", tag="", project="")))):
-            calls.clear()
-            with self.subTest(name), patch.object(choices, "read", lambda file, ranges: calls.append(ranges) or read(file, ranges)):
-                run()
-                self.assertLessEqual(len([r for r in calls if r is choices.RANGES]), 2)
+        embed = lambda texts: np.ones((len(texts), 1))
+        runs = dict(recall=lambda: brain.recall("garden", topK=20, project="p"), list=brain.review_stale,
+                    page=lambda: dashboard.load(dict(query="garden", mode="keyword", tag="", project="")),
+                    ask=lambda: dashboard.ask(dict(question="garden", project="p")),
+                    start=lambda: hook.start("claude", dict(source="startup"), ["/p"]))
+        for text in (None, '{"snippet_length": 400}', '{"snippet_length": 4', ""):
+            if text is not None:
+                choices.path().write_text(text)
+            for name, run in runs.items():
+                calls.clear()
+                with self.subTest(name, text=text), patch.object(choices, "read", lambda file, ranges: calls.append(ranges) or read(file, ranges)), \
+                        patch.object(hook, "project_for", lambda folder: "p"), patch.object(brain, "embed", embed), \
+                        patch.object(brain, "search", lambda rows, *_, **__: (rows, "hybrid")):
+                    found = run()
+                    self.assertTrue(found)
+                    if name == "recall":
+                        self.assertEqual((found["standing_instruction"]["matched"], len(found["general_instructions"])), ("similar meaning", 1))
+                    self.assertLessEqual(len([r for r in calls if r is choices.RANGES]), 1)
 
 
 if __name__ == "__main__":

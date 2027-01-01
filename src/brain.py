@@ -1135,8 +1135,8 @@ def undoing(id, to_revision=0, expected_revision=0):
 
 # ---- reading ----
 
-def snippet_length():
-    return choices.chosen("snippet_length", SNIPPET)
+def snippet_length(numbers=None):
+    return choices.chosen("snippet_length", SNIPPET, numbers)
 
 
 def evidence(row, query, by_id=False, size=SNIPPET):
@@ -1251,7 +1251,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    size = snippet_length()
+    numbers = choices.numbers()
+    size = snippet_length(numbers)
     results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
@@ -1273,7 +1274,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["reason"] += ", replaced later"
         row.update(guessed(allowed[row["id"]], kind))
     if not as_of:
-        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
@@ -1293,11 +1294,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers):
         found["standing_instruction"] = rule[0]
         if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
             found["more_instructions"] = rule[1:]
-    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None)):
+    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
@@ -2080,12 +2081,15 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, known_project(snapshot, project), today())
+    numbers = choices.numbers()
+    found = digests.stale(snapshot, known_project(snapshot, project), today(), numbers=numbers)
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
                     date=digests.changed_on(row), reasons=reasons, **hidden_mark(snapshot, row),
                     **digests.excerpt(shown(snapshot, row)["text"], 500), **store.mark(row))
+        if "unchanged_for_long" in reasons:
+            item["old_after_days"] = numbers["old_note_days"]
         if "sources_changed" in reasons:
             item["source_changes"] = digests.source_changes(snapshot, row)
         items.append(item)
