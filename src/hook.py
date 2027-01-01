@@ -1310,33 +1310,43 @@ def name_now(item):
     return settings()[2].get(project_key(item["folder"])) or item["project"]
 
 
-def renames():
-    """Return {earlier name: dict(to, at)} for the renames made on this computer. A project without a description keeps no alias."""
+def all_renames():
+    """Return {repository and account: {earlier name: dict(to, at)}}, see destination."""
     with contextlib.suppress(OSError, ValueError):
         return json.loads((home() / "renamed.json").read_text("utf-8"))
     return {}
 
 
+def renames():
+    """Return the renames made on this computer in the repository in use. A project without a description keeps no alias."""
+    return all_renames().get(json.dumps(destination()), {})
+
+
 def record_rename(source, target):
     """Remember a finished rename for the sessions that wait here under the earlier name."""
-    waits = set()
+    here, waits = destination(), set()
     for file in (home() / "hooks").glob("*"):
         if file.suffix in (".unsent", ".review", ".saving"):
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
                 item = json.loads(file.read_text("utf-8"))
-                waits.update((item["project"].casefold(), name_now(item).casefold()))
-    today, kept = date.today(), {}
+                # One that waits for review may name no repository.
+                if all(item.get(k, v) == v for k, v in here.items()):
+                    waits.update((item["project"].casefold(), name_now(item).casefold()))
+    today, own = date.today(), json.dumps(here)
     # The rename is done, whatever happens here.
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError), store.locked(home() / "renamed.json"):
-        data = renames()
+        whole, kept = all_renames(), {}
+        data = whole.setdefault(own, {})
         for item in data.values():
             item["to"] = [target if t == source else t for t in item["to"]]
         item = data.setdefault(source.casefold(), dict(to=[]))
         item.update(to=[*item["to"], target], at=today.isoformat())
-        for name, item in data.items():
-            item["to"] = list(dict.fromkeys(t for t in item["to"] if t.casefold() != name))
-            if item["to"] and (name in waits or (today - date.fromisoformat(item["at"])).days <= UNSENT_DAYS):
-                kept[name] = item
+        for key, data in whole.items():
+            for name, item in data.items():
+                item["to"] = list(dict.fromkeys(t for t in item["to"] if t.casefold() != name))
+                recent = (today - date.fromisoformat(item["at"])).days <= UNSENT_DAYS
+                if item["to"] and (recent or key == own and name in waits):
+                    kept.setdefault(key, {})[name] = item
         replace(home() / "renamed.json", json.dumps(kept), follow=False)
 
 

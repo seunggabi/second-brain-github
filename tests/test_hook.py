@@ -1771,6 +1771,18 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
 
+    def test_a_rename_in_another_repository_does_not_move_a_session(self):
+        brain.remember("A note.", "acme")
+        brain.remember("A note.", "acme-new")
+        self.offline()
+        with patch.dict(os.environ, BRAIN_REPO="someone/other-memory"):
+            hook.record_rename("acme", "acme-new")
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme", 1)])
+        # A rename here leaves what the other repository keeps.
+        hook.record_rename("x", "y")
+        self.assertEqual(len(hook.all_renames()), 2)
+
     def test_only_a_rename_with_something_to_follow_is_kept(self):
         brain.remember("A note.", "acme")
         brain.move_project("acme", "acme-new", apply=True)
