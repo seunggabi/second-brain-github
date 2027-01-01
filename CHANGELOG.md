@@ -218,6 +218,7 @@ Intended differences from the first four tools:
 - On a very small screen, or at 400% zoom, the message at the bottom of the dashboard no longer covers the text field that you are in. (#314)
 - When the summary of a project leaves out a digest, **Reject the one left out** moves a proposal to the trash, and the digest shown instead is called an older one. The guide says how to import again only one Obsidian file that you deleted for good. (#303)
 - On a low screen a notice no longer hides the end of a text field that gets the focus, and a settings form whose button has the focus shows a value that changed elsewhere.
+- `recall` tells your AI client to search again in other words, or in the other language of your notes, when nothing fits: on 60 made-up questions in another language than the note, a translated second search found 50 in the first 5 results instead of 11, but that is the best case, and no real client was tested ([numbers](docs/search.md#searching-a-second-time)).
 
 ### Security
 
