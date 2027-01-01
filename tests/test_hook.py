@@ -1633,7 +1633,9 @@ class UnsentTest(HookTest):
         other.mkdir(parents=True)
         # A folder elsewhere with the new name: in doubt it is neither saved nor removed.
         self.config(json.dumps(dict(exclude=[str(other)])))
-        hook.send_unsent()
+        # Also not removed for its age.
+        with patch.object(hook, "UNSENT_DAYS", -1):
+            hook.send_unsent()
         self.assertEqual((self.saved(), len(self.kept())), ([], 1))
         self.config("{}")
         organize.set_project("acme-new", archived=True, apply=True)

@@ -1470,16 +1470,18 @@ def may_send(file, item):
                       "renamed and the earlier name is in use again.")
             return False
         # Of one that was sent, save() first finds out whether it arrived, and then asks.
+        # None: it also does not go for its age.
         if doubt and doubt != "reused":
-            return False
+            return None
         if project != item["project"]:
             about = brain.about_projects(snapshot)
-            if any(map(name_excluded, (project, *other_names(project, about)))):
+            names = (project, *other_names(project, about))
+            if any(name_excluded(n, sure_settings()) for n in names):
                 file.unlink(missing_ok=True)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
             if left_out(project, about) or about.get(project, {}).get("archived"):
-                return False
+                return None
             item["project"] = project
             if not allowed():
                 file.unlink(missing_ok=True)
