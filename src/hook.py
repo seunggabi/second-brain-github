@@ -58,6 +58,10 @@ ABANDONED = 120
 PROMPT_DAYS = 7
 # So many sessions that could not be saved stay here. The oldest go first.
 UNSENT = 20
+# After so many days one that cannot be saved goes too, but only after another look at it. hooks.log names each.
+UNSENT_DAYS = 180
+# No write takes a day, so a temporary file of that age is from a program that was stopped.
+TEMPORARY_DAYS = 1
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -838,11 +842,13 @@ def prompts(client, payload):
 
 def drop_old_files():
     # A .blocked file stays for good: a conversation can go on at any time, and nothing else says where its text came from.
-    for kind in ("prompts", "compacted"):
-        for old in (home() / "hooks").glob(f"*.{kind}"):
+    with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
+        for old in files:
+            # The names that tempfile gives. Every other name here is a hash or ends in .lock.
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else None
             with contextlib.suppress(FileNotFoundError):
-                if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
-                    old.unlink()
+                if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
+                    os.unlink(old)
 
 
 def prompt(client, payload, folders):
@@ -1115,7 +1121,21 @@ def unsent_files():
 
 def drop_unsent():
     for file in unsent_files()[:-UNSENT]:
-        file.unlink(missing_ok=True)
+        give_up(file, f"more than {UNSENT} wait")
+
+
+def kept_since(item):
+    return date.fromisoformat(item["at"][:10])
+
+
+def give_up(file, why):
+    client, day = "unknown", "an unknown day"
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        item = json.loads(file.read_text("utf-8"))
+        client, day = item["client"], kept_since(item)
+    # First, so that no session goes without a word.
+    write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
+    file.unlink(missing_ok=True)
 
 
 def capture_on(client):
@@ -1142,6 +1162,7 @@ def retry_unsent(client):
 
 def send_unsent():
     """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
+    drop_old_files()
     with store.locked(home() / "hooks" / "unsent", wait=False) as free:
         for file in unsent_files() if free else ():
             client, saving, tried = "unknown", False, []
@@ -1161,6 +1182,11 @@ def send_unsent():
                     return
             finally:
                 store.SENT.reset(token)
+            # Not when GitHub could not be reached: then this was no real try.
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                age = date.today() - kept_since(json.loads(file.read_text("utf-8")))
+                if age.days > UNSENT_DAYS and not file.with_suffix(".saved").exists():
+                    give_up(file, f"it waited longer than {UNSENT_DAYS} days")
 
 
 def may_send(file, item):

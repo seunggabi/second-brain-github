@@ -38,12 +38,14 @@ Without a connection, or when GitHub refuses, the checked extract stays on this 
 
 - **What:** the same text that would have been saved, with the project, its folders, the client, the time, and the repository and account it was meant for. Never the transcript or a message with a secret.
 - **Where:** one `.unsent` file for each session in `~/.second-brain-github/hooks`, or in the `hooks` folder of the profile, readable only for your account. The file is there during every save and goes when the save is done.
-- **When it is saved:** a separate program tries again at the next `start`, and after the next session that was saved. Recall does not wait for it.
+- **When it is saved:** a separate program tries again at the next `start`, and after the next session that was saved. Recall does not wait for it. It also tries again after GitHub refused a save. A session that GitHub always refuses does not hold up the others.
+- **Under which name:** if `projects` in `hooks.json` gives the folder another name by then, the session is saved under the new one. An exclusion of either name counts.
 - **What is checked again:** secrets, excluded projects and folders, and `sources.json`. If one of them now forbids the session, the file is removed and nothing is saved, also when it waits for another repository or account. An exclusion that you add in the dashboard removes it at once. If you turned on review since then, the session waits for your decision.
 - **What waits longer:** a session for another repository or account, and one of a client whose settings file in the table under [Registration](#registration) no longer holds the `end` hook, also if you registered it in another file.
-- **How long:** until it is saved. At most 20 sessions wait, and the oldest go first. `setup --no-capture` removes the files of the clients it turns off. Uninstall counts them, and deletes them only if you answer yes to its question.
+- **How long:** until it is saved, for at most 180 days. An older one is removed after one more try, but never because GitHub could not be reached. At most 20 sessions wait, and the oldest go first. `hooks.log` names the day of each session that is removed for its age or for the number. `setup --no-capture` removes the files of the clients it turns off. Uninstall counts them, and deletes them only if you answer yes to its question.
 - **When the answer of GitHub was lost:** the next try looks whether the note arrived. If it is there or in the trash, nothing is saved again. If not, it never arrived or you deleted it for good. Nobody can tell which, so the session waits for your decision in the dashboard, as under [Review before saving](#review-before-saving), also with review off.
 - **With a full disk** the session is saved as usual, but no copy waits if that fails. `hooks.log` says so.
+- **After a forced stop** a temporary file named `tmp` and 8 more characters can stay in the same folder. It can hold the same text, and the next `start` or save removes it once it is a day old.
 
 ## Review before saving
 
@@ -51,7 +53,7 @@ Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under
 
 - The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
 - A session that waits, was saved or was discarded is not captured again when it ends another time.
-- The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it.
+- The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it, without a time limit.
 - **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
 - Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
 

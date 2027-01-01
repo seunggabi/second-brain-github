@@ -1474,6 +1474,49 @@ class UnsentTest(HookTest):
         self.lose(RuntimeError("refused"), arrives=False)
         self.assertEqual(self.kept()[0].stat().st_mtime, 5)
 
+    def test_an_old_one_goes_after_a_last_try_and_the_log_says_so(self):
+        def aged(days):
+            file = max(self.kept(), key=lambda f: f.stat().st_mtime_ns)
+            hook.note(file, at=f"{date.today() - timedelta(days)}T10:00:00+09:00")
+        self.offline()
+        aged(hook.UNSENT_DAYS + 1)
+        # Without a connection nothing goes, and with one it is saved.
+        with patch.object(store, "load", side_effect=store.Offline("no")):
+            hook.send_unsent()
+        self.assertEqual(len(self.kept()), 1)
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+        self.assertNotIn("removed", self.log())
+        for session, days in (("old", hook.UNSENT_DAYS + 1), ("new", hook.UNSENT_DAYS)):
+            self.offline(session, session + ONE + TWO)
+            aged(days)
+        self.hooked("start")
+        hook.send_unsent()
+        [left] = self.kept()
+        self.assertTrue("new" + ONE in left.read_text() and len(self.saved()) == 1)
+        self.assertIn(f"claude save A session of {date.today() - timedelta(hook.UNSENT_DAYS + 1)} that could not be saved was removed, because it waited", self.log())
+        self.assertNotIn(ONE, self.log())
+
+    def test_the_log_names_one_that_is_too_many(self):
+        with patch.object(hook, "UNSENT", 1):
+            self.offline("s1")
+            self.offline("s2")
+        self.assertEqual(len(self.kept()), 1)
+        self.assertIn("because more than 1 wait", self.log())
+
+    def test_temporary_files_of_a_stopped_program_go(self):
+        self.offline()
+        self.hooked("start")
+        old, new, other = (self.folder / name for name in ("tmpabc_1234", "tmpabcd1234", "tmp-of-mine"))
+        for file in (old, new, other):
+            file.write_text("x")
+        for file in (old, other):
+            os.utime(file, (1, 1))
+        before = len(self.kept())
+        self.start()
+        self.assertEqual([f.exists() for f in (old, new, other)], [False, True, True])
+        self.assertEqual(len(self.kept()), before)
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()
