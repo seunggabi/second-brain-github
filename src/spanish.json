@@ -1,5 +1,7 @@
 {
  "page": {
+  "`${old} is also an earlier name of ${now}, so both are left out. To use ${old} again, add ${now} to this list first, then remove ${old}.`": "`${old} también es un nombre anterior de ${now}, así que ambos quedan excluidos. Para volver a usar ${old}, añade primero ${now} a esta lista y después quita ${old}.`",
+  "`The excluded folder ${folder} has the name ${name}, which is also an earlier name of ${now}, so both projects are left out while the folder is excluded.`": "`La carpeta excluida ${folder} se llama ${name}, que también es un nombre anterior de ${now}, así que ambos proyectos quedan excluidos mientras la carpeta esté excluida.`",
   "A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.": "Una carpeta abarca todas las sesiones que hay en ella. En las notas de varios proyectos, los hooks conocen las carpetas que están justo dentro y los repositorios Git de más abajo. Excluye también por su nombre cualquier otro proyecto que contenga.",
   "'To do'": "'Por hacer'",
   "'In progress'": "'En curso'",
@@ -1077,6 +1079,11 @@
   "'3 steps'": "'3 pasos'"
  },
  "server": {
+  "The rules of the base profile do not apply in this profile after this, so every source is allowed here.": "Después de esto, las reglas del perfil base no se aplican en este perfil, así que aquí se permiten todas las fuentes.",
+  "{} is a folder, so the defaults count for all numbers in it. Move the folder away.": "{1} es una carpeta, así que para todos sus números valen los valores predeterminados. Mueve la carpeta a otro lugar.",
+  "The shared file {} is not valid, so the profile {} waits for it and nothing was recalled or saved. Correct that file.": "El archivo compartido {1} no es válido, así que el perfil {2} espera a que se corrija y no se recuperó ni se guardó nada. Corrige ese archivo.",
+  "The shared file {} is not valid. The profile {} goes on with the list of exclusions in it. Correct that file.": "El archivo compartido {1} no es válido. El perfil {2} sigue con la lista de exclusiones que contiene. Corrige ese archivo.",
+  "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults. The number you give is also looser than the default.": "El archivo que contiene este número no se puede leer. Al guardar se crea uno nuevo, así que los demás números que fijaste en él vuelven a sus valores predeterminados. Además, el número que indicas es menos estricto que el predeterminado.",
   "The rename of {} to another name is not finished. Finish it first.": "El cambio de nombre de {1} a otro nombre no ha terminado. Termínalo antes.",
   "Since the preview, the project {} was made or removed elsewhere. Nothing was moved. Preview the move again.": "Desde la vista previa, el proyecto {1} se creó o se quitó en otro lugar. No se movió nada. Vuelve a ver la vista previa del cambio.",
   "memory ID": "ID del recuerdo",
@@ -1202,7 +1209,6 @@
   "An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.": "Un intento anterior puede haberse guardado o no. Lee la nota. Si falta el texto, cierra la nota, ábrela de nuevo y añádelo allí.",
   "This note changed too much since you read it, so these words may or may not have been saved. Read the note before you try again.": "Esta nota cambió demasiado desde que la leíste, así que estas palabras pueden haberse guardado o no. Lee la nota antes de volver a intentarlo.",
   "There is no such group of changes.": "No existe tal grupo de cambios.",
-  "This profile has no rules of its own after this, so the rules of the base profile apply again.": "Después de esto este perfil no tiene reglas propias, así que vuelven a aplicarse las del perfil base.",
   "A note without the words of the query is found from this closeness in meaning, so a higher number gives fewer and closer results.": "Una nota sin las palabras de la consulta se encuentra a partir de esta cercanía de significado, así que un número mayor da menos resultados y más cercanos.",
   "When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back.": "Cuando el texto de una nota nueva nombra un único día futuro claro, ese día pasa a ser su fecha límite. Deshacer quita solo la fecha.",
   "A note is also found when it shares this part of the letters of the query, so a higher number forgives fewer other spellings.": "Una nota también se encuentra cuando comparte esta parte de las letras de la consulta, así que un número mayor perdona menos las otras grafías.",
