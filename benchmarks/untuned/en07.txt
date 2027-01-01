@@ -1,0 +1,39 @@
+[working style]
+I answer chat twice a day, at eleven and at four|how quickly can you expect a reply from me
+Drafts are shared when they are half finished|showing colleagues early work
+No calls on Wednesday, that day is for deep focus|which part of the week is reserved for undisturbed thinking
+Estimates are given as a range, never as one number|telling the boss how long a task takes
+Disagree in the document, not in the corridor|where to raise objections to a proposal
+The boss brought strawberry cake for the whole floor
+
+[hiring]
+The coding task may take three hours at most|size of the exercise for applicants
+Two people from another department join the final round|who else interviews the candidate at the end
+Salary bands are printed in the job advert|openness about pay for vacancies
+Interns are paid like juniors after three months|wage of trainees
+Former employees may come back without a new test|rehiring people who left
+The candidate for mayor shook hands at the market
+
+[design]
+Icons always come with a text label|symbols without words are not permitted
+Dark mode uses navy instead of pure black|background colour at night
+Forms ask for the postcode before the street|order of address fields
+Sentences on screen stay below fifteen words|length limit for interface copy
+Animations are switched off for people who get dizzy|motion settings and accessibility
+The address book on my desk has a leather cover
+
+[security]
+Shared passwords live in the vault, never in chat|storing team credentials
+The office door code changes on the first of each quarter|new numbers for entering the building
+Visitors wear an orange badge and never walk alone|escorting guests through the company
+Lost phones are wiped remotely within the hour|stolen mobile device procedure
+Production data must not be copied to a laptop|taking customer records onto a portable computer
+Guests at the summer party got a small cactus
+
+[data]
+Revenue figures exclude gift cards until they are redeemed|when do vouchers count as sales
+The country column comes from billing, not from the network address|how a user's nation is determined
+Active means at least one saved item in a week|definition of an engaged user
+Exports larger than a million rows need a ticket|permission for huge downloads
+Dashboards without a visitor for ninety days are archived|removing unused charts
+The sales team won the bowling evening

@@ -1,0 +1,39 @@
+[medical visits]
+Doctor visits for the kids are free until they turn eighteen|when do we start paying for the paediatrician
+The hearing test was fine, the ringing comes from stress|reason for my tinnitus
+Ask for the morning slot, the waiting room fills up by ten|hour with few other patients
+My blood type is on the back of the donor card|where to read which transfusion I can receive
+The dermatologist wants to see the mole again in spring|skin spot follow-up
+The paediatrician has a big mural of a whale in the entrance
+
+[first aid]
+Splinters come out after soaking the finger in warm water|tiny piece of wood stuck in the skin
+For hiccups, hold your breath and count to twenty|stopping spasms of the diaphragm
+Ticks are pulled straight out, never twisted|removing a parasite after a forest walk
+A black eye gets cold spoons in the first hour|swelling after a punch in the face
+Blisters stay closed unless they hurt|should I pop the bubble on my heel
+I took a photo of the forest in the morning light
+
+[toddler]
+Peas are the only vegetable our toddler eats without a fight|greens that the little one accepts
+The potty stays in the living room for now|where the small child learns to use the toilet
+Nap time moved from noon to one|new hour for the midday rest
+He calls every animal a duck|funny word mistakes of our son
+The blue blanket must come along on every trip|comfort object that we cannot leave at home
+The little one got a wooden train from the neighbours
+
+[cleaning]
+Limescale in the kettle dissolves in citric acid|white crust in the water boiler
+Vacuum the mattress when the sheets are changed|dust in the bed
+Crayon on wallpaper comes off with white bread|child drew on the wall
+Silver spoons shine after a bath with foil and baking soda|tarnished cutlery
+The oven is cleaned with steam, no spray|getting burnt grease off without chemicals
+The water bill came with a leaflet about ducks
+
+[storage]
+Skis hang in the shed behind the ladder|winter sport gear location
+Spare light bulbs are in the drawer under the microwave|replacement lamps
+Board games with missing pieces went to the attic|incomplete puzzles and dice sets
+Guest towels are on the top shelf of the hall closet|linen for visitors
+The sewing kit is inside the old biscuit tin|needle and thread whereabouts
+The winter festival has a stand with roasted almonds

@@ -1,0 +1,500 @@
+"""Export every note to one file, import such a file into a repository and undo an import."""
+import hashlib
+import json
+import os
+import re
+import tempfile
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from typing import get_args
+
+import brain
+import digest
+import guard
+import sources
+import store
+
+KIND = "second-brain-github-export"
+VERSION = 1
+# Format 1 already sends this much in one commit, and it must upload within the 60 second timeout in store.api.
+BATCH_BYTES = store.V1_LIMIT
+BATCH_NOTES = 200
+
+
+def note_order(note):
+    return str(note.get("id")) if isinstance(note, dict) else ""
+
+
+def canonical(notes):
+    return json.dumps(sorted(notes, key=note_order), sort_keys=True, separators=(",", ":")).encode()
+
+
+def export_notes(path, overwrite=False):
+    """Write all notes with their trash state, history and links. Only the owner can read the file.
+
+    A path ending in .jsonl gets a header line and then one note per line.
+    """
+    snapshot = store.load()
+    store.require_complete(snapshot)
+    if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
+        raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
+    notes = sorted(snapshot.entries.values(), key=note_order)
+    document = dict(format=KIND, version=VERSION, count=len(notes),
+                    sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
+    path = Path(path)
+    if not path.parent.is_dir():
+        raise ValueError(f"The folder {path.parent} does not exist.")
+    handle, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            if path.suffix.lower() == ".jsonl":
+                header = {k: v for k, v in document.items() if k != "notes"}
+                file.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in [header, *notes])
+            else:
+                file.write(store.dump(document))
+        refused = read(temporary)[1]
+        if not overwrite:
+            # Claiming the name first also protects a file that appears while the notes are loading.
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        os.replace(temporary, path)
+    except FileExistsError:
+        raise ValueError(f"{path} already exists. Choose another name or pass --overwrite.") from None
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return dict(file=str(path), count=len(notes), sha256=document["sha256"],
+                refused=[dict(id=k, reason=r) for k, r in refused.items()])
+
+
+# ---- validation: one malformed note would break every later read of the repository ----
+
+def is_text(value):
+    return isinstance(value, str) and bool(value.strip()) and bool(value.encode())
+
+
+def is_day(value):
+    return isinstance(value, str) and brain.day(value, "Date") == value
+
+
+def is_time(value):
+    return isinstance(value, str) and value.isascii() and bool(datetime.fromisoformat(value))
+
+
+def is_stamp(value):
+    """A history time skips the secret scan, and fromisoformat ignores extra digits that could hide a card number."""
+    return is_time(value) and bool(re.fullmatch(
+        r"\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?)?", value))
+
+
+def is_tags(value):
+    return isinstance(value, list) and all(map(is_text, value)) and brain.clean_tags(value) == value
+
+
+def is_links(value):
+    return isinstance(value, list) and all(
+        isinstance(e, dict) and set(e) == {"target", "type"} and isinstance(e["target"], str)
+        and e["type"] in get_args(brain.LINKS) for e in value)
+
+
+def is_history(value):
+    return isinstance(value, list) and len(value) <= 50 and all(
+        isinstance(h, dict) and {"action", "at", "before"} <= set(h) <= {"action", "at", "before", *store.SIGNED}
+        and store.is_signature(h) and isinstance(h["before"], dict)
+        and isinstance(h["action"], str) and re.fullmatch(r"[a-z_]{1,40}", h["action"]) and is_stamp(h["at"])
+        for h in value)
+
+
+REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, text=is_text, tags=is_tags,
+                status=lambda v: v in ("active", "canonical", "draft", "deprecated"), links=is_links,
+                created_at=is_time)
+OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, source_checksum=is_text,
+                from_others=lambda v: v is True, kept_as=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[a-z]{24}", v)), task=lambda v: v in brain.TASKS,
+                due=is_day, due_time=lambda v: brain.tasks.is_clock(v), repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
+                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)))
+
+
+def problem(row, rules):
+    """Name the first field that is wrong, without quoting it."""
+    if set(row) - set(rules) - set(OPTIONAL):
+        return "unknown field"
+    for name, rule in {**rules, **OPTIONAL}.items():
+        if name not in row and name in OPTIONAL:
+            continue
+        try:
+            valid = name in row and rule(row[name])
+        except ValueError:
+            valid = False
+        if not valid:
+            return f"missing or invalid {name}"
+    if row.get("valid_from") and row.get("valid_until") and row["valid_until"] <= row["valid_from"]:
+        return "invalid valid_until, it must be after valid_from"
+
+
+def note_problem(note):
+    found = problem(note, dict(REQUIRED, id=is_text, history=is_history))
+    if found:
+        return found
+    for item in note["history"]:
+        if found := problem(item["before"], REQUIRED):
+            return f"{found} in its history"
+    if any(e["target"] == note["id"] for s in states(note) for e in s["links"]):
+        return "invalid links, one points to itself"
+
+
+def parse(text):
+    """Read either layout. The content decides, so a renamed file still works."""
+    # Only "\n" ends a line. str.splitlines would also cut a note at U+2028, which JSON leaves unescaped.
+    first, *rest = text.split("\n")
+    try:
+        header = json.loads(first)
+    except ValueError:
+        header = None
+    if isinstance(header, dict) and header.get("format") == KIND and "notes" not in header:
+        return dict(header, notes=[json.loads(line) for line in rest if line.strip()])
+    return json.loads(text)
+
+
+def read(path, compose=True):
+    """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
+
+    path: a file, or its bytes.
+    """
+    try:
+        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise ValueError("This file is not valid JSON.") from None
+    if not isinstance(document, dict) or document.get("format") != KIND:
+        raise ValueError("This file is not a second-brain-github export.")
+    if document.get("version") != VERSION:
+        raise ValueError("This export has an unknown version. Upgrade second-brain-github.")
+    rows = document.get("notes")
+    if not isinstance(rows, list) or document.get("count") != len(rows):
+        raise ValueError("The note count does not match. The file is incomplete or was changed.")
+    try:
+        intact = document.get("sha256") == hashlib.sha256(canonical(rows)).hexdigest()
+    except RecursionError:
+        intact = False
+    if not intact:
+        raise ValueError("The checksum does not match. The file is damaged or was changed.")
+    found, notes, refused = {}, {}, {}
+    for number, row in enumerate(rows, 1):
+        key = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in found:
+            refused[f"note {number}"] = "missing, invalid or repeated id"
+        else:
+            found[key] = row
+    for key, row in found.items():
+        reason = note_problem(row)
+        if not reason:
+            notes[key] = unapproved(row)
+            reason = refusal(row)
+        if reason:
+            refused[key] = reason
+    return store.compose_projects(notes) if compose else notes, refused
+
+
+# ---- import ----
+
+def states(note):
+    return [note, *(h["before"] for h in note["history"])]
+
+
+def refusal(note):
+    """Explain why a note cannot be stored. store.mutate rejects a whole commit and does not look at history."""
+    if (len(note["text"].encode()) > store.NOTE_LIMIT or max(len(note["project"]), len(note.get("source", ""))) > 200
+            or len(store.dump(note).encode()) > store.NOTE_LIMIT * 5):
+        return "too large"
+    texts = {text for state in states(note) for text in store.written_text(state, {})}
+    texts.update(h[k] for h in note["history"] for k in ("action", "client", "reason") if k in h)
+    kinds = sorted({kind for text in texts for kind in guard.find(text)})
+    return f"looks like it contains a {', '.join(kinds)}" if kinds else None
+
+
+def unapproved(note):
+    """A file must not switch a standing instruction on, neither now nor through a later undo.
+
+    Nor can it mark a note as one that the user keeps, unless its history says so by itself.
+    """
+    def drop(state):
+        return {k: v for k, v in state.items() if k not in ("approved", "kept_as")}
+    out = dict(drop(note), history=[dict(h, before=drop(h["before"])) for h in note["history"]])
+    if "kept_as" in note and digest.kept_as_it_is(out):
+        out["kept_as"] = digest.text_mark(out["text"])
+    return out
+
+
+def relink(note, targets):
+    """Point links at new IDs, also in history because undo restores them. A target of None drops the link."""
+    def fix(state):
+        links = [dict(e, target=targets.get(e["target"], e["target"])) for e in state["links"]]
+        return dict(state, links=[e for e in links if e["target"]])
+    return dict(fix(note), history=[dict(h, before=fix(h["before"])) for h in note["history"]])
+
+
+def matches(row, note, originals, lost):
+    """Compare a stored note with the file, allowing for the link changes an import makes."""
+    row = relink(row, originals)
+    kept = {e["target"] for state in states(row) for e in state["links"]}
+    return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
+
+
+def fingerprint(note):
+    return hashlib.sha256(canonical([note])).hexdigest()
+
+
+def receipt_path(notes):
+    """Name the record of what importing these notes added. It lives in the repository, next to the notes."""
+    return f"imports/{hashlib.sha256(canonical(list(notes.values()))).hexdigest()}.json"
+
+
+def read_receipt(snapshot, path):
+    """Return {id: fingerprint} of the notes an import added, or None if there is no record."""
+    return (read_record(snapshot, path) or {}).get("added")
+
+
+# How many of the last imports of one file can each be taken back alone.
+RUNS_KEPT = 20
+
+
+def read_record(snapshot, path):
+    """Return dict(added={id: fingerprint}, runs=[dict(run=its key, ids=what only this import added)]), or None if there is no record."""
+    tree = store.api(f"repos/{snapshot.repo}/git/trees/{snapshot.head}?recursive=1")
+    if tree.get("truncated"):
+        raise ValueError("The repository has too many files. Nothing was changed.")
+    for file in tree["tree"]:
+        if file["path"] == path:
+            sha = file["sha"]
+            text = store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha]
+            try:
+                record = json.loads(text)
+                if not isinstance(record["added"], dict):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, RecursionError):
+                raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
+                                 "try again. Without it, that import cannot be rolled back.") from None
+            # Older versions write the record again without the runs. Then nobody can tell which import added what.
+            runs = record.get("runs")
+            whole = isinstance(runs, list) and all(isinstance(r, dict) and isinstance(r.get("run"), str) and isinstance(r.get("ids"), list)
+                                                   and all(isinstance(i, str) for i in r["ids"]) for r in runs)
+            return dict(added=record["added"], runs=runs if whole else [])
+
+
+def new_record(record, added, gone=(), run=""):
+    """Return a record as a file, with these notes added by this run, and without those that are gone."""
+    kept = record or dict(added={}, runs=[])
+    # A note that was deleted for good can come again, and then belongs only to the import that brought it last.
+    runs = [dict(r, ids=[i for i in r["ids"] if i not in added and i not in gone]) for r in kept["runs"]]
+    if run and added:
+        own = next((r for r in runs if r["run"] == run), None) or dict(run=run, ids=[])
+        own["ids"] += added
+        runs = [*(r for r in runs if r is not own), own]
+    runs = [r for r in runs if r["ids"]][-RUNS_KEPT:]
+    return store.dump(dict(added={k: v for k, v in {**kept["added"], **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {})))
+
+
+def first_batch(rows, most=None):
+    batch, size = {}, 0
+    for key, row in rows.items():
+        size += len(store.dump(row).encode())
+        if batch and (size > BATCH_BYTES or len(batch) == (most or BATCH_NOTES)):
+            break
+        batch[key] = row
+    return batch
+
+
+def start_of(note, snapshot):
+    """Return the first words of a note for a report, but not those of a digest that may repeat a deleted note."""
+    return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
+
+
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=()):
+    """Compare an export with the repository. Write the missing notes only when apply is set.
+
+    keep: IDs of notes deleted for good. A link to one stays, as it does after a purge.
+    progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
+    Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
+    it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
+    run: a key under which the record names what this import adds, so that rollback_import can take back only that.
+    """
+    notes, refusals = read(path)
+    # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
+    copies = {key: hashlib.sha256(canonical([note])).hexdigest()[:32] for key, note in notes.items()}
+    if set(copies.values()) & set(notes):
+        raise ValueError("This file contains conflicting IDs.")
+    originals = {copy: key for key, copy in copies.items()}
+    # Such a note may have been deleted for good before the export.
+    missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
+    written, receipt, given = {}, receipt_path(notes), sources.rules()
+
+    def screened(note, targets, key, snapshot):
+        """Return a note as it is written, so that the preview says which ones will wait."""
+        return store.admit(dict(relink(note, targets), id=key), None, snapshot, store.OTHERS)
+
+    def plan(snapshot):
+        if snapshot.format == 1:
+            raise ValueError(f"This repository uses the original format. {store.MIGRATE_HINT}")
+        if sources.rules() != given:
+            raise ValueError("The rules in sources.json changed during this import.")
+        found = dict(new=[], identical=[], conflicting=[], refused=[
+            dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
+        lost = dict.fromkeys([*refusals, *missing])
+        targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries and k not in keep}, **{k: r["id"] for k, r in written.items()}}, []
+        # Read again on every retry. Earlier versions count, so an edited note does not come back.
+        texts = set() if copy_conflicts else {
+            (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
+        # A source can be in the file or already here, where it may be in the trash.
+        known = replace(snapshot, entries={**notes, **snapshot.entries})
+        for key, note in notes.items():
+            if key in written:
+                continue
+            row, item = snapshot.entries.get(key), dict(id=key, project=note["project"], text=start_of(note, known))
+            if row and (matches(row, note, originals, lost) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, lost)):
+                targets[key] = key
+                found["identical"].append(item)
+            elif copies[key] in snapshot.entries:
+                targets[key] = copies[key]
+                found["identical"].append(dict(item, new_id=copies[key]))
+            elif row and not copy_conflicts:
+                targets[key] = key
+                found["identical" if row["text"] == note["text"] else "conflicting"].append(item)
+            elif (note["project"], note["text"]) in texts:
+                targets[key] = None
+                found["identical"].append(item)
+            elif not all(sources.allowed(provider, p, given) for s in states(note) for p in brain.projects_of(s)):
+                targets[key] = None
+                found["refused"].append(dict(id=key, reason=sources.NOT_ALLOWED))
+            elif key in refusals:
+                targets[key] = None
+                found["refused"].append(dict(id=key, reason=refusals[key]))
+            else:
+                targets[key] = copies[key] if row else key
+                found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
+                pending.append(key)
+        rows = {key: screened(notes[key], targets, targets[key], snapshot) for key in pending}
+        if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
+            found["held"] = held
+        # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
+        merged = {**snapshot.entries, **{row["id"]: row for row in rows.values()}}
+        if circles := [k for k, row in rows.items() if brain.tasks.in_cycle(merged, row["id"])]:
+            found["dependency_cycles"] = circles
+        found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
+        for key, row in written.items():
+            # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
+            fixed = screened(notes[key], targets, row["id"], snapshot)
+            if fixed != row and snapshot.entries.get(row["id"]) == row:
+                rows[key] = fixed
+        return found, rows
+
+    def write(snapshot):
+        found, rows = plan(snapshot)
+        batch = first_batch(rows)
+        added = {row["id"]: fingerprint(row) for row in batch.values()}
+        record = {receipt: new_record(read_record(snapshot, receipt), added, run=run)} if batch else {}
+        return (found, batch), {row["id"]: row for row in batch.values()}, record
+
+    if not apply:
+        found = plan(store.load())[0]
+    else:
+        found, batch, added = None, True, []
+        try:
+            while batch:
+                latest, batch = store.mutate(write, "Import memories", writer=store.OTHERS)
+                found = found or latest
+                written.update(batch)
+                if wrote is not None:
+                    wrote.update(row["id"] for row in batch.values())
+                added += [item for item in latest["new"] if item["id"] in batch]
+                if progress and batch:
+                    progress(len(written), len(found["new"]) + len(found["conflicting"]))
+        except (RuntimeError, ValueError) as error:
+            if not written:
+                raise
+            raise RuntimeError(f"{error} The import stopped after {len(written)} notes. "
+                               "Run the same import again to finish it, or roll it back.") from error
+    if apply and not copy_conflicts:
+        # Another computer can write between commits. The last plan lists every note that was not written here.
+        first = {k: found[k] for k in ("removed_links", "dependency_cycles", "held") if k in found}
+        found = dict(latest, new=added, **first)
+    summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
+    return dict(found, summary=summary, imported=len(written),
+                status="done" if apply else "preview, nothing was written. Pass --apply to import")
+
+
+# ---- rollback ----
+
+def receipts_of(path):
+    """Return the names of the records of importing this file. An import of mail names its record instead of a file."""
+    if re.fullmatch(r"imports/[0-9a-f]{64}\.json", str(path)):
+        return {str(path)}
+    # Imports from before project names were composed have their record under the spelling in the file.
+    return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
+
+
+LINKED = "another note links to it"
+
+
+def needed(snapshot, doomed):
+    """Return which of these notes must not go to the trash, because a note that stays links to them."""
+    found = set()
+    while more := {e["target"] for key, row in snapshot.entries.items()
+                   if (key not in doomed or key in found) and not row.get("deleted_at") for e in row["links"]} & (set(doomed) - found):
+        found |= more
+    return found
+
+
+def rollback_import(path, apply=False, run=""):
+    """Move the notes that importing this file added to the trash. Writes only when apply is set.
+
+    Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
+    The record adds up every import of the file. run: the key of the only one to take back.
+    path: the file, or what receipts_of returned for it.
+    """
+    receipts, moved, texts = path if isinstance(path, set) else receipts_of(path), set(), {}
+
+    def plan(snapshot):
+        records = {} if snapshot.format == 1 else {
+            name: added for name in sorted(receipts) if (added := read_record(snapshot, name)) is not None}
+        if not records:
+            raise ValueError("There is no record that importing this file added notes here. Nothing was changed.")
+        only = {i for record in records.values() for r in record["runs"] if r["run"] == run for i in r["ids"]}
+        # After the last commit of this call nothing is left of the run either.
+        if run and not only and not moved:
+            raise ValueError("The record of this import no longer says which notes it added. It was taken back already, or an older version "
+                             "of this program wrote the record since then. Nothing was changed.")
+        doomed, kept = {}, {}
+        for key, mark in (item for record in records.values() for item in record["added"].items()):
+            row = snapshot.entries.get(key)
+            if not row or row.get("deleted_at") or run and key not in only:
+                continue
+            # The stored file can still have the old spelling that the record was made from.
+            if mark in (fingerprint(row), fingerprint(json.loads(snapshot.files[store.entry_path(key)]))):
+                doomed[key] = row
+            else:
+                kept[key] = "changed since the import"
+        for key in sorted(needed(snapshot, doomed)):
+            del doomed[key]
+            kept[key] = LINKED
+        # Read here, because the rollback itself can move a source to the trash.
+        for key, row in doomed.items():
+            texts.setdefault(key, start_of(row, snapshot))
+        return records, doomed, kept
+
+    def write(snapshot):
+        records, doomed, kept = plan(snapshot)
+        rows = first_batch({k: store.revise(r, "rollback", deleted_at=store.now()) for k, r in doomed.items()})
+        record = {name: new_record(found, {}, gone=rows) for name, found in records.items()}
+        return (doomed, kept, set(rows)), rows, record
+
+    if not apply:
+        _, doomed, kept = plan(store.load())
+    else:
+        doomed, batch = {}, True
+        while batch:
+            latest, kept, batch = store.mutate(write, "Roll back an import")
+            doomed = {**latest, **doomed}
+            moved.update(batch)
+    return dict(remove=[dict(id=k, project=r["project"], text=texts[k]) for k, r in doomed.items()],
+                kept=[dict(id=k, reason=r) for k, r in kept.items()], removed=len(moved),
+                summary=f"{len(doomed)} to move to the trash, {len(kept)} kept",
+                status="done" if apply else "preview, nothing was written. Pass --apply to move them to the trash")

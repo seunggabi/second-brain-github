@@ -1,0 +1,558 @@
+"""Command line access to every memory tool, plus export, import, rollback and Obsidian import."""
+import argparse
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import re
+import sys
+
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import CallToolResult
+
+import activity
+import brain
+import feed
+import walkthrough
+import webpage
+import bundle
+import calendar_import
+import care
+import chats
+import compare
+import completions
+import feedback
+import github_capture
+import links
+import mail
+import notion
+import obsidian
+import phone
+import portability
+import preferences
+import privacy
+import profiles
+import proposals
+import sources
+import store
+import tasks
+import trash
+import vault
+
+
+class ConfirmationRequired(ValueError):
+    pass
+
+
+def print_error(code, message, as_json):
+    print(json.dumps(dict(error=dict(code=code, message=message)), ensure_ascii=False) if as_json
+          else f"error: {message}", file=sys.stderr)
+
+
+class Parser(argparse.ArgumentParser):
+    as_json = False
+
+    def error(self, message):
+        # The default message repeats the rejected value, which may be a secret that ends up in a log.
+        known = re.match(r"(argument [\w/, -]+: )?(invalid \w+ value|invalid choice|expected [\w ]+"
+                         r"|unrecognized arguments|the following arguments are required: .*)", message)
+        message = known[0] if known else "invalid arguments"
+        if not self.as_json:
+            super().error(message)
+        print_error("usage", message, True)
+        sys.exit(2)
+
+
+def options(schema):
+    """Translate one JSON schema property to argparse. Unusual types are entered as JSON."""
+    schema = next((s for s in schema.get("anyOf", []) if s.get("type") != "null"), schema)
+    if schema.get("type") == "boolean":
+        return dict(action=argparse.BooleanOptionalAction)
+    if schema.get("type") == "array":
+        return dict(options(schema.get("items", {})), action="append")
+    kind = dict(string=str, integer=int, number=float).get(schema.get("type"), json.loads)
+    return dict(type=kind, choices=schema.get("enum"))
+
+
+def build_parser(tools):
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--json", dest="_json", action="store_true", default=argparse.SUPPRESS,
+                        help="print JSON for scripts")
+    parser = Parser(prog="cli.py", description=__doc__, parents=[shared],
+                                     epilog="Pass - as a text value to read it from standard input.")
+    commands = parser.add_subparsers(dest="_command", required=True, metavar="command")
+
+    def command(name, about):
+        # argparse expands % in help. Abbreviated options would change meaning when a tool gains a parameter.
+        about = about.replace("%", "%%")
+        return commands.add_parser(name, help=about.split("\n")[0], description=about, parents=[shared],
+                                   allow_abbrev=False)
+
+    for tool in tools:
+        sub, required = command(tool.name, tool.description or ""), tool.inputSchema.get("required", [])
+        for name, schema in tool.inputSchema["properties"].items():
+            settings = options(schema)
+            if (tool.name, name) == ("undo", "id"):
+                sub.add_argument(name, nargs="?", default="", **settings)
+            elif name in required and "action" not in settings:
+                sub.add_argument(name, **settings)
+            else:
+                sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,
+                                 **settings)
+        if tool.name == "delete_memory":
+            sub.add_argument("--yes", dest="_yes", action="store_true",
+                             help="confirm a permanent delete in the original format")
+    sub = command("list_page", "List memories page by page, newest first. Pass next_cursor to --cursor.")
+    sub.add_argument("--limit", type=int, default=50, help="notes per page, 1 to 100")
+    sub.add_argument("--cursor", default="")
+    sub.add_argument("--project", default="")
+    sub.add_argument("--tag", default="")
+    sub.add_argument("--in_trash", action="store_true", help="list deleted notes")
+    sub = command("activity", "Show the local log of writes, without note text, names or queries.")
+    sub.add_argument("--since", default="", help="only rows from this date, for example 2026-01-31")
+    sub.add_argument("--operation", default="", choices=["", *activity.OPERATIONS])
+    sub.add_argument("--result", default="", choices=["", *activity.RESULTS])
+    sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
+    sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
+    sub = command("recalled", "List the notes that recall returned most often on this computer.")
+    sub.add_argument("--limit", type=int, default=10, help="1 to 100")
+    sub.add_argument("--project", default="")
+    switch = sub.add_mutually_exclusive_group()
+    switch.add_argument("--off", action="store_true", help="stop counting and delete the counts")
+    switch.add_argument("--on", action="store_true", help="count again")
+    command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
+    for name, about in (("model_export", "Write the search model and its manifest to a folder."),
+                        ("model_check", "Check a model bundle against the hashes of this version."),
+                        ("model_import", "Check a model bundle and install it for the search.")):
+        command(name, about).add_argument("folder")
+    sub = command("compare_models", "Try another local model beside the active one on made-up sentences. Changes nothing.")
+    sub.add_argument("first", help="a model folder, or `active`")
+    sub.add_argument("second", help="a model folder, or `active`")
+    sub = command("vote", "Record on this computer whether a search result was useful.")
+    sub.add_argument("id")
+    sub.add_argument("verdict", choices=feedback.VOTES)
+    sub.add_argument("--query", required=True, help="the query that showed it. Only its fingerprint is kept")
+    command("votes", "Review the votes. Add --json to export them.").add_argument(
+        "--reset", action="store_true", help="delete all votes")
+    command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
+        "query")
+    sub = command("chats", "List and save threads of a ChatGPT or Claude export file. Writes only with --apply.")
+    sub.add_argument("path", help="conversations.json or the export zip")
+    sub.add_argument("--thread", default="", help="preview this thread")
+    sub.add_argument("--omit", type=int, action="append", help="leave out this message number")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the thread as one note")
+    sub = command("mail", "Save chosen mail from exported .eml and .mbox files, one note for each thread. Writes only with --apply.")
+    sub.add_argument("paths", nargs="+", help="files, or a folder that holds them")
+    sub.add_argument("--from", dest="senders", action="append", metavar="SENDER", help="a part of the name or address; repeat it")
+    sub.add_argument("--subject", dest="subjects", action="append", metavar="WORDS", help="words that the subject holds; repeat it")
+    sub.add_argument("--label", dest="labels", action="append", help="a label of Gmail; repeat it")
+    sub.add_argument("--since", default="", help="only messages from this date, for example 2026-01-31")
+    sub.add_argument("--until", default="", help="only messages up to this date")
+    sub.add_argument("--limit", type=int, default=20, help=f"threads at most, the newest first, 1 to {mail.MOST}")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown threads")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
+    sub.add_argument("repo", help="OWNER/NAME")
+    sub.add_argument("number", type=int)
+    sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
+                     help="comma-separated: title, body, comments (up to 100), labels, state")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("save_page", "Preview the page that the bookmark copied, and save it. Writes only with --apply.")
+    sub.add_argument("page", help="the copied text, or - to read it from standard input")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("phone_form", "Show the issue form for notes from a phone. Adds it to your data repository only with --apply.")
+    sub.add_argument("--apply", action="store_true", help="write the shown file and create its label")
+    sub = command("phone_import", "Save the notes that wait as issues in your data repository, and close those issues.")
+    switch = sub.add_mutually_exclusive_group()
+    switch.add_argument("--on", action="store_true", help="from now on, also import when the dashboard or an AI client starts")
+    switch.add_argument("--off", action="store_true", help="stop that")
+    sub.add_argument("--allow", action="append", metavar="LOGIN",
+                     help="also import issues of this person; repeat it. Replaces the list, and an empty value clears it")
+    sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
+    sub.add_argument("--text", default="", help="the note to save first")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the note")
+    sub.add_argument("--finish", action="store_true", help="end it and remove the record of reads")
+    sub.add_argument("--skip", action="store_true", help="the same, without finishing")
+    sub = command("feed", "Tell a local tool which notes of its projects changed. Events hold no note text.")
+    sub.add_argument("action", choices=("add", "read", "remove"))
+    sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
+    sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
+    sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
+    sub = command("export", "Save every note, including trash, history and links, to one private file.")
+    sub.add_argument("path")
+    sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
+    sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
+    sub.add_argument("folder")
+    sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
+    sub.add_argument("path")
+    sub.add_argument("--redact", action="store_true", help="write no titles or notes")
+    sub = command("calendar_import", "Save events of a calendar file (.ics) as notes. Writes only with --apply.")
+    sub.add_argument("path")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--days", type=int, default=60, help="how many coming days")
+    sub.add_argument("--past", type=int, default=7, help="how many past days")
+    sub.add_argument("--include-private", action="store_true", help="also events marked private or confidential")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
+    sub = command("disk", "Show the space this program uses on this computer.")
+    sub.add_argument("--clear", action="store_true", help="show what can be cleared")
+    sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
+    sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
+    sub.add_argument("backup", help="a file that export wrote")
+    sub.add_argument("folder", help="a new or empty folder")
+    sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
+    command("profile", "Show the repository and account in use, and the profiles on this computer.")
+    sub = command("profile_add", "Create a profile with its own repository, account, local copy and settings.")
+    sub.add_argument("name")
+    sub.add_argument("repo", help="owner/repo")
+    sub.add_argument("account", help="a GitHub account that gh is signed in to")
+    sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
+    sub.add_argument("action", choices=["release", "reject"])
+    sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
+    sub = command("proposed_links", "Show links that the program proposes in a project, with a confidence, and accept some. Writes only with --apply.")
+    sub.add_argument("project")
+    sub.add_argument("--limit", type=int, default=10, help="how many to show, 1 to 50")
+    sub.add_argument("--accept", action="append", default=[], metavar="ID:ID", help="a pair to link; repeat it")
+    sub.add_argument("--apply", action="store_true", help="save the links of the accepted pairs")
+    sub = command("purge", "Delete notes in the trash for good. Git history keeps their text. Writes only with --apply.")
+    sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as list_page --in_trash shows them")
+    sub.add_argument("--apply", action="store_true", help="delete the shown notes")
+    sub = command("retention", "Show or set after how many days notes in the trash are deleted for good. Off until you set it.")
+    sub.add_argument("days", nargs="?", type=int, help="1 or more, or 0 to turn it off")
+    sub.add_argument("--apply", action="store_true", help="save it, and delete the notes that are older now")
+    sub = command("settings", "Show the settings, change one, or set it back to its default. Only you can, not an AI client.")
+    sub.add_argument("setting", nargs="?", help="the name, as the list shows it")
+    sub.add_argument("value", nargs="?", help="the new value of a switch or a number")
+    sub.add_argument("--add", action="append", default=[], metavar="ENTRY", help="add one entry to a list; repeat it")
+    sub.add_argument("--remove", action="append", default=[], metavar="ENTRY", help="take one entry off a list; repeat it")
+    sub.add_argument("--reset", action="store_true", help="set it back to its default")
+    sub.add_argument("--apply", action="store_true", help="save a change that can delete or open something")
+    sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
+    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
+    sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
+    sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
+    sub.add_argument("--commit", default="", metavar="SHA", help="the commit that you saw, as the list and the preview name it. Nothing newer is taken (needed for merge, again and pick --apply)")
+    sub = command("sources", "Show or set which sources may capture or import into which project.")
+    sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
+    sub.add_argument("--apply", action="store_true", help="write the rules")
+    sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
+    sub.add_argument("path")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
+    sub.add_argument("path", help="the imported file, or the record that an import of mail names")
+    sub.add_argument("--apply", action="store_true", help="move the listed notes")
+    sub = command("obsidian", "Import Markdown files from an Obsidian vault. Writes only with --apply.")
+    sub.add_argument("vault")
+    sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
+                     help="put the notes of this folder in another project")
+    sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("notion", "Import the pages of an export from Notion (Markdown & CSV). Writes only with --apply.")
+    sub.add_argument("export", help="the ZIP file, or the folder it was unpacked to")
+    sub.add_argument("paths", nargs="*", help="files or folders inside the export, all of it by default")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
+                     help="put the pages of this folder in another project")
+    sub.add_argument("--exclude", action="append", help="skip matching names or paths, for example 'Private*'")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("completions", "Print a completion script for a shell. Reads no notes.")
+    sub.add_argument("shell", choices=completions.SHELLS)
+    sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
+    command("help_json", "Print every command with its arguments as versioned JSON. Reads no notes.")
+    return parser
+
+
+def proposed_links(project, limit, accept, apply):
+    if accept:
+        if not all(re.fullmatch("[0-9a-f]{32}:[0-9a-f]{32}", pair) for pair in accept):
+            raise ValueError("Write each pair as ID:ID, the IDs of its two notes.")
+        return links.accept([tuple(pair.split(":")) for pair in accept], apply)
+    if apply:
+        raise ValueError("Choose the pairs to link with --accept.")
+    if not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50.")
+    snapshot = store.load()
+    return dict(proposed=[dict(pair=f"{p['source']['id']}:{p['target']['id']}", confidence=p["confidence"], by=p["by"], source=p["source"], target=p["target"])
+                          for p in links.found(snapshot, brain.known_project(snapshot, project), limit)])
+
+
+def versions(items, where):
+    """Read ID:REVISION."""
+    pairs = [item.partition(":") for item in items]
+    if not all(revision.isdecimal() for _, _, revision in pairs):
+        raise ValueError(f"Write each note as ID:REVISION, as {where} shows them.")
+    return [brain.Source(id=key, revision=int(revision)) for key, _, revision in pairs]
+
+
+def list_page(limit, cursor, project, tag, in_trash):
+    """Continue after the last note shown, so notes added or removed in between do not shift the pages."""
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100.")
+    after = None
+    if cursor:
+        try:
+            after = json.loads(base64.urlsafe_b64decode(cursor.encode("ascii")))
+            if not (isinstance(after, list) and len(after) == 2 and all(isinstance(v, str) for v in after)):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Invalid cursor. Use next_cursor from the previous page.") from None
+
+    def position(row):
+        return [row["created_at"], row["id"]]
+
+    rows = sorted((r for r in brain.listed(store.load(), project, tag, in_trash)
+                   if not after or position(r) < after), key=position, reverse=True)
+    following = None
+    if len(rows) > limit:
+        following = base64.urlsafe_b64encode(json.dumps(position(rows[limit - 1])).encode()).decode()
+    return dict(results=rows[:limit], next_cursor=following)
+
+
+def report_progress(done, total):
+    print(f"Saved {done} of {total} notes.", file=sys.stderr, flush=True)
+
+
+def call(name, arguments):
+    try:
+        result = asyncio.run(brain.server.call_tool(name, arguments, by_user=True))
+    except ToolError as error:
+        cause = error.__cause__
+        # Only messages written for the user are shown. Other errors may quote a note or a credential.
+        if isinstance(cause, store.Conflict) or cause and not isinstance(cause, (ValueError, RuntimeError, OSError)):
+            raise cause from None
+        raise ValueError(str(cause or error)) from None
+    if isinstance(result, CallToolResult):
+        return result.structuredContent
+    # FastMCP returns a pair for tools with an output schema, and otherwise only the JSON text.
+    if isinstance(result, tuple):
+        return result[1].get("result", result[1])
+    return json.loads(result[0].text)
+
+
+def render(value, pad=""):
+    if isinstance(value, dict):
+        blocks = {k: isinstance(v, dict) or isinstance(v, list) and any(isinstance(i, dict) for i in v)
+                  for k, v in value.items()}
+        return "\n".join(f"{pad}{k}:\n{render(v, pad + '  ')}" if blocks[k]
+                         else f"{pad}{k}: {render(v, pad + '  ').lstrip()}" for k, v in value.items())
+    if isinstance(value, list):
+        if any(isinstance(v, dict) for v in value):
+            return "\n\n".join(render(v, pad) for v in value)
+        return pad + (", ".join(render(v) for v in value) or "none")
+    if isinstance(value, bool):
+        return pad + ("yes" if value else "no")
+    # Control characters in a note could otherwise change what the terminal shows.
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", str(value))
+    return pad + text.replace("\n", "\n" + pad)
+
+
+def show_activity(since, operation, result, redact, keep_days):
+    if since:
+        brain.day(since, "since")
+    path = store.activity_path()
+    if keep_days is not None:
+        if keep_days < 0:
+            raise ValueError("keep_days cannot be negative.")
+        activity.replace(path, activity.keep(path, keep_days) if keep_days else [])
+    kept = activity.keep(path)
+    if len(kept) != len(activity.read(path)):
+        activity.replace(path, kept)
+    rows = [r for r in kept if r["at"] >= since and operation in ("", r["operation"])
+            and result in ("", r["result"])]
+    return [{k: len(v) if redact and k == "ids" else v for k, v in r.items()} for r in rows]
+
+
+def run(name, arguments, confirmed):
+    if name == "activity":
+        return show_activity(**{"keep_days": None, **arguments})
+    if name == "recalled":
+        path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
+        # Without the lock, a recall that is writing could turn counting on again.
+        if off or on:
+            with store.locked(path):
+                if off or activity.recalled(path) is None:
+                    activity.save_recalled(path, None if off else {})
+        return brain.most_recalled(**arguments)
+    if name == "privacy_scan":
+        return privacy.scan()
+    if name in ("model_export", "model_check", "model_import"):
+        action = dict(model_export=bundle.export, model_check=bundle.check, model_import=bundle.install)[name]
+        return action(**arguments)
+    if name == "compare_models":
+        return compare.compare(**arguments)
+    if name in ("vote", "votes", "vote_preview"):
+        return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
+    if name == "chats":
+        return chats.chats(**arguments)
+    if name == "mail":
+        return mail.save_mail(**arguments)
+    if name == "github_capture":
+        return github_capture.capture(**arguments)
+    if name == "save_page":
+        return webpage.save_page(**arguments)
+    if name == "phone_form":
+        return phone.form(**arguments)
+    if name == "phone_import":
+        return phone.command(**arguments)
+    if name == "walkthrough":
+        return walkthrough.walkthrough(**arguments)
+    if name == "feed":
+        action, consumer = arguments["action"], arguments["consumer"]
+        if action == "add":
+            if not arguments["project"]:
+                raise ValueError("Name at least one project with --project.")
+            return feed.add(consumer, arguments["project"])
+        return feed.read(consumer, arguments["after"]) if action == "read" else feed.remove(consumer)
+    if name == "list_page":
+        return list_page(**arguments)
+    if name == "proposals":
+        return proposals.command(**arguments)
+    if name == "settings":
+        return settings_command(**arguments)
+    if name == "delete_memory" and not confirmed and store.load().format == 1:
+        raise ConfirmationRequired("This repository uses the original format, which has no trash. "
+                                   "Pass --yes to delete the memory.")
+    if name not in ("settle_held", "proposed_links", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "calendar_import", "import", "rollback", "obsidian", "notion"):
+        return call(name, arguments)
+    watching = sys.stderr.isatty()
+    if watching:
+        print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
+    if name == "export":
+        return portability.export_notes(**arguments)
+    if name == "check_cache":
+        return care.check_cache(**arguments)
+    if name == "drill":
+        snapshot = arguments.pop("restic")
+        if snapshot:
+            return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
+        return care.restore_drill(**arguments)
+    if name == "settle_held":
+        return brain.settle_held(versions(arguments["items"], "review_held"), arguments["action"])
+    if name == "proposed_links":
+        return proposed_links(**arguments)
+    if name == "purge":
+        return trash.purge(versions(arguments["items"], "list_page --in_trash"), arguments["apply"])
+    if name == "retention":
+        return trash.retention(arguments["days"], arguments["apply"])
+    if name == "sources":
+        return sources.show(**arguments)
+    if name == "disk":
+        return care.disk_use(**arguments)
+    if name == "vault":
+        return vault.export_vault(**arguments)
+    if name == "calendar":
+        return tasks.export_calendar(**arguments)
+    if name == "calendar_import":
+        return calendar_import.import_calendar(**arguments)
+    if name == "rollback":
+        return portability.rollback_import(**arguments)
+    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
+    return run_import(**arguments, progress=report_progress if watching else None)
+
+
+def settings_command(setting, value, reset, apply, add, remove):
+    given = (value is not None) + reset + bool(add or remove)
+    if not given:
+        if apply:
+            raise ValueError("Give a value, --add, --remove or --reset.")
+        if setting is None:
+            return preferences.listed() + preferences.ranking()
+        if setting not in preferences.TABLE:
+            raise ValueError(f"Unknown setting. Use: {', '.join(preferences.TABLE)}.")
+        return preferences.shown(setting)
+    if given > 1:
+        raise ValueError("Give one of a value, --reset, or --add and --remove.")
+    if value is not None and setting in preferences.TABLE and preferences.is_list(setting):
+        raise ValueError(f"{setting} is a list. Change single entries with --add and --remove. Nothing was changed.")
+    return preferences.change(setting, value, apply, reset, add=add, remove=remove)
+
+
+def wait_for_download():
+    download = brain._download["thread"]
+    if download and download.is_alive():
+        try:
+            # The download thread ends with this process, so leaving now would restart it on every search.
+            again = "Downloading the damaged search model again." if brain._download["damaged"] else (
+                "Downloading the search model. This happens once.")
+            print(f"{again} Press Ctrl+C to skip.", file=sys.stderr)
+            # Another thread can receive the signal of Ctrl+C, and that does not end a join without a limit.
+            while download.is_alive():
+                download.join(0.2)
+        except KeyboardInterrupt:
+            # A normal exit still waits for the downloader's worker threads. Every note write has finished by now.
+            for stream in (sys.stdout, sys.stderr):
+                # A closed pipe must not replace the exit code.
+                with contextlib.suppress(OSError, ValueError):
+                    stream.flush()
+            os._exit(130)
+    if help_text := brain.model_help():
+        print(help_text, file=sys.stderr)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    parser = build_parser(asyncio.run(brain.server.list_tools()))
+    Parser.as_json = "--json" in argv
+    arguments = vars(parser.parse_args(argv))
+    name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
+    confirmed = arguments.pop("_yes", False)
+    try:
+        if name in ("profile", "profile_add"):
+            found = profiles.show() if name == "profile" else profiles.add(**arguments)
+            print(json.dumps(found, ensure_ascii=False) if as_json else render(found))
+            return 0
+        if name in ("completions", "help_json"):
+            about = completions.describe(parser)
+            print(json.dumps(about, ensure_ascii=False, indent=2) if name == "help_json"
+                  else completions.script(arguments["shell"], arguments["name"], about["commands"]))
+            return 0
+        if list(arguments.values()).count("-") > 1:
+            raise ValueError("Only one value can come from standard input.")
+        if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
+            raise ValueError("Enter a file path. Standard input and output are not supported here.")
+        arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
+        result = run(name, arguments, confirmed)
+        print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
+        wait_for_download()
+    except ConfirmationRequired as error:
+        print_error("confirmation_required", str(error), as_json)
+        return 2
+    except (ValueError, RuntimeError, OSError) as error:
+        # A stopped import wraps the conflict that stopped it.
+        if isinstance(error, store.Conflict) or isinstance(error.__cause__, store.Conflict):
+            print_error("conflict", str(error), as_json)
+            return 4
+        print_error("failed", str(error), as_json)
+        # A search that found nothing without the model still has its download running.
+        wait_for_download()
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    except Exception as error:
+        # The message of an unforeseen error could quote a note or a credential.
+        print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
+        return 1
+    if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
+        return 1
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("deleted_before")
+        or name == "mail" and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+    sys.exit(main())

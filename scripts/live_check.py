@@ -37,7 +37,7 @@ HOME = TEMPORARY.name
 os.environ.update(HOME=HOME, BRAIN_CACHE_DIR=f"{HOME}/cache", BRAIN_REPO=REPO)
 for name in ("BRAIN_GH_USER", "GH_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HF_HOME"):
     os.environ.pop(name, None)
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 
 import brain  # noqa: E402
 import portability  # noqa: E402

@@ -13,7 +13,9 @@ from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 arguments = [a for a in sys.argv[1:] if not a.startswith("-")]
-sys.path.insert(0, arguments[0] if arguments else str(Path(__file__).resolve().parents[1]))
+CHECKOUT = Path(arguments[0] if arguments else Path(__file__).resolve().parents[1])
+# Older checkouts hold the program in their root.
+sys.path.insert(0, str(CHECKOUT / "src" if (CHECKOUT / "src").is_dir() else CHECKOUT))
 import brain  # noqa: E402
 
 TOP = 5
@@ -191,6 +193,37 @@ def quality(mode):
         print(f"answers lost from the top {TOP}: {', '.join(lost) or 'none'}")
 
 
+def other_words():
+    """Score other_words.txt by half, and other_words_2.txt as final only. A setting may be chosen on the tune half only."""
+    def read(name):
+        notes, asked = Path(__file__).with_name(name).read_text("utf-8").split("[notes]\n")[1].split("[questions]\n")
+        return ([dict(rows()[0], id=k, text=t) for k, t in (line.split("|") for line in notes.splitlines() if line)],
+                [line.split("|") for line in asked.splitlines() if line])
+
+    (first, asked), (more, later) = read("other_words.txt"), read("other_words_2.txt")
+    seen, found = {}, {}
+    for notes, kind, query, answer in [(first, *q) for q in asked] + [(first + more, *q) for q in later]:
+        seen[kind] = seen.get(kind, 0) + 1
+        half = "held 2" if notes is not first else "tune" if seen[kind] % 2 else "held"
+        ranked = brain.search(notes, query, "", "hybrid", drop_weak=True)[0]
+        found.setdefault((kind[:2], half), []).append(answer in [r["id"] for r in ranked[:TOP]])
+    for (language, half), hits in sorted(found.items()):
+        print(f"other words {language} {half}  recall@{TOP}={sum(hits) / len(hits):.3f}  ({sum(hits)} of {len(hits)})")
+
+
+def triggers():
+    """Count which questions of standing.txt bring up an instruction by meaning, as recall does when no trigger is in the question."""
+    import decisions
+
+    for part in Path(__file__).with_name("standing.txt").read_text("utf-8").split("\n[")[1:]:
+        half, *lines = part.strip().splitlines()
+        found = {True: [], False: []}
+        for trigger, *asked in (line.split("|") for line in lines if line):
+            for wanted, questions in zip((True, False), asked):
+                found[wanted] += [bool(decisions.closeness(q, [trigger], brain.embed)[trigger]) for q in questions.split(";")]
+        print(f"triggers by meaning {half[:-1]}  found={sum(found[True])} of {len(found[True])}  wrong={sum(found[False])} of {len(found[False])}")
+
+
 def speed(count=5000):
     random.seed(count)
     words = sorted({w for r in rows() for w in r["text"].split()})
@@ -224,8 +257,17 @@ def speed(count=5000):
 if __name__ == "__main__":
     assert brain.cached_model(), "The search model is not cached."
     brain.model_state = lambda: "ready"
+    # What the user of this computer chose must not change the numbers. An older version has no such choice.
+    if hasattr(brain, "least_needed"):
+        brain.needed = lambda: dict(brain.NEEDED)
+    if "choices" in sys.modules:
+        sys.modules["choices"].read = lambda *_: {}
     if "--speed" in sys.argv:
         speed()
     else:
         for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)
+        other_words()
+        # Older checkouts match triggers by words only.
+        if (CHECKOUT / "benchmarks/standing.txt").exists():
+            triggers()

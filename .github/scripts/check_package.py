@@ -14,9 +14,8 @@ import tarfile
 import tomllib
 from pathlib import Path
 
-ALLOWED = re.compile(r"package\.json|README\.md|LICENSE|(index|explorer)\.html|pyproject\.toml|uv\.lock|[^/]+\.py|(bin|lib)/[^/]+\.js")
-REQUIRED = {"package.json", "README.md", "LICENSE", "index.html", "explorer.html", "pyproject.toml", "uv.lock"}
-DEV_ONLY = re.compile(r"(test_|check_)[^/]*\.py")
+ALLOWED = re.compile(r"package\.json|(README|CHANGELOG)\.md|LICENSE|pyproject\.toml|uv\.lock|src/((?!test_|check_)[^/]+\.(py|html)|(?:korean|spanish)\.json)|(bin|lib)/[^/]+\.js")
+REQUIRED = {"package.json", "README.md", "CHANGELOG.md", "LICENSE", "src/index.html", "src/clip.html", "src/explorer.html", "src/korean.json", "src/spanish.json", "pyproject.toml", "uv.lock"}
 # Documentation placeholders such as /Users/YOU are not machine paths.
 PRIVATE = {
     "a home directory path": re.compile(rb"/(?:Users|home)/(?!(?:YOU|you)\b)[A-Za-z0-9._-]+"),
@@ -29,12 +28,12 @@ def check_files(files, tracked):
     """files maps tarball paths to bytes. tracked holds the paths Git knows."""
     problems = []
     for name, content in sorted(files.items()):
-        if not ALLOWED.fullmatch(name) or DEV_ONLY.fullmatch(name):
+        if not ALLOWED.fullmatch(name):
             problems.append(f"unexpected file: {name}")
         if name not in tracked:
             problems.append(f"not tracked by Git: {name}")
         problems += [f"{name} contains {label}" for label, pattern in PRIVATE.items() if pattern.search(content)]
-    modules = {name for name in tracked if re.fullmatch(r"[^/]+\.py", name) and not DEV_ONLY.fullmatch(name)}
+    modules = {name for name in tracked if re.fullmatch(r"src/[^/]+\.(py|html)", name)}
     scripts = {name for name in tracked if re.fullmatch(r"(bin|lib)/[^/]+\.js", name)}
     problems += [f"missing file: {name}" for name in sorted((REQUIRED | modules | scripts) - set(files))]
     return problems
@@ -56,8 +55,8 @@ def check_versions(root):
     if any(entry["identifier"] != package["name"] for entry in server["packages"]):
         problems.append("server.json identifier differs from the package name")
     changelog = (root / "CHANGELOG.md").read_text()
-    if not re.search(rf"^## \[{re.escape(version)}\]", changelog, re.MULTILINE):
-        problems.append(f"CHANGELOG.md has no '## [{version}]' section")
+    if not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d\d-\d\d$", changelog, re.MULTILINE):
+        problems.append(f"CHANGELOG.md has no '## [{version}] - YYYY-MM-DD' heading with the day of the release")
     return problems
 
 
