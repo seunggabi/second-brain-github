@@ -3168,7 +3168,7 @@ def captured_sessions(page):
         expect(box.locator("h2")).to_contain_text("(3)")
         one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
         expect(one).to_contain_text("[A message with a possible secret left out]")
-        expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
+        expect(box.get_by_text("was sent to GitHub before, and the note is not there")).to_have_count(1)
         expect(two).to_contain_text("Save it only if you still want it.")
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()

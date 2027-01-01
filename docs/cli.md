@@ -327,6 +327,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
 - An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again. The same holds when the newer note is only in the trash or marked `deprecated`. The answer of `forget`, or of `set_status ID deprecated`, then names the older note in `still_deprecated`, with how to bring it back.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
+- **A captured session that goes on** does not bring its deleted note back by itself. On this computer the hooks remember what they saved. Elsewhere they see in the Git history that the note was there, and the session waits for your decision in the dashboard, with what is new in it. [Some cases are not noticed](hooks.md#after-a-note-was-deleted-for-good), and then the text is saved again.
 
 ## Who changed a note, and why
 

@@ -190,6 +190,7 @@ Intended differences from the first four tools:
 - A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
 - In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once.
 - A captured session that waits on this computer follows its project after a rename. If a new project uses the earlier name by then, you decide about sessions from before it. (#212)
+- A captured session whose note you deleted for good is not saved again by itself when it goes on in a fork of OpenCode or without the record on this computer. It waits for your decision, and a fork saves only its new messages. Run setup again for OpenCode. `docs/hooks.md` names the cases that are not noticed. (#244)
 
 ### Security
 

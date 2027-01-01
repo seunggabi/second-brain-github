@@ -64,6 +64,8 @@ UNSENT_DAYS = 180
 REFUSALS = 3
 # No write takes a day, so a temporary file of that age is from a program that was stopped.
 TEMPORARY_DAYS = 1
+# How the key starts for what came in a session after its first note.
+LATER = "later"
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -1111,7 +1113,7 @@ def take(client, payload, folders):
     else:
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
-    told = set()
+    told, forked = set(), []
     if client == "opencode":
         told = told_in(had)
         if told is None and later and messages:
@@ -1119,6 +1121,13 @@ def take(client, payload, folders):
             # deleted since, so this end only notes them.
             return keep_told(had, map(digest_of, messages))
         told = told or set()
+        if not later:
+            # A fork starts with the messages of the session that it came from.
+            for origin in payload.get("forks") or ():
+                file = session_files(client, dict(session_id=origin))[2].with_suffix(".had")
+                if (marks := told_in(file)) is None:
+                    forked.append(file.stem)
+                told |= marks or set()
         messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
@@ -1130,7 +1139,7 @@ def take(client, payload, folders):
         return
     if later:
         # Under a key of its own, so that the first note, a review or a file that waits stays as it is.
-        key = digest_of("\n".join([key, *messages]))
+        key = LATER + digest_of("\n".join([key, *messages]))
         claim = claim.with_name(f"{key}.saved")
         if taken(claim):
             return
@@ -1144,7 +1153,7 @@ def take(client, payload, folders):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
-        kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
+        kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets), forked=forked,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
         taken_now = told | {*map(digest_of, messages)}
@@ -1170,7 +1179,7 @@ def take(client, payload, folders):
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   cwd=HERE, start_new_session=True)
         with worker.stdin as pipe:
-            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0])).encode())
+            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0], forked=forked)).encode())
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
@@ -1184,12 +1193,32 @@ def end_devin(client, payload, folders):
         prompts(client, payload).unlink(missing_ok=True)
 
 
+def note_id(client, key):
+    """Name the note of a session by the session, never by its text, so that the ID tells nothing of a deleted note."""
+    return hashlib.sha256(f"{client}-session:{key}".encode()).hexdigest()[:32]
+
+
+def deleted_for_good(snapshot, client, key):
+    """Tell whether the note of this session was in the repository and is gone. Git still lists the commits of its file."""
+    if (own := note_id(client, key)) in snapshot.entries:
+        return False
+    try:
+        return bool(store.api(f"repos/{snapshot.repo}/commits?sha={snapshot.head}&path={store.entry_path(own)}&per_page=1"))
+    except (store.Offline, limits.RateLimited):
+        raise
+    except RuntimeError as error:
+        # The notes could be read, so this is a fault of one session and must not hold up the others: see own_fault.
+        raise ValueError("GitHub did not say whether the note of this session was deleted.") from error
+
+
 def save(client, job):
     """Save one capture. Return what left it out, "excluded" or "rules", else None."""
     source = f"{client}-session:{job['key']}"
     if guard.find(source):
         # The digits of a hash can pass for a card number, and then the session would never be saved.
         source = f"{client}-session:{job['key'].translate(str.maketrans('0123456789', 'ghijklmnop'))}"
+    # The key of a later note comes from its messages, so its ID may not.
+    own = None if job["key"].startswith(LATER) else note_id(client, job["key"])
     claim = home() / "hooks" / f"{job['key']}.saved"
     unsent = claim.with_suffix(".unsent")
     # Read once: a commit that is refused and tried again in this run did not arrive.
@@ -1212,7 +1241,7 @@ def save(client, job):
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
-        if any(r.get("source") == source for r in snapshot.entries.values()):
+        if own in snapshot.entries or any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
         # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
@@ -1226,7 +1255,12 @@ def save(client, job):
             return "rules", {}
         if sent:
             return "ask", {}
-        row = {**store.new_entry(job["text"], job["project"], source=source),
+        # Last, because it asks GitHub. The original format has no notes of their own and no trash.
+        if not job.get("approved") and snapshot.format == 2 and any(
+                deleted_for_good(snapshot, client, k) for k in (job["key"], *job.get("forked", ())) if not k.startswith(LATER)):
+            return "ask", {}
+        new = store.new_entry(job["text"], job["project"], source=source)
+        row = {**new, "id": own or new["id"],
                "tags": ["auto-capture"],
                "status": "draft"}
         return None, {row["id"]: row}
@@ -1236,6 +1270,8 @@ def save(client, job):
         with store.checked(sending):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
         if result == "ask":
+            # The page then tells why this one waits.
+            note(unsent, sent=True)
             return to_review(unsent)
         if result == "wait":
             claim.unlink(missing_ok=True)
@@ -1514,7 +1550,7 @@ def send_unsent():
                     continue
                 if may:
                     saving = True
-                    save(client, dict(text=item["text"], project=item["project"], key=file.stem))
+                    save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", [])))
                     refusals = 0
             except Exception as error:
                 # Once for all sessions, because the log starts again when it is full, and then what was removed is forgotten.
@@ -1674,7 +1710,7 @@ def settle(key, text=None):
     if text is not None:
         try:
             # An exclusion or a rule can arrive after the checks above, and the text must stay.
-            if left := save(item["client"], dict(text=text.strip(), project=project, key=key)):
+            if left := save(item["client"], dict(text=text.strip(), project=project, key=key, approved=True)):
                 raise ValueError(refusal[left])
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.

@@ -51,6 +51,24 @@ Without a connection, or when GitHub refuses, the checked extract stays on this 
 - **With a full disk** the session is saved as usual, but no copy waits if that fails. `hooks.log` says so.
 - **After a forced stop** a temporary file named `tmp` and 8 more characters can stay in the same folder. It can hold the same text, and the next `start` or save removes it once it is a day old.
 
+## After a note was deleted for good
+
+A session can go on after you [deleted its note for good](cli.md#empty-the-trash), also in a fork or on another computer.
+
+- **How it is noticed:** this computer keeps a record of each session it saved. Without it, one more request asks GitHub whether the file of the note is in the Git history. If it is there and the note is not, nothing is saved, and the session waits for your decision in the dashboard, also with review off. You see what is new in it and can remove the rest.
+- **No mark stays for a deleted note.** The file name of a captured note comes from the client and a hash of the session ID, never from the text. Only the Git history still has it, and that has the text too.
+- **A fork in OpenCode** saves only the messages that the session it came from did not save before. If this computer has no record of that session, it asks GitHub in the same way. Run setup again after the update, because the plugin of an earlier version does not name that session.
+
+The text is saved again in these cases, because nothing tells that it was deleted:
+
+- The note was captured by a version before this one, and the record on this computer is gone.
+- The Git history was erased, or the notes were moved to another repository, and the record is gone.
+- A fork on another computer, or after 180 days, holds messages from a note that starts with `Later messages`. A name for that note could only come from its text, and a short text could be guessed from it.
+- A fork in another client. It is a session of its own, and the hooks do not know where it came from.
+- The repository has the original format, without a trash and a file for each note, and the record is gone.
+
+If that happens, delete the note again. To keep a project out for good, [leave it out](#leave-projects-out).
+
 ## Review before saving
 
 Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Settings** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
@@ -74,7 +92,7 @@ Turn recall on with `setup --recall-in gemini,copilot,devin,opencode` (any of th
 
 - **No capture in Gemini CLI and Copilot:** their pages do not describe the format of a transcript, so there is nothing that could be read safely.
 - **OpenCode** has no command hooks, so setup writes a small plugin that starts `hook.py`. It adds the notes to each new session, and again after a compaction, with `ctx.session.synthetic`. It does not start an answer. Subagent sessions get no notes and are not captured. Your first message does not wait for the notes, so a message sent at once may be answered without them.
-- **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, what came later goes into a second note that starts with `Later messages`. The first note stays as it is. For a session that was saved before this version, the first such end only notes its messages and saves nothing. As in every note, only the last three messages are kept, and very short ones wait until there is more. A fork that still has the same last messages makes no second note, but one of a session with a second note can be saved twice. A session that you delete before is not saved.
+- **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, what came later goes into a second note that starts with `Later messages`. The first note stays as it is. For a session that was saved before this version, the first such end only notes its messages and saves nothing. As in every note, only the last three messages are kept, and very short ones wait until there is more. A fork saves only what the session it came from did not save, as [described above](#after-a-note-was-deleted-for-good). A session that you delete before is not saved.
 - **Text that counts as typed in OpenCode:** the user messages of the session. Text that a command or another plugin sends as your message is among them, because OpenCode does not mark it.
 - **A session that moved to another folder** in OpenCode is not saved, because its messages name no folder.
 - **When Devin saves:** its events name no transcript. So each prompt is checked at once, and only what capture would save of the last 3 messages stays in `~/.second-brain-github/hooks`, readable only for your account. A message with a secret is never written. The file goes when the session ends or you use `--no-capture`. If Devin reported no end, the next session of any client with these hooks removes it once it is a week old. Uninstall names what is left and asks. Cloud sessions of Devin report none, so they are not saved.
