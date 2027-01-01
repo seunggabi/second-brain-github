@@ -1492,6 +1492,10 @@ class UnsentTest(HookTest):
         self.config("{}")
         with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
             hook.send_unsent()
+        # Nor is a fault of the repository that is found only while the commit is made, such as the original format.
+        with patch.object(store, "entry_path", side_effect=ValueError("The original format is full (950 KB).")):
+            hook.send_unsent()
+        self.assertEqual((len(self.kept()), [hook.refused_at(f) for f in self.kept()]), (1, [0]))
         with patch.dict(os.environ, BRAIN_REPO=""):
             hook.note(*self.kept(), repo="")
             hook.send_unsent()
@@ -1586,12 +1590,14 @@ class UnsentTest(HookTest):
 
     def test_a_rule_for_either_name_of_a_renamed_project_counts(self):
         rules = self.home / ".second-brain-github" / "sources.json"
-        for name in ("acme", "acme-new"):
+        # Only the new name: the user may have renamed it there too, so nothing is saved or lost without them.
+        for name, left in (("acme", 0), ("other", 0), ("acme-new", 1)):
             self.offline(name)
             self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
             rules.write_text(json.dumps(dict(allow=[f"claude:{name}"])))
             hook.send_unsent()
-            self.assertEqual((self.saved(), self.kept()), ([], []))
+            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], left))
+            self.assertEqual(self.log().count("only under the new name"), left)
             self.config("{}")
             rules.unlink()
 
@@ -1638,6 +1644,28 @@ class UnsentTest(HookTest):
             os.utime(file.with_suffix(".saved"), (1, 1))
             self.offline("s3")
             self.assertEqual((len(self.kept()), file.exists()), (1, False))
+
+    def test_a_refusal_in_the_future_does_not_count(self):
+        self.offline()
+        for at, counts in ((5, 5), (time.time() + 9999, 0), ("x", 0), (None, 0)):
+            hook.note(*self.kept(), refused=at)
+            self.assertEqual(hook.refused_at(*self.kept()), counts)
+
+    def test_a_refusal_does_not_mark_the_text_of_a_later_end(self):
+        self.offline()
+        [file] = self.kept()
+        real, seen = hook.save, []
+
+        def save(client, job):
+            try:
+                real(client, job)
+            finally:
+                # The claim is free again, and the session ends once more.
+                seen.append((file.with_suffix(".saved").exists(), hook.refused_at(file) > 0))
+                file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "refused"}))
+        with patch.object(hook, "save", save), patch.object(hook.guard, "check", side_effect=ValueError("no")):
+            hook.send_unsent()
+        self.assertEqual((seen, hook.refused_at(file)), ([(False, True)], 0))
 
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
