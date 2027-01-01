@@ -95,6 +95,17 @@ class ActionTest(RepositoryTest):
     def load(self, query="", project="", tag="", mode="hybrid"):
         return self.call("load", query=query, project=project, tag=tag, mode=mode)
 
+    def test_the_list_can_leave_out_tasks_or_only_done_ones(self):
+        ids = {t: self.save(t, tags=tags, task=task) for t, tags, task in (
+            ("note", (), False), ("open", (), True), ("finished", (), True), ("choice", ("decision",), True))}
+        for text in ("finished", "choice"):
+            brain.move_task(ids[text], "done")
+        found = lambda kind, **more: {r["text"] for r in self.call("load", query="", project="", tag="", mode="keyword", kind=kind, **more)["rows"]}
+        # A decision with an outcome is a finished task to the store, and still a decision to the reader.
+        self.assertEqual((found("no_tasks"), found("no_done")), ({"note", "choice"}, {"note", "open", "choice"}))
+        self.assertEqual((found(""), found("task")), (set(ids), {"open", "finished"}))
+        self.call("load", 400, query="", project="", tag="", mode="keyword", kind="no_such")
+
     def save(self, text, project="a", tags=(), due="", task=False):
         return self.call("save", text=text, project=project, tags=list(tags), due=due, task=task)["id"]
 

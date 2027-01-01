@@ -1273,15 +1273,27 @@ def count_recalls(snapshot, results):
                 activity.count_recalled(path, ids, snapshot.entries)
 
 
+def recall_figures(snapshot, rows, counts):
+    """Count the recalls of these notes on this computer, None when counting is turned off, and those that another note replaced."""
+    # As in settle, also a link from a note in the trash keeps the replaced one out.
+    targets = {key for r in snapshot.entries.values() for key in supersedes(r)}
+    return dict(recalls=None if counts is None else sum(counts.get(r["id"], 0) for r in rows),
+                replaced=sum(r["id"] in targets and r["status"] == "deprecated" for r in rows))
+
+
 def most_recalled(limit=10, project=""):
-    """List the notes that recall returned most often on this computer. counting is false when it is turned off."""
+    """List the notes that recall returned most often on this computer. counting is false when it is turned off.
+
+    recalls and replaced are about all notes that this list may name, not only those in it.
+    """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
     snapshot, counts = store.load(), activity.recalled(store.recalls_path())
     project, notes = named_project(snapshot, project), organize.permitted(snapshot)
-    rows = [notes[k] for k in counts or {} if k in notes and in_project(notes[k], project)]
-    rows = sorted(rows if project else unarchived(snapshot, rows), key=lambda r: -counts[r["id"]])
-    return dict(counting=counts is not None, notes=[dict(
+    allowed = [r for r in notes.values() if in_project(r, project)]
+    allowed = allowed if project else unarchived(snapshot, allowed)
+    rows = sorted((r for r in allowed if counts and r["id"] in counts), key=lambda r: -counts[r["id"]])
+    return dict(counting=counts is not None, **recall_figures(snapshot, allowed, counts), notes=[dict(
         id=r["id"], title=organize.title(r), project=r["project"], recalls=counts[r["id"]], **store.mark(r)) for r in rows[:limit]])
 
 
