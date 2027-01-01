@@ -1731,6 +1731,10 @@ class ProjectTest(RepositoryTest):
             [left] = leave(new)["still_deprecated"]
             self.assertEqual((left["id"], brain.recall("opens", project="p")["results"]), (old, []))
             self.assertEqual(f"unlink {new} and {old}" in left["next_step"], unlinked)
+            if unlinked:
+                # Another change does not say it again. The same call after a lost answer does.
+                self.assertNotIn("still_deprecated", brain.move_task(new, "todo"))
+                self.assertEqual(outdated(new)["still_deprecated"], [left])
             self.assertIn(f"set the status of {old} to active", left["next_step"])
             if unlinked:
                 brain.unlink(new, old)
@@ -1753,12 +1757,15 @@ class ProjectTest(RepositoryTest):
         self.assertNotIn("still_deprecated", brain.forget(pair("elsewhere")[1]))
         old, new = pair()
         brain.update(old, tags=["in-project:client"])
+        again = lambda: (brain.set_status(new, "active"), outdated(new))[1]
         self.hooks(exclude=["client"])
         self.assertNotIn("still_deprecated", outdated(new))
         self.hooks(unknown=1)
-        self.assertEqual(outdated(new)["status"], "deprecated")
+        self.assertEqual(again()["status"], "deprecated")
         self.hooks()
-        self.assertEqual([k["id"] for k in outdated(new)["still_deprecated"]], [old])
+        self.assertEqual([k["id"] for k in again()["still_deprecated"]], [old])
+        # A note that was outdated already still names it when it is deleted.
+        self.assertEqual([k["id"] for k in brain.forget(new)["still_deprecated"]], [old])
 
     def both_ways(self, source, target, apply=False):
         """Return (result or None, error) of the MCP tool, after the command line gave the same answer."""

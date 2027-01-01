@@ -2,9 +2,11 @@ import ast
 import contextlib
 import contextvars
 import io
+import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -705,12 +707,52 @@ class ActionTest(RepositoryTest):
                     self.assertEqual(self.client.get("/").text.count(">Save memory<"), 1, text)
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
-        self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))
+        for language in dashboard.LANGUAGES:
+            self.assertEqual(first.findall(dashboard.translated(source, language)), first.findall(source), language)
+
+    def test_the_cookie_chooses_among_the_languages(self):
+        with TemporaryDirectory() as folder, patch.object(dashboard, "PAGE", Path(folder, "index.html")):
+            dashboard.PAGE.write_text('<html lang="en">', "utf-8")
+            for code, name in (("ko", "korean.json"), ("es", "spanish.json")):
+                words = dict(page={'<html lang="en">': f'<html lang="{code}">'}, server={})
+                Path(folder, name).write_text(json.dumps(words), "utf-8")
+            for cookie, shown in (("ko", "ko"), ("es", "es"), ("fr", "en"), ("../es", "en"), ("spanish", "en"), ("", "en")):
+                self.client.cookies.set("brain_lang", cookie)
+                self.assertEqual(self.client.get("/").text, f'<html lang="{shown}">', cookie)
+
+    def test_spanish_has_every_text_that_korean_has(self):
+        # The Korean checks find what is missing or no longer in the page, so Spanish only has to match them.
+        korean, spanish = (json.loads(dashboard.PAGE.with_name(name).read_text("utf-8")) for name in ("korean.json", "spanish.json"))
+        signs = lambda text: (sorted(re.findall(r"\{\d\*?\}", text)), len(re.findall(r"\{\{[^{}]*\}\}", text)))
+        for part in ("page", "server"):
+            self.assertEqual(sorted(set(korean[part]) ^ set(spanish[part])), [], part)
+            for english, words in spanish[part].items():
+                self.assertEqual(signs(words), signs(korean[part][english]), english)
+                # Left in English: the whole text, or a word that Spanish and the script do not have.
+                if english not in ("Obsidian", "Notion") and "sources[i]" not in english:
+                    self.assertNotEqual(words, english)
+                self.assertNotRegex(re.sub(r"\$\{[^{}]*\}", "", words), r"(?<![\w./_-])(the|and|are|you|your|with|which|this|that|of|not|from|will|can|is)(?![\w/_-])")
+                if part == "page" and english[0] in "'`\"":
+                    self.assertEqual((words[0], words[-1]), (english[0], english[-1]), english)
+                if part == "page":
+                    for sign in "'\"`<>":
+                        if korean[part][english].count(sign) == english.count(sign):
+                            self.assertEqual(words.count(sign), english.count(sign), english)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_script_can_be_read_in_every_language(self):
+        # One wrong sign in a text stops the whole page.
+        for language, name in itertools.product(dashboard.LANGUAGES, ("index.html", "clip.html")):
+            page = dashboard.translated(dashboard.PAGE.with_name(name).read_text("utf-8"), language)
+            self.assertIn(f'<html lang="{language}">', page)
+            for script in re.findall(r"<script[^>]*>(.*?)</script>", page, re.S):
+                done = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                self.assertEqual(done.returncode, 0, (language, name, done.stderr[:500]))
 
     def test_every_error_with_a_value_has_korean_words(self):
         words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
         missing = {}
-        for name in ("brain", "dashboard", "decisions", "digest", "guard", "links", "organize", "overview", "portability", "preferences", "projects", "proposals",
+        for name in ("brain", "choices", "dashboard", "decisions", "digest", "guard", "links", "organize", "overview", "portability", "preferences", "projects", "proposals",
                      "sources", "store", "tasks", "trash", "weekly"):
             tree = ast.parse(dashboard.PAGE.with_name(f"{name}.py").read_text("utf-8"))
             raised = [n.exc for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)]

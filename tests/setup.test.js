@@ -537,11 +537,12 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   fs.writeFileSync(log, "x");
   // A choice such as automatic links must not come back unseen with the next setup.
   fs.writeFileSync(box.file(".second-brain-github", "links.json"), "{}");
+  fs.writeFileSync(box.file(".second-brain-github", "choices.json"), "{}");
   const work = box.file(".second-brain-github", "profiles", "work");
   fs.mkdirSync(path.join(work, "hooks"), { recursive: true });
   fs.writeFileSync(path.join(work, "hooks", "session.json"), "{}");
   const said = box.ok(["uninstall", "--yes"]);
-  assert.match(said, /hooks\.log[^]*links\.json[^]*kept/);
+  assert.match(said, /choices\.json[^]*hooks\.log[^]*links\.json[^]*kept/);
   // The settings and unsaved sessions of a profile are named too.
   assert.match(said, / 1 files of automatic memory/);
   assert(said.includes(`\n  ${work}\n`), said);
@@ -731,8 +732,18 @@ test("--no-capture turns capture off and leaves recall on", (t) => {
   box.ok(["--yes"]);
   assert.deepEqual(files.map((file) => fs.existsSync(file)), [true, true, true]);
   assert.match(box.ok(["uninstall", "--dry-run"]), /3 files of automatic memory, which may hold sessions that are not saved yet/);
+  const review = box.file(".second-brain-github", "profiles", "work", "hooks", "d.review");
+  fs.writeFileSync(review, "{}");
+  fs.writeFileSync(box.file(".second-brain-github", "hooks.log"), "2027-01-01T00:00:00+00:00 claude save A session of 2026-06-01 that could not be saved was removed, because more than 20 wait.\n");
+  const told = box.ok(["doctor"]);
+  assert.match(told, /note {2}1 captured session was given up/);
+  assert.match(told, /note {2}3 captured sessions wait on this computer to be saved/);
+  assert.match(told, /note {2}1 captured session waits on this computer for your decision in the dashboard/);
+  for (const file of [review, box.file(".second-brain-github", "hooks.log")]) fs.rmSync(file);
   box.ok(["--yes", "--no-capture"]);
   assert.deepEqual(files.map((file) => fs.existsSync(file)), [false, false, true]);
+  files.forEach((file) => fs.rmSync(file, { force: true }));
+  assert.doesNotMatch(box.ok(["doctor"]), /captured session/);
   assert.deepEqual(events(), ["sessionStart"]);
   assert.equal(box.run(["--yes", "--capture", "--no-capture"]).code, 1);
 });

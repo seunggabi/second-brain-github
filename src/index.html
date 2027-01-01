@@ -34,6 +34,8 @@ code{font:.92em ui-monospace,monospace;background:var(--tint);color:var(--tint-i
 input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:inherit;border-radius:8px}
 button{min-width:44px}
 :lang(ko){word-break:keep-all}
+/* Spanish words are longer, so each filter gets room for them. */
+:lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters button{grid-row:auto;grid-column:auto}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 textarea{resize:vertical;display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -405,7 +407,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <h1 tabindex="-1">Settings</h1>
 <section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
 <div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
+<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option><option value="es" lang="es">Español</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
@@ -456,7 +458,7 @@ const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeat
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
-  unchanged_for_a_year:'Not changed for a year', may_have_changed:'You said that it changes over time, and it is old by now',
+  unchanged_for_a_year:'Not changed for a year', unchanged_for_long:'Not changed for as many days as you set', may_have_changed:'You said that it changes over time, and it is old by now',
   likely_to_change:'Its words name a price, a version, a plan or a day that has probably changed or passed'}
 const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
 const PURGING = 'It cannot be restored here afterwards. Digests made from it stay hidden. Its text stays in the Git history of your repository, and in clones, exports and backups.'
@@ -880,8 +882,16 @@ function keep(redraw) {
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
     : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
     : id ? `[data-id="${CSS.escape(id)}"]` : 'button'
+  const own = old.closest('[data-card]')?.dataset.card, press = old.dataset.press, words = old.textContent
   redraw()
-  if (!old.isConnected) (box.querySelector(same) || heading()).focus()
+  if (old.isConnected) return
+  const inCard = css => own && box.querySelector(`[data-card="${own}"] ${css}`)
+  let found = box.querySelector(same)
+  // The same button for the next date of a repeating task would finish another one.
+  if (press === 'move-done' && found?.textContent !== words) found = null
+  // A list of tasks that closed gives its place to its button, a choice that is gone to Move. What is hidden takes no focus.
+  const next = [found, ['first', 'wait-for'].includes(press) && inCard('[data-press="wait"]'), inCard('summary')].find(n => n?.offsetParent)
+  ;(next || heading()).focus()
 }
 
 // ---- what this browser keeps ----
@@ -1101,6 +1111,7 @@ async function captured(given) {
     const text = el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
     return el('li', {}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
+      c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
       c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded.') : text, told(),
       el('div', {className:'row'}, !c.excluded && button('Save as a draft', change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
@@ -1654,7 +1665,7 @@ async function projectPlan(box, action, fields, now, told, done) {
   const apply = button('Apply', async () => {
     apply.disabled = true
     say('Saving…')
-    try { done(await write(action, {...fields, apply:true})) } catch (error) {
+    try { done(await write(action, {...fields, apply:true, ...('target_exists' in report && {target_exists:report.target_exists})})) } catch (error) {
       apply.disabled = false
       say((lost(error) ? 'It may have been saved. ' : '') + sentence(error))
     }
@@ -2000,7 +2011,7 @@ async function week() {
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
       el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
-        links.length > 1 && el('label', {}, el('input', {type:'checkbox', checked:chosenPairs.has(p.key), aria:{label:`Choose ${title(p.source)} and ${title(p.target)}`}, onchange:event => event.target.checked ? chosenPairs.add(p.key) : chosenPairs.delete(p.key)}), ' Choose')))),
+        links.length > 1 && el('label', {className:'check'}, el('input', {type:'checkbox', checked:chosenPairs.has(p.key), aria:{label:`Choose ${title(p.source)} and ${title(p.target)}`}, onchange:event => event.target.checked ? chosenPairs.add(p.key) : chosenPairs.delete(p.key)}), ' Choose')))),
     ...links.length > 1 ? [button('Link the chosen pairs', event => picked().length ? accept(picked())(event) : say('Choose at least one pair.'))] : [],
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
       found.night !== undefined && el('li', {}, night(found.night)),
@@ -2178,11 +2189,14 @@ function board() {
   const shown = filteredTasks(), filtered = $('task-words').value.trim() || $('task-project').value || $('task-tag').value
   $('task-clear').hidden = !filtered
   $('task-count').textContent = filtered ? `${shown.length} of ${data.tasks.length} tasks` : data.tasks.length === 1 ? '1 task' : data.tasks.length + ' tasks'
+  // The cards are drawn again, so what the user opened or chose on one is read first. It can be in any column.
+  const was = new Map([...box.querySelectorAll('.card')].map(c => [c.dataset.card, {menu:c.querySelector(':scope>details').open, pick:c.querySelector('select')?.value}]))
+  const draw = note => card(note, was.get(note.id))
   for (const state in STATES) {
     const own = shown.filter(t => t.task === state), place = box.querySelector(`[data-state="${state}"]`), cards = place.querySelector('.cards')
     place.hidden = state === 'done' && $('task-done').checked
     place.querySelector('h2 span').textContent = own.length
-    if (own.length) grow(cards, own, card, 20, Math.max(20, +cards.dataset.shown || 0))
+    if (own.length) grow(cards, own, draw, 20, Math.max(20, +cards.dataset.shown || 0))
     else {
       cards.dataset.shown = 0
       cards.replaceChildren(el('small', {}, filtered ? 'No task here matches.' : 'No tasks here.'))
@@ -2227,17 +2241,18 @@ $('task-clear').onclick = () => {
   $('task-words').focus()
 }
 
-function card(note) {
+function card(note, was = {}) {
   const targets = Object.keys(STATES).filter(s => s !== note.task)
-  return el('article', {className:'card', draggable:true, data:{card:note.id},
+  const menu = el('details', {open:!!was.menu}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
+    targets.map(s => el('button', {type:'button', data:{press:'move-' + s}, onclick:() => { menu.open = false; move(note, s, true) }},
+      s === 'done' ? finishing(note).label : STATES[s])))
+  return el('article', {className:'card', draggable:true, data:{card:note.id, row:note.id},
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
-    item(note), labels({...note, task:null}), waiting_for(note),
-    el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
-      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))), upkeep(note, 'board'))
+    item(note), labels({...note, task:null}), waiting_for(note, was.pick), menu, upkeep(note, 'board'))
 }
 
 /* What a task waits for. The list of other tasks is made on demand, because it can be long. */
-function waiting_for(note) {
+function waiting_for(note, picked) {
   const change = (action, target, message) => async event => {
     event.target.disabled = true
     try {
@@ -2252,17 +2267,26 @@ function waiting_for(note) {
     }
   }
   const short = shorten(note.text, 60), box = el('div', {className:'waits'})
-  const choose = () => {
-    const others = data.tasks.filter(t => t.id !== note.id && t.task !== 'done' && t.status !== 'deprecated' && !note.waits.some(w => w.id === t.id))
-    if (!others.length) return say('There is no other open task.')
-    const pick = el('select', {aria:{label:'Task that comes first'}}, others.map(t => new Option(shorten(t.text, 60), t.id)))
-    ask.replaceWith(pick, button('Wait for it', event => change('link', pick.value, 'Added.')(event)))
-    pick.focus()
+  const others = () => data.tasks.filter(t => t.id !== note.id && t.task !== 'done' && t.status !== 'deprecated' && !note.waits.some(w => w.id === t.id))
+  const choose = (list, value) => {
+    const pick = el('select', {data:{press:'first'}, aria:{label:'Task that comes first'}}, list.map(t => new Option(shorten(t.text, 60), t.id)))
+    if (value) pick.value = value
+    ask.replaceWith(pick, el('button', {type:'button', data:{press:'wait-for'}, onclick:event => change('link', pick.value, 'Added.')(event)}, 'Wait for it'))
+    return pick
   }
-  const ask = el('button', {type:'button', className:'link', onclick:choose, aria:{label:'Wait for another task: ' + short}}, 'Wait for another task')
+  const ask = el('button', {type:'button', className:'link', data:{press:'wait'}, aria:{label:'Wait for another task: ' + short}, onclick:() => {
+    const list = others()
+    if (!list.length) return say('There is no other open task.')
+    choose(list).focus()
+  }}, 'Wait for another task')
   box.append(...note.waits.map(w => el('div', {}, el('small', {}, w.open ? 'Waits for' : 'Waited for, no longer open'), item(w),
     el('button', {type:'button', className:'link', onclick:change('unlink', w.id, 'It no longer waits for that task.'), aria:{label:`Stop waiting for: ${shorten(w.text, 60)}`}}, 'Stop waiting'))),
     note.task !== 'done' ? ask : '')
+  // A choice that is no longer offered closes the list, so that no other task takes its place unseen.
+  if (picked && note.task !== 'done') {
+    const list = others()
+    if (list.some(t => t.id === picked)) choose(list, picked)
+  }
   return box
 }
 
@@ -2273,8 +2297,9 @@ async function move(note, state, focus) {
     // A refresh may have replaced the list while the write was running.
     const current = data.tasks.find(t => t.id === note.id)
     if (current) current.task = to
-    board()
-    if (focus) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
+    keep(board)
+    // The user may be somewhere else by now, such as in the field for a new task.
+    if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   }
   const once = state === 'done' && repeating(note) && finishing(note)
   place(once ? 'todo' : state)
@@ -2380,6 +2405,9 @@ function whatsNew() {
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
   search_least_meaning:'Least closeness in meaning for a search, in percent (10 to 60)', search_least_letters:'Least part of shared letters for a search, in percent (20 to 100)',
+  snippet_length:'Most characters that a result quotes from its note (100 to 1000)', old_note_days:'Days without a change after which a note counts as old (90 to 1095)',
+  decision_review_days:'Days until the first suggested review of a decision (1 to 365)',
+  trigger_least_meaning:'Least closeness in meaning that brings up a standing instruction, in percent (30 to 100)', burst_notes:'Notes within 10 minutes after which the next ones of AI clients wait for you (10 to 60)',
   set_clear_dates:'Set the one later day in the text of a new note as its due date',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
   include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
@@ -2388,6 +2416,8 @@ const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
 const SETTING_WARNINGS = {
   auto_link_confidence:from => `Link notes that are at least ${from}% close in meaning without asking? This happens when the dashboard starts, with at most 50 links each time. Each link says so and can be removed.`,
+  trigger_least_meaning:(least, now) => now === null ? '' : `Bring up standing instructions from ${least}% closeness in meaning? More of them then come up for questions that they do not fit.`,
+  burst_notes:(most, now) => now === null ? '' : `Let ${most} notes within 10 minutes through before the next ones of AI clients wait for you?`,
   review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
   review_captures:() => 'Save captured sessions from now on without asking you first?',
   include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
@@ -2426,7 +2456,7 @@ async function preferred(given) {
     // A comma separates the entries here, so a list with one inside would come back cut apart.
     const whole = Array.isArray(value) && value.some(entry => entry.includes(','))
     input.readOnly = whole
-    const told = el('p', {className:'error', role:'alert'}, problem || '')
+    const told = el('p', {className:'error', role:'alert'}, problem ? worded(problem) : '')
     const save = async (fields, event) => {
       event.target.disabled = true
       told.textContent = ''
@@ -2435,7 +2465,7 @@ async function preferred(given) {
         if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
         let done = await write('set_setting', {name, seen:value, ...fields})
         if (!done.applied) {
-          const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
+          const warning = SETTING_WARNINGS[name]?.(done.new, value, done) || done.note && worded(done.note)
           if (warning && !confirm(warning)) return
           done = await write('set_setting', {name, seen:value, ...fields, apply:true})
         }
@@ -3994,7 +4024,7 @@ $('detail').oncancel = event => { event.preventDefault(); close(event) }
 // The server puts the words of the chosen language into the page. A cookie reaches it, and holds for each port of the dashboard.
 $('language').value = document.documentElement.lang
 $('language').onchange = event => {
-  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Strict`
+  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Lax`
   location.reload()
   // The reader can still choose to stay on the page as it is.
   event.target.value = document.documentElement.lang

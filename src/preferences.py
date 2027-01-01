@@ -7,7 +7,10 @@ import json
 from typing import NamedTuple
 
 import brain
+import choices
 import dates
+import decisions
+import digest
 import hook
 import links
 import phone
@@ -42,6 +45,7 @@ TURNED_OFF = lambda old, new: new is False
 FALLS_BACK = "This profile has no rules of its own after this, so the rules of the base profile apply again."
 CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
 UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
+LOST = "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults."
 UNSEEN = object()
 
 
@@ -97,10 +101,26 @@ def counted(found):
     return dict(count=found["count"], left=found["left"])
 
 
+def number(name, default, about, looser=lambda old, new: False, file=choices.path, ranges=choices.RANGES):
+    low, high = ranges[name]
+
+    def read():
+        choices.load(file)
+        return choices.read(file, ranges).get(name, default)
+
+    def check(value):
+        try:
+            choices.load(file)
+        except ValueError:
+            return dict(note=LOST)
+        return {}
+    # Without the stored value nobody knows whether the new one is looser.
+    return Setting(default, f"{low} to {high}", read, lambda value: choices.write(file, ranges, name, value),
+                   lambda old, new: old is None or looser(old, new), check, about=about)
+
+
 def search_setting(name, about):
-    low, high = search_text.RANGES[name]
-    return Setting(search_text.NEEDED[name], f"{low} to {high}", lambda: search_text.needed()[name],
-                   lambda value: search_text.set_needed(name, value), lambda old, new: False, about=about)
+    return number(name, search_text.NEEDED[name], about, file=search_text.needed_file, ranges=search_text.RANGES)
 
 
 def ranking():
@@ -126,6 +146,16 @@ TABLE = dict(
                                  lambda old, new: new > 0 and not 0 < (old or 0) <= new),
     search_least_meaning=search_setting("meaning", "A note without the words of the query is found from this closeness in meaning, so a higher number gives fewer and closer results."),
     search_least_letters=search_setting("letters", "A note is also found when it shares this part of the letters of the query, so a higher number forgives fewer other spellings."),
+    snippet_length=number("snippet_length", search_text.SNIPPET, "A result of recall and Ask quotes at most this many characters of its note."),
+    old_note_days=number("old_note_days", digest.STALE_DAYS["unchanged"],
+                         "A note that nobody changed for this many days counts as old, unless it says itself how long it holds."),
+    decision_review_days=number("decision_review_days", decisions.FIRST_REVIEW,
+                                "The first review of an open decision suggests to look again after this many days. Each later one suggests half of the time before."),
+    trigger_least_meaning=number("trigger_least_meaning", round(decisions.TRIGGER_SIMILARITY * 100),
+                                 "Without its trigger words in the question, a standing instruction comes up from this closeness in meaning. "
+                                 "A lower number brings up more that do not fit, and at 100 nearly only the words count.", lambda old, new: new < old),
+    burst_notes=number("burst_notes", digest.BURST_NOTES,
+                       "When this many notes were saved within 10 minutes, the next ones of AI clients wait for your review.", lambda old, new: new > old),
     set_clear_dates=Setting(False, ON_OFF, dates.sets_due, dates.set_due, lambda old, new: False,
                             about="When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
@@ -141,7 +171,7 @@ TABLE = dict(
                          source_rules, allow_sources, ALWAYS, check_sources, lambda: profiles.home() / "sources.json", private=True),
 )
 
-SEARCH = dict(search_least_meaning=search_text.RANGES["meaning"], search_least_letters=search_text.RANGES["letters"])
+NUMBERS = dict(choices.RANGES, search_least_meaning=search_text.RANGES["meaning"], search_least_letters=search_text.RANGES["letters"])
 
 
 def is_list(name):
@@ -218,7 +248,7 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         if name == "versions_kept" and not store.FEWEST_VERSIONS <= wanted <= store.VERSIONS_KEPT or (
                 name == "trash_days" and not 0 <= wanted <= trash.LONGEST) or (
                 name == "auto_link_confidence" and wanted and not links.LOWEST <= wanted <= 100) or (
-                name in SEARCH and not SEARCH[name][0] <= wanted <= SEARCH[name][1]):
+                name in NUMBERS and not NUMBERS[name][0] <= wanted <= NUMBERS[name][1]):
             raise ValueError(invalid)
         found = setting.check(wanted)
         if is_list(name):
@@ -230,4 +260,7 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
             # Only the trash says what it did.
             if name == "trash_days":
                 found = written
+            # The question whether to lose the other numbers is answered.
+            elif name in NUMBERS:
+                found = {}
     return dict(shown(name), applied=done, **({} if done else dict(new=wanted)), **found)

@@ -130,7 +130,7 @@ Without `--apply` each command only shows what it would change.
   - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
   - **Undo** takes everything back, also standing instructions and digests, and it [stays possible later](#large-changes-in-the-dashboard). If a delete stops on the way, delete the project again to go on.
   - Only `hooks.json` of this computer is checked. Change it on your other computers first.
-- An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
+- An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again. While a rename of it is half done, the notes left under the old name count as archived too. Run the same rename again to finish it. After that the old name is free: a note that you save or import under it, with any date, is in a project of its own. A backup from the middle of a rename brings this state along. So can a program of an older version that finishes the rename and then saves a note under the old name. To see its notes, finish the rename, or open the old name with `set_project NAME --no-archived --apply`.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
 
@@ -142,7 +142,7 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 - Each undo takes back only its own change. Another import of the same file, and a later rename or merge, stay. When a later change moved the same notes on, undo that one first. After a move to another project and back, only the last move can be undone: for the first one the notes have moved again.
 - A note that somebody moved to another project since then stays where it is, and an imported note that changed since then stays too. After a rename, merge or delete, a note goes back with the edits that were made in it since then.
 - When the project comes back out of one that the session hooks leave out, the undo is refused until `hooks.json` leaves out the old name too. This does not apply if the notes were open to the hooks before the change.
-- A project that was archived is archived again. If its description cannot come back, the undo is refused, because its notes would then show in every search. When notes leave an archived project, the preview and the answer say so. This also counts for an undo that stops halfway: until you go on, searches can find the notes that are not archived again yet.
+- A project that was archived is archived again. If its description cannot come back, the undo is refused, because its notes would then show in every search. When notes leave an archived project, the preview and the answer say so. This also counts for an undo that stops halfway.
 - An undo can be taken back too, from its own entry in the list.
 - As in the rest of the overview, a project that the session hooks leave out is not named, and an archived one only when you choose it.
 - An instruction that comes back to `default` is off when it changed since then, or when its trigger is in nearly every question, because in `default` it would reach every project. The preview says how many are off then. The other notes come back as they were.
@@ -175,7 +175,7 @@ The dashboard lists them under **Held for review**, each with its whole text, **
 Some notes wait for you before any search, digest, link view, recall or session hook can use them:
 
 - `instructions`: the text, tags, source or project reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
-- `burst`: 30 or more notes were created in the last 10 minutes.
+- `burst`: 30 or more notes were created in the last 10 minutes, or as many as the [setting](#settings) `burst_notes` says.
 
 A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
@@ -187,7 +187,7 @@ An AI client cannot write a line break or another control character into a tag, 
 
 The search for orders also reads full-width letters, separate Korean letters and words split or joined by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, and other wording pass.
 
-A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
+A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes, or as many as `burst_notes` says, as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`, also after an export and import.
 
@@ -288,10 +288,17 @@ The first command shows every setting of this computer with its range and defaul
 - `auto_link_confidence` lets the program [link notes without asking](digests.md) from that percentage, 60 to 100. 0 turns it off.
 - `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
 - `search_least_meaning` (10 to 60, default 20) is how close in meaning a note without the words of the query must be, in percent. A long note needs 10 more. `search_least_letters` (20 to 100, default 34) is the part of the letters that it must share instead, which also finds other spellings. `recall` leaves out notes below both, and the other searches list them last. Higher numbers give fewer results. If `recall` then finds nothing, `settings_help` names the higher setting. A change counts from the next search and needs no `--apply`. The defaults are [measured](search.md).
+- `snippet_length` (100 to 1000, default 200) is how many characters of its note a result of `recall` and **Ask** quotes at most.
+- `old_note_days` (90 to 1095, default 365) is after how many days without a change a note counts as [old](digests.md#stale-notes). Notes with a `volatility` and the other reasons do not follow it.
+- `decision_review_days` (1 to 365, default 30) is the first suggestion when to look at an open [decision](decisions.md) again. Each later one is half of the time before.
+- `trigger_least_meaning` (30 to 100, default 40) is how close in meaning a question must be, in percent, to bring up a [standing instruction](decisions.md#standing-instructions) without one of its trigger words. Of the 53 made-up questions that the default was chosen on and that do not mean the trigger, none brings it up at 40 and 1 does at 30. Of 21 others it is 1 and 2. At 100 nearly only the words count.
+- `burst_notes` (10 to 60, default 30) is how many notes within 10 minutes make the next ones of AI clients [wait for you](#review-held-notes). It cannot be turned off.
+- Each [profile](#profiles-for-several-accounts) has its own values for the two `search_` settings and the five after them. What you set without a profile does not count in one.
+- When the file with such numbers, `choices.json` or `search.json`, cannot be read, the defaults count and the settings name the `problem`. Saving a number then needs `--apply`, because it starts a new file without the other numbers.
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
-- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
+- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
 ## Empty the trash
 
@@ -313,7 +320,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
 - `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
 - A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
-- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again. The same holds when the newer note is only in the trash or marked `deprecated`. The answer of `forget` and `set_status` then names the older note in `still_deprecated`, with how to bring it back.
+- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again. The same holds when the newer note is only in the trash or marked `deprecated`. The answer of `forget`, or of `set_status ID deprecated`, then names the older note in `still_deprecated`, with how to bring it back.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
 
 ## Who changed a note, and why
