@@ -130,9 +130,6 @@ class DiskTest(BulkCase):
         other.mkdir()
         spare.parent.parent.mkdir(parents=True, exist_ok=True)
         spare.parent.symlink_to(other)
-        # Without a file of records there is nothing that could be deleted through the link.
-        care.disk_use(clear=True, apply=True)
-        spare.write_text("{}", "utf-8")
         brain.remember("a", project="p")
         spare.write_text("{}", "utf-8")
         with self.assertRaisesRegex(ValueError, "spare records is a link"):

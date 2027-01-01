@@ -99,7 +99,7 @@ def disk_use(clear=False, apply=False):
     if root.is_symlink():
         raise ValueError("The cache folder is a link. Nothing was cleared.")
     spare = operations.spare()
-    if spare.parent.is_symlink() and spare.is_file():
+    if spare.parent.is_symlink():
         raise ValueError("The folder of the spare records is a link. Nothing was cleared.")
     chosen = [p for p in root.iterdir() if leftover(p)] if root.is_dir() else []
     if copy.exists() or copy.is_symlink():
