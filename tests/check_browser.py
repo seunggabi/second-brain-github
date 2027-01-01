@@ -3224,6 +3224,10 @@ def captured_sessions(page):
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
         expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        hook.configure(exclude="One")
+        page.evaluate("captured()")
+        expect(box).not_to_contain_text("earlier name of one")
+        hook.configure(include="One")
         hook.configure(exclude="one")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
         page.evaluate("captured()")

@@ -280,6 +280,28 @@ except OSError: pass""")
         run("hook.configure(exclude='a'); hook.discard_excluded()")
         self.assertEqual((unsent.exists(), review.exists()), (False, False))
 
+    def test_a_write_during_a_read_and_a_damaged_record_leave_nothing_out(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        (self.base / "hooks.json").write_text('{"exclude": ["both"]}')
+        own = self.base / "profiles/work/hooks.json"
+
+        def run(code):
+            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+        own.write_text('{"exclude": ["mine"]}')
+        # Another program writes after this one read hooks.json and before it reads the record.
+        self.assertIn("both", run("""
+real = hook.copied_record
+def late():
+    hook.copied_record = real
+    hook.configure(review=True)
+    return real()
+hook.copied_record = late
+print(hook.raw_settings()["exclude"])"""))
+        (self.base / "profiles/work/hooks.shared.json").write_text('{"hooks": "q", "shared": [["a"]], "doubt": [{}]}')
+        self.assertIn("both", run("hook.shared_note(); hook.doubted(); print(hook.raw_settings()['exclude'])"))
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)
