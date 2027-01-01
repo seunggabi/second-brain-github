@@ -326,8 +326,8 @@ def fits(action, before, after):
     import brain
     import portability
 
-    # A field that is new and null counts as no change below, and an export with it cannot be imported.
-    if any(after[k] is None for k in after.keys() - before.keys()):
+    # No tool writes null: a field goes with its key. A note with null cannot be imported from an export, and a new null field is no change below.
+    if any(v is None and before.get(k, 0) is not None for k, v in after.items()):
         return False
     if digest.is_held(after) and not digest.is_held(before):
         # store.admit holds a note with orders in it, whatever the action was.

@@ -188,7 +188,7 @@ Intended differences from the first four tools:
 - Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 - A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
-- A proposal whose branch was changed is also refused for a trash time that no tool writes, a new field that is null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
+- A proposal whose branch was changed is also refused for a trash time that no tool writes, a field that is set to null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
 
 ### Security
 
