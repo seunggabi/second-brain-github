@@ -863,7 +863,10 @@ def saved_parts(snapshot, client, key, messages):
 
 
 def save(client, job):
-    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None."""
+    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None.
+
+    job: with the session as "kept" when it just ended, or as "waits" when its file was there.
+    """
     import brain
 
     source = source_of(client, job["key"])
@@ -875,19 +878,21 @@ def save(client, job):
     sent, saving = was_sent(unsent), claim.with_suffix(".saving")
     lost = was_sent(saving)
     # The name that the project had at the end of the session. Another session can be saved under it.
-    names, item = {job["project"]}, job.get("kept")
+    names, item = {job["project"]}, job.get("kept") or job.get("waits")
     for file in map(claim.with_suffix, (".unsent", ".saving")):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             item = json.loads(file.read_text("utf-8"))
             names.add(item["project"])
 
     def excluded_now(names):
-        """Ask for the folders too: one can be excluded since the last check."""
+        """Ask for the folders too: one can be excluded since the last check, also when the file went with it."""
+        if not item:
+            raise RuntimeError("A session is not saved, because nobody knows any more which folders it had.")
         try:
-            return excluded.session(places(item) if item else (), names, known(item) if item else ())
+            return excluded.session(places(item), names, known(item))
         except RuntimeError:
             # The user saves it although nobody can tell.
-            if job.get("approved") and item and excluded.lost(places(item), known(item)):
+            if job.get("approved") and excluded.lost(places(item), known(item)):
                 return excluded.session(names=names)
             raise
 
@@ -932,6 +937,9 @@ def save(client, job):
         if found := excluded_now((job["project"], *excluded.other_names(job["project"], brain.about_projects(snapshot)))):
             # Left out only in doubt: the session stays until the user decides.
             return "excluded" if found == "out" else "wait", {}
+        if job.get("waits") and not unsent.exists():
+            # Removed meanwhile: the user excluded it, or turned capture off. Another program that saved it was noticed above.
+            return "excluded", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
@@ -1309,7 +1317,7 @@ def send_unsent():
                     continue
                 if may:
                     saving = True
-                    if save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", []), known=item.get("known"))) == "damaged":
+                    if save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", []), known=item.get("known"), waits=item)) == "damaged":
                         # It waits for the user, however old it is.
                         continue
                     refusals = 0

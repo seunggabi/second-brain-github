@@ -1,6 +1,7 @@
 import base64
 import contextlib
 import errno
+import functools
 import io
 import json
 import os
@@ -505,11 +506,12 @@ class RecallTest(HookTest):
         # Another computer made the change, so the list here has only the old name.
         self.config(json.dumps(dict(exclude=["Client"])))
         self.assertEqual(self.context(), "")
-        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        kept = dict(project="acme", folder=str(self.project), was={str(self.project): excluded.facts(self.project)})
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16, kept=kept))
         self.assertEqual(len(store.load().entries), notes)
         self.assertEqual(organize.permitted(store.load()), {})
         self.config(json.dumps(dict(exclude=["other"])))
-        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16, kept=kept))
         self.assertEqual(len(store.load().entries), notes + 1)
 
     def test_excluded(self):
@@ -2596,6 +2598,38 @@ class UnsentTest(HookTest):
             hook.drop_old_files()
             self.assertEqual(len([*self.folder.glob("*.was")]), left)
 
+    def test_a_session_whose_file_goes_while_it_is_saved(self):
+        folder, load, mutate = self.home / "work" / "client", store.load, store.mutate
+        self.repository("work/client")
+        for way in ("excluded", "excluded and allowed again", "saved by another program", "removed"):
+            for late in (False, True):
+                name = f"{way} {late}"
+                with self.subTest(way, late=late), patch.object(hook, "capture_on", return_value=True):
+                    self.config("{}")
+                    before = len(self.saved())
+                    given = dict(session_id=name, cwd=str(folder), transcript_path=self.transcript("claude", dict(claude(f"{ONE} {TWO} {name}"), cwd=str(folder)), name=f"{name}.jsonl"))
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish("claude", **given)
+                    [file], once = self.kept(), [1]
+                    job = json.loads(file.read_text("utf-8"))
+
+                    def meanwhile(real, *given, **more):
+                        if once and once.pop():
+                            if way.startswith("excluded"):
+                                self.config(json.dumps(dict(exclude=[str(folder.parent)])))
+                                hook.discard_excluded()
+                                self.assertEqual(self.kept(), [])
+                            if way.endswith("again"):
+                                self.config("{}")
+                            if way.startswith("saved"):
+                                hook.save("claude", dict(text=job["text"], project=job["project"], key=file.stem, kept=job))
+                            if way == "removed":
+                                file.unlink()
+                        return real(*given, **more)
+                    with patch.object(store, "mutate" if late else "load", functools.partial(meanwhile, mutate if late else load)):
+                        hook.send_unsent()
+                    self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(way.startswith("saved")), [], []))
+
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
@@ -2924,7 +2958,7 @@ class UnsentTest(HookTest):
                 hook.note(file, client="opencode")
                 item = json.loads(file.read_text("utf-8"))
                 if not review:
-                    hook.save("opencode", dict(text=item["text"], project="acme", key="first"))
+                    hook.save("opencode", dict(text=item["text"], project="acme", key="first", kept=item))
                 self.config(json.dumps(dict(projects={str(self.project): "acme-new"}, review=review)))
                 with patch.object(hook, "capture_on", return_value=True):
                     hook.send_unsent()
