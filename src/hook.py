@@ -450,7 +450,7 @@ def discard_excluded():
             continue
         stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
         listed = sure_settings()
-        if excluded(item["folder"], listed) or any(name_excluded(n, listed) for n in (stored["project"], item["project"])):
+        if any(excluded(f, listed) for f in places(stored)) or any(name_excluded(n, listed) for n in (stored["project"], item["project"])):
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
@@ -1116,10 +1116,16 @@ def origins(client, payload, path):
         return payload.get("forks") or ()
     if client not in ("claude", "codex"):
         return ()
+    found, name = [], "sessionId" if client == "claude" else "forked_from_id"
     with open(path, "rb") as file:
-        # The copied records come first. In the text of a message the quotes would have a backslash.
-        found = re.findall(rb'"(?:sessionId|forked_from_id)"\s*:\s*"([^"\\]+)"', file.read(1_000_000))
-    return [s for s in dict.fromkeys(f.decode("utf-8", "replace") for f in found) if s != payload.get("session_id")][:10]
+        # The copied records come first.
+        for line in file.read(1_000_000).split(b"\n"):
+            # Only the field of the record itself: the result of a tool can hold one of another session.
+            with contextlib.suppress(ValueError, KeyError, AttributeError, RecursionError):
+                if name.encode() in line:
+                    row = json.loads(line)
+                    found.append((row if client == "claude" else row["payload"] if row.get("type") == "session_meta" else {}).get(name))
+    return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
 def take(client, payload, folders):
@@ -1213,7 +1219,7 @@ def take(client, payload, folders):
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
         if raw_settings().get("review"):
-            replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
+            replace(claim.with_suffix(".review"), json.dumps(dict(kept, folders=folders, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
             if client != "cursor":
                 keep_told(had, taken_now)
@@ -1248,7 +1254,8 @@ def drop_prompts(claim):
     """Drop the kept messages of Devin, unless one came after the last part that was taken. It waits for the next end."""
     file, told = claim.with_suffix(".prompts"), told_in(claim.with_suffix(".had")) or set()
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-        taken_rows = [digest_of(r["message"]["content"]) in told for r in json.loads(file.read_text("utf-8"))["rows"]]
+        # As extract() reads them: one that was cut can end with a space.
+        taken_rows = [digest_of(" ".join(r["message"]["content"].split())) in told for r in json.loads(file.read_text("utf-8"))["rows"]]
         if taken_rows and not taken_rows[-1]:
             return
     file.unlink(missing_ok=True)
@@ -1306,7 +1313,8 @@ def saved_parts(snapshot, client, key, messages):
         # Before LATER there was only the hash.
         return {source_of(client, k) for k in (later_key(key, part), later_key(key, part).removeprefix(LATER))}
     own, source, held = note_id(client, key), source_of(client, key), set()
-    now = {s: messages[i:j] for j in range(len(messages) + 1) for i in range(j) for s in names(messages[i:j])}
+    # An end takes no more than MESSAGES. A longer text that the user approved is known by its first version.
+    now = {s: messages[i:j] for j in range(len(messages) + 1) for i in range(max(0, j - MESSAGES), j) for s in names(messages[i:j])}
     for row in snapshot.entries.values():
         name = str(row.get("source"))
         if (row["id"] == own or name == source or name in now
@@ -1385,8 +1393,10 @@ def save(client, job):
         if sent:
             return "ask", {}
         # Last, because it asks GitHub.
-        if job.get("known") or any(deleted_for_good(snapshot, client, k) for k in keys):
+        if any(deleted_for_good(snapshot, client, k) for k in keys):
             return "purged", {}
+        if job.get("known"):
+            return "missing", {}
         new = store.new_entry(rest.get("text", job["text"]), job["project"], source=source_of(client, rest["key"]) if rest else source)
         row = {**new, "id": own if own and not rest else new["id"],
                "tags": ["auto-capture"],
@@ -1397,7 +1407,7 @@ def save(client, job):
         guard.check(job["text"], job["project"])
         with store.checked(sending):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
-        if result in ("ask", "purged", "damaged", "goes_on") and not unsent.exists():
+        if result in ("ask", "purged", "missing", "damaged", "goes_on") and not unsent.exists():
             # The disk was full when the session ended, or an exclusion removed the file since then.
             if not (kept := job.get("kept")) or kept_out(kept):
                 result = "excluded"
@@ -1420,9 +1430,9 @@ def save(client, job):
                 replace(part.with_suffix(".review"), json.dumps(item), follow=False)
                 part.write_text("waiting", "utf-8")
             result = None
-        if result == "purged":
-            note(unsent, why="purged")
-        if result in ("ask", "purged"):
+        if result in ("purged", "missing"):
+            note(unsent, why=result)
+        if result in ("ask", "purged", "missing"):
             return to_review(unsent)
         if result == "wait":
             claim.unlink(missing_ok=True)
@@ -1834,6 +1844,11 @@ def short(folder):
     return folder
 
 
+def places(item):
+    """Return all folders of a waiting session. The version before kept only the first one of a session for review."""
+    return [item["folder"], *item.get("folders", ())]
+
+
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
@@ -1847,7 +1862,7 @@ def waiting():
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
+                              excluded=any(map(excluded, places(item))) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])

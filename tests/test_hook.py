@@ -803,6 +803,26 @@ class CaptureTest(HookTest):
         self.assertEqual(len(self.finish("cursor")), 1)
         self.assertEqual(self.log(), "")
 
+    def test_a_second_folder_that_is_excluded_counts_for_a_session_in_review(self):
+        import dashboard
+
+        docs = self.project / "docs"
+        docs.mkdir()
+        roots = dict(workspace_roots=[str(self.project), str(docs)])
+        self.config('{"review": true}')
+        self.finish("cursor", transcript_path=self.cursor_session(**roots), **roots)
+        [item] = hook.waiting()
+        self.assertFalse(item["excluded"])
+        # Written by hand, so nothing is discarded, and the page offers no save.
+        self.config(json.dumps(dict(review=True, exclude=[str(docs)])))
+        self.assertTrue(dashboard.captures()["waiting"][0]["excluded"])
+        with self.assertRaisesRegex(ValueError, "This project is excluded"):
+            dashboard.settle_capture(dict(key=item["key"], text="Saved anyway"))
+        self.assertEqual((len(hook.waiting()), store.load().entries), (1, {}))
+        # Excluded in the program, it goes like the others.
+        self.config('{"review": true}')
+        self.assertEqual(dashboard.configure(dict(exclude=str(docs)))["waiting"], [])
+
     def test_cursor_history_with_an_excluded_folder(self):
         beta = self.repository("work/beta")
         gone = str(self.home / "work" / "gone")
@@ -2719,6 +2739,73 @@ class CaptureWithoutTranscriptTest(HookTest):
             self.finish("claude", transcript_path=self.transcript("claude", *rows))
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
+    def test_what_the_client_writes_when_a_session_goes_on_is_no_later_part(self):
+        long = "Text of the client and not of the user. " * 5
+        added = dict(
+            claude=[dict(claude(f"This session is being continued from a previous conversation. {long}"), isCompactSummary=True),
+                    claude(f"This session is being continued from a previous conversation. {long}"), dict(claude(long), isMeta=True),
+                    claude(f"<system-reminder>{long}</system-reminder>"), claude(f"<local-command-stdout>{long}</local-command-stdout>"),
+                    claude(f"Caveat: {long}"), claude([dict(type="tool_result", content=long)]), dict(claude(long), isSidechain=True)],
+            codex=[dict(type="compacted", payload=dict(message=long)), codex(f"<environment_context>{long}</environment_context>"),
+                   codex(f"# AGENTS.md instructions {long}"), dict(type="event_msg", payload=dict(type="agent_message", message=long)),
+                   dict(type="response_item", payload=dict(type="message", role="user", content=[dict(type="input_text", text=long)]))])
+        for client, rows in added.items():
+            with self.subTest(client):
+                self.records()
+                before, row = len(self.saved()), dict(claude=claude, codex=codex)[client]
+                self.go_on(client, client + ONE, TWO)
+                self.finish(client, transcript_path=self.transcript(client, row(client + ONE), row(TWO), *rows))
+                self.assertEqual((len(self.saved()), hook.waiting(), self.log()), (before + 1, [], ""))
+
+    def test_a_short_message_that_devin_keeps_follows_the_rules_of_its_file(self):
+        hooks, short = self.home / ".second-brain-github" / "hooks", "Use port 1, please."
+        for way in ("excluded", "old", "secret"):
+            with self.subTest(way):
+                self.records()
+                self.config("{}")
+                self.go_on("devin", ONE, TWO)
+                self.go_on("devin", f"my key is {KEY}" if way == "secret" else short)
+                files = [*hooks.glob("*.prompts")]
+                self.assertEqual([f.stat().st_mode & 0o777 for f in files], [] if way == "secret" else [0o600])
+                if way == "excluded":
+                    self.config('{"exclude": ["acme"]}')
+                    self.devin("end")
+                elif way == "old":
+                    os.utime(files[0], (time.time() - (hook.PROMPT_DAYS + 1) * 86400,) * 2)
+                    self.call("claude", "start", self.payload("claude", source="resume"))
+                self.assertEqual([*hooks.glob("*.prompts")], [])
+                self.assertNotIn(KEY, "".join(f.read_text() for f in hooks.glob("*.*")))
+                self.assertNotIn(short, self.log())
+
+    def test_a_session_that_a_rule_left_out_before_is_not_called_deleted(self):
+        self.go_on("claude", ONE, TWO)
+        [row] = self.saved()
+        # The version before kept "saved" for it as well.
+        del self.github.files[store.entry_path(row["id"])]
+        self.github.commits += 1
+        self.github.written.clear()
+        self.records("*.had")
+        self.go_on("claude", ONE, TWO)
+        self.assertEqual([i["why"] for i in hook.waiting()], ["missing"])
+
+    def test_a_long_text_of_a_session_is_compared_quickly(self):
+        self.go_on("claude", ONE, TWO)
+        key = hook.session_files("claude", self.payload("claude"))[0]
+        lines = [f"Line {i} of a long text that the user approved" for i in range(600)]
+        with patch.object(hook, "later_key", wraps=hook.later_key) as made:
+            self.assertEqual(hook.saved_parts(store.load(), "claude", key, [ONE, *lines]), {ONE, TWO})
+        self.assertLess(made.call_count, 600 * 2 * hook.MESSAGES + 100)
+
+    def test_a_cut_message_of_devin_leaves_no_file(self):
+        self.go_on("devin", "x" * (hook.MESSAGE_LIMIT - 1) + " and more")
+        self.assertEqual((len(self.saved()), [*(self.home / ".second-brain-github" / "hooks").glob("*.prompts")]), (1, []))
+
+    def test_a_session_in_the_result_of_a_tool_is_no_origin(self):
+        self.finish("claude", session_id="other", transcript_path=self.transcript("claude", claude(ONE), claude(TWO), name="other.jsonl"))
+        tool = dict(claude([dict(type="tool_result", content="read")]), sessionId="mine", toolUseResult=dict(sessionId="other"))
+        self.finish("claude", session_id="mine", transcript_path=self.transcript("claude", tool, claude(ONE), claude(TWO), claude(THREE)))
+        self.assertEqual(sorted(r["text"].count("\n") for r in self.saved()), [2, 3])
+
     def test_a_message_while_devin_is_being_saved_is_not_lost(self):
         new = "Typed while it was saved: " + THREE + THREE
         real = store.mutate
@@ -2789,7 +2876,7 @@ class CaptureWithoutTranscriptTest(HookTest):
         trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=2)], apply=True)
         self.records("*.had")
         self.go_on("opencode", ONE, TWO, THREE)
-        self.assertEqual((self.saved(), [i["why"] for i in hook.waiting()]), ([], ["purged"]))
+        self.assertEqual((self.saved(), [i["why"] for i in hook.waiting()]), ([], ["missing"]))
 
     def test_the_first_part_alone_is_given_up(self):
         first, later = f"First: {ONE} {ONE}", f"Later: {TWO} {TWO}"

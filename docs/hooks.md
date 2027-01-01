@@ -78,10 +78,11 @@ If that happens, delete the note again. To keep a project out for good, [leave i
 
 What is new in a saved session becomes a note of its own that starts with `Later messages`, when the session ends again. This computer keeps a list of hashes of the messages that it took, so this asks nothing and the first note stays as it is. It holds for Claude Code, Codex, Devin and OpenCode.
 
-- A session that was only opened again makes no note. Less than 100 characters wait until there is more.
+- A session that was only opened again makes no note. Less than 100 characters wait until there is more. If the session never goes on, they are not saved.
 - What you discarded or deleted for good is on the list too, so it does not come back. A message with the same words as an earlier one of the session counts as taken.
 - **Forks in Claude Code and Codex** leave out what the other session took, if the transcript names that session. We know the field of Codex from its source code. For Claude Code it was not checked with a real fork. If it is not named, the fork can save the last messages once more.
 - **Devin** names no transcript, so a short new message stays in the `.prompts` file until the next end or for a week. When you exclude its project or folder, the file goes at once.
+- **Scripts** that go on with one session again and again, such as with `--resume`, can make a note for each run with a long prompt. That was not tried. Leave such a project [out](#leave-projects-out) if you do not want them.
 - **Cursor:** a saved session is not captured again. After its end nothing shows in which folder later messages were typed.
 - **Sessions saved before this version** have no such list. They are treated as in the next part.
 
@@ -92,7 +93,7 @@ The record of a saved session is missing on another computer, or after the folde
 - If the notes hold all of them, nothing is saved again.
 - If not, the first message that they do not hold and all that follow it wait for your decision in the dashboard. They are not saved by themselves, because a later part that you deleted for good looks the same as new text. What you approve becomes a note of its own that starts with `Later messages`.
 - A long message that is saved already is left out also behind a new one. A short one is shown, because it can be a new answer with the same words.
-- The same happens when a damaged note file was mended and the session went on meanwhile, and when only the list of taken messages is gone, for example after 180 days or for a session from before this version. If its note is not in the repository then, the session waits for your decision too.
+- The same happens when a damaged note file was mended and the session went on meanwhile, and when only the list of taken messages is gone, for example after 180 days or for a session from before this version. If its note is not in the repository then, the session waits for your decision too, because it may have been deleted or left out by a rule. Here a short new message is asked about as well: this end starts the list anew, so the message would be lost.
 - If you shortened the first text of a session before you saved it from the review, the part you took out is asked about once more. Of a later part it is not, as long as the last three messages hold all of it.
 - A message of which no version of the note holds the exact words counts as new, for example after many changes or when the note was merged into another one. If you discard it, this computer does not ask about it again.
 - As in every note, only the last three messages are looked at. A message that only repeats an earlier one, with nothing new before it, counts as saved.
