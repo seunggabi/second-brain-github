@@ -315,15 +315,10 @@ def dated(entry, before, after):
     return entry["at"] == after["updated_at"] or bool(since) and at <= max(since) + CLOCK
 
 
-def kept_mark(row):
-    """Return the mark that store.revise adds to a note that the user kept as it is, or None. An older version left it only in the history."""
-    return hashlib.sha256(row["text"].encode("utf-8", "replace")).hexdigest()[:24] if digest.kept_as_it_is({"history": [], **row}) else None
-
-
-def recorded(entry, before):
-    """Tell whether an entry holds the note as it was."""
+def recorded(entry, before, after):
+    """Tell whether an entry holds the note as it was, or as store.revise writes it down with the mark of a kept note."""
     was = {k: v for k, v in before.items() if k not in ("history", "id", "approved")}
-    return entry["before"] == was or bool(entry["action"] != "undo" and (mark := kept_mark(before)) and entry["before"] == dict(was, kept_as=mark))
+    return entry["before"] in (was, store.revise(before, entry["action"], text=after["text"])["history"][-1]["before"])
 
 
 def fits(action, before, after):
@@ -335,8 +330,9 @@ def fits(action, before, after):
         # store.admit holds a note with orders in it, whatever the action was.
         before, after = dict(before, tags=[t for t in before["tags"] if not digest.queue_tag(t)]), digest.unheld(after)
     changed = {k for k in {*before, *after} - {*DERIVED} if before.get(k) != after.get(k)}
-    if action != "undo" and "kept_as" in after and after["kept_as"] == kept_mark(before):
-        # Only the user sets this mark. Here it is no new one.
+    if action != "undo" and "kept_as" in changed and ("kept_as" not in after and before["text"] != after["text"] or
+            after.get("kept_as") == store.revise({"history": [], **before}, action, text=after["text"]).get("kept_as")):
+        # Only the user sets this mark. store.revise writes it again or drops it, and another text has none.
         changed.discard("kept_as")
     if "due_time" not in after and not after.get("due"):
         # store.revise removes one that was left without its day.
@@ -413,7 +409,7 @@ def acceptable(before, after):
         return False
     # The entries of one undo of a group share their time, but no entry has the time of an earlier change.
     return long_enough([*before["history"], *new], after) and not {h["at"] for h in new} & {h["at"] for h in before["history"]} and all(
-        recorded(entry, old) and timely(old, now) and dated(entry, old, now) and fits(entry["action"], old, now) for entry, old, now in zip(new, states, states[1:]))
+        recorded(entry, old, now) and timely(old, now) and dated(entry, old, now) and fits(entry["action"], old, now) for entry, old, now in zip(new, states, states[1:]))
 
 
 def long_enough(history, after):
