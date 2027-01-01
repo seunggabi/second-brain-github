@@ -3705,6 +3705,54 @@ def asked_again(page):
     assert len(notes("Not seen yet")) == 1
 
 
+def same_button(page):
+    """Of several buttons with the same name, a redraw gives the focus back to the one that had it."""
+    import excluded
+    import hook
+    import json
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+
+    def waits(name):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The latch of {name}", project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+
+    for name in "first", "second", "third":
+        waits(name)
+    page.reload()
+    field = lambda name: page.get_by_label(f"Captured from {name}")
+    for name in "first", "second":
+        field(name).fill(f"Edited in {name}")
+        hook.settle(name)
+        page.locator("#captured li", has=field(name)).get_by_role("button", name="Save as a draft").click()
+        expect(page.locator("#captured li", has=field(name)).get_by_role("button", name="Close")).to_be_visible()
+    answered(page)
+    close = page.locator("#captured").get_by_role("button", name="Close")
+    expect(close).to_have_count(2)
+    close.nth(1).focus()
+    waits("fourth")
+    page.evaluate("captured()")
+    expect(field("fourth")).to_be_visible()
+    expect(close.nth(1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(close).to_have_count(1)
+    expect(field("second")).to_have_count(0)
+    expect(field("first")).to_have_value("Edited in first")
+    # The same for the projects that are left out.
+    for name in "alpha", "beta":
+        excluded.configure(exclude=name)
+    page.click("nav a[href='#settings']")
+    page.evaluate("captured()")
+    box = page.locator("#capture-settings")
+    remove = lambda name: box.locator("li", has_text=name).get_by_role("button", name="Remove")
+    expect(remove("beta")).to_be_visible()
+    remove("beta").focus()
+    excluded.configure(exclude="gamma")
+    page.evaluate("captured()")
+    expect(remove("gamma")).to_be_visible()
+    expect(remove("beta")).to_be_focused()
+
+
 def typed_late(page):
     """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
     import json
@@ -7335,7 +7383,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

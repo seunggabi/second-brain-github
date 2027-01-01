@@ -1238,6 +1238,8 @@ async function captured(given) {
     return now && now.toLowerCase() !== e.toLowerCase() && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.some(x => x.toLowerCase() === now.toLowerCase()) ? [e, now] : null
   }).filter(Boolean)
   const key = JSON.stringify([found, renamed]), was = document.activeElement, inside = [box, rules].find(b => b.contains(was)), top = was.getBoundingClientRect().top
+  // Several lines have a button with the same name. A session keeps its line, and in the settings each line says another name.
+  const line = was.closest('li'), said = line?.textContent
   if (!given && box.key === key) return void otherNames(found)
   box.key = key
   if (given) preferred()
@@ -1363,8 +1365,7 @@ async function captured(given) {
       leave)
   around(rules, problem ? el('p', {className:'error'}, worded(problem)) : shown)
   if (inside && !inside.contains(document.activeElement)) {
-    const row = n => n.closest('li[data-key]')?.dataset.key
-    const again = [...inside.querySelectorAll('input,textarea,button')].find(n => n.type === was.type && n.textContent === was.textContent && row(n) === row(was))
+    const again = [...inside.querySelectorAll('input,textarea,button')].find(n => n.type === was.type && n.textContent === was.textContent && (n.closest('li') === line || inside === rules && n.closest('li')?.textContent === said))
     if (again || !given) (again || inside.querySelector('input,textarea,button') || heading()).focus({preventScroll:!!again})
   }
   // What came or went above the field does not push it away.
