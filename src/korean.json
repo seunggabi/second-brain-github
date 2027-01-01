@@ -1444,7 +1444,7 @@
   "invalid links, one points to itself": "연결이 올바르지 않음. 자기 자신을 가리키는 연결이 있습니다",
   "missing, invalid or repeated id": "ID 가 없거나 올바르지 않거나 중복됨",
   "too large": "너무 큼",
-  "looks like it contains a {}": "{1*} 이(가) 들어 있는 것 같음",
+  "looks like it contains a {}": "비밀 정보({1*})가 들어 있는 것 같음",
   "revision": "버전",
   "created_at": "만든 시각",
   "id": "ID",
