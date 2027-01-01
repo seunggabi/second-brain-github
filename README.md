@@ -16,7 +16,7 @@ cd second-brain-github
 node bin/second-brain-github.js
 ```
 
-To look around first, without a GitHub account, run `uv run --locked --no-dev python src/demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
+To look around first, without a GitHub account, you need [uv](https://docs.astral.sh/uv/): run `uv run --locked --no-dev python src/demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
 
 <!-- Before the npm release: remove this note and replace the commands in this file. -->
 > **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
