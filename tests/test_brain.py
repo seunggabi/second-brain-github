@@ -122,6 +122,9 @@ class FakeGitHub:
             assert action == "updateRef" or name not in self.refs, "the branch exists"
             if data["oid"] == self.head:
                 self.trees[self.head] = dict(self.files)
+            for p in self.pulls:
+                if action == "updateRef" and data.get("force") and p["state"] == "OPEN" and p["headRefName"] == name:
+                    p["forced"] = True
             self.refs[name] = data["oid"]
             answer = dict(ref=dict(id=name))
         elif action == "createCommitOnBranch":
@@ -133,7 +136,8 @@ class FakeGitHub:
             self.trees[self.refs[name]] = files
             answer = dict(commit=dict(oid=self.refs[name]))
         elif action == "createPullRequest":
-            assert not any(p["state"] == "OPEN" and p["headRefName"] == data["headRefName"] for p in self.pulls)
+            if any(p["state"] == "OPEN" and p["headRefName"] == data["headRefName"] for p in self.pulls):
+                raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
             number, first = len(self.pulls) + 1, self.refs[data["headRefName"]]
             base = next(oid for oid in reversed(self.trees) if oid.startswith("head"))
             self.pulls.append(dict(id=f"P{number}", number=number, state="OPEN", title=data["title"], body=data["body"],

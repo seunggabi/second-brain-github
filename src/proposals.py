@@ -402,6 +402,16 @@ def discard_merged(item):
         discard_branch(ref["id"])
 
 
+@contextlib.contextmanager
+def one_at_a_time(repo):
+    """Let one request on this computer look for its proposal and open it, or a second equal one resets the branch of the first."""
+    with contextlib.ExitStack() as held:
+        # In a folder that cannot be written a proposal still opens.
+        with contextlib.suppress(OSError):
+            held.enter_context(store.locked(store.cache_path(repo).with_suffix(".proposals.all")))
+        yield
+
+
 def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     """Open one pull request with these notes, or return the one that already asks for the same."""
     import portability
@@ -469,7 +479,8 @@ def wanted(changed, message):
 
 def instead(snapshot, changed, files, result, message, reason):
     """Propose what store.mutate was about to commit, and return the result of the tool with the pull request in it."""
-    made = dict(applied=False, proposal=propose(snapshot, changed, files, message, reason))
+    with one_at_a_time(snapshot.repo):
+        made = dict(applied=False, proposal=propose(snapshot, changed, files, message, reason))
     if isinstance(result, tuple):
         return dict(result[0], **made), *result[1:]
     if made["proposal"]["already_open"]:
@@ -602,7 +613,8 @@ def again(number, seen=""):
     who = f"You made proposal #{number} again." + (f" It was asked for by {', '.join(f'`{n}`' for n in names)}." if names else "")
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
     files, changed = store.prepared(snapshot, changed, writer=store.OTHERS)
-    made = propose(snapshot, changed, files, message, "\n".join(reasons), who=who, replaces=number)
+    with one_at_a_time(snapshot.repo):
+        made = propose(snapshot, changed, files, message, "\n".join(reasons), who=who, replaces=number)
     if made["number"] == number:
         # No note changed, so the proposal still asks for exactly this.
         return dict(proposal=made, closed=None, left_out=left)

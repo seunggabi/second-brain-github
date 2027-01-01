@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -503,6 +504,33 @@ class RetryTest(ProposalTest):
                 self.assertEqual(len(self.github.pulls), count + 1)
                 self.assertEqual(found["proposal"]["number"], count + 1)
                 self.assertEqual(len(self.github.refs), count + 1)
+
+    def test_two_equal_requests_at_once_leave_a_proposal_that_can_be_merged(self):
+        """The branch of the closed one stays, so each request resets it. The later reset must not hit the new pull request."""
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.github.pulls[0]["state"] = "CLOSED"
+        real, both, made, found = self.github.review, threading.Barrier(2), threading.Event(), []
+
+        def review(query, values):
+            if query == proposals.RESET_REF:
+                # Both have read that no pull request is open, unless one waits for the other.
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    if both.wait(0.5) == 1:
+                        made.wait(2)
+            answer = real(query, values)
+            if query == proposals.CREATE:
+                made.set()
+            return answer
+        with patch.object(self.github, "review", review):
+            threads = [threading.Thread(target=lambda: found.append(self.tag(keys)["proposal"]["number"])) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual((found, [p["state"] for p in proposals.show()]), ([2, 2], ["ready"]))
+        proposals.merge(2)
+        self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
 
     def test_a_digest_with_a_new_id_is_the_same_proposal(self):
         keys = self.notes("one", "two")
