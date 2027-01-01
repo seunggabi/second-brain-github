@@ -315,6 +315,43 @@ def blob_batches(sizes):
     return list(filter(None, batches))
 
 
+def gone(snapshot, keys):
+    """Return those of these note IDs whose note was in the repository and was deleted for good.
+
+    Git still lists the commits of such a file, so no record of the note is needed. One request asks for up to 50 files.
+    """
+    # The original format has no file for each note. A broken file is still there, so its note is not deleted.
+    missing = [] if snapshot.format == 1 else [k for k in dict.fromkeys(keys)
+                                                if k not in snapshot.entries and entry_path(k) not in snapshot.skipped]
+    owner, name = snapshot.repo.split("/")
+    found, start, size = set(), 0, 50
+    while start < len(missing):
+        batch = missing[start:start + size]
+        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(k))}){{nodes{{oid}}}}" for i, k in enumerate(batch))
+        try:
+            data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                           f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)
+        except (limits.RateLimited, Offline):
+            # Smaller requests do not help here, and each could wait a minute.
+            raise
+        except RuntimeError as error:
+            # GitHub ends a request that takes too long, as one for many paths does in a long history.
+            if len(batch) == 1:
+                raise RuntimeError(f"{error} The history of deleted notes could not be read, so nothing was imported. "
+                                   "Retry, or use --include-deleted to import without this check.") from None
+            size = len(batch) // 2
+            continue
+        try:
+            found.update(k for i, k in enumerate(batch) if data["repository"]["object"][f"h{i}"]["nodes"])
+        except (KeyError, TypeError):
+            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
+        start += len(batch)
+        # One request is no long step.
+        if len(missing) > 50 and sys.stderr.isatty():
+            print(f"Looked up {start} of {len(missing)} notes in the history.", file=sys.stderr, flush=True)
+    return found
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
@@ -661,6 +698,10 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     # Only the user ends a hold, and only here.
     settled = writer == USER and last == "release"
     waited = digest.is_held(row)
+    # The rule of This week. Not for undo, which only brings back what was confirmed before.
+    # Without the hold: releasing one that was confirmed before confirms nothing.
+    if owns != ANY and before and digest.is_proposal(digest.unheld(before)) and not digest.is_proposal(row) and digest.source_changes(snapshot, before):
+        raise ValueError("A source of this digest changed or is gone, so it cannot be confirmed. Reject it and write a new one.")
     # Here, because a status, an undo and an instruction can each bring a draft into use.
     if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
         raise ValueError(UNCONFIRMED)

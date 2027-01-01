@@ -138,7 +138,8 @@ class Unpacked:
                 self.add(members(archive), nested=False)
 
 
-def import_export(export, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None):
+def import_export(export, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None,
+                  include_deleted=False):
     """Preview the pages of an export as notes, or save the new ones with apply. A page is known by its ID in Notion."""
     export = Path(export)
     if not export.exists():
@@ -157,7 +158,8 @@ def import_export(export, paths=None, project="default", exclude=None, apply=Fal
                 raise ValueError("This is not a ZIP file that can be read. Export from Notion as Markdown & CSV.") from None
         if not os.listdir(folder) and not found.refused:
             raise ValueError("The export holds no Markdown or CSV file. Export from Notion as Markdown & CSV.")
-        report = obsidian.import_vault(folder, paths, project, exclude, apply, progress, folders, notion=True, refused_before=found.refused)
+        report = obsidian.import_vault(folder, paths, project, exclude, apply, progress, folders, notion=True, refused_before=found.refused,
+                                       include_deleted=include_deleted)
     if "changed_reason" in report:
         report["changed_reason"] = CHANGED
     # Notion exports the pages that were chosen, so a page that is not there says nothing.

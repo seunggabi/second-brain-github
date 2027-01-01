@@ -36,6 +36,7 @@
     "src/digest.py",
     "src/clip.html",
     "src/explorer.html",
+    "src/excluded.py",
     "src/explorer.py",
     "src/guard.py",
     "src/hook.py",

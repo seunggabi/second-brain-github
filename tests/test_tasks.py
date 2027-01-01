@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import brain
 import dashboard
+import excluded
 import hook
 import jobs
 import obsidian
@@ -363,9 +364,7 @@ class DueTimeTest(TaskCase):
             self.assertEqual(portability.export_notes(path)["refused"], [])
             self.assertEqual(vault.export_vault(notes)["with_losses"], 0)
             for back in (lambda: portability.import_notes(path, True), lambda: obsidian.import_vault(notes, apply=True)):
-                for name in [p for p in self.github.files if p.startswith("entries/")]:
-                    del self.github.files[name]
-                self.github.commits += 1
+                self.github.forget_entries()
                 back()
                 self.assertEqual({k: {f: r.get(f) for f in ("due", "due_time")} for k, r in store.load().entries.items()}, before)
         self.store(key, due_time="soon")
@@ -624,7 +623,7 @@ class DueTimeTest(TaskCase):
         brain.link(a, b, "depends_on")
         self.assertEqual(brain.brief()["you_owe"][0]["due_time"], "18:00 Asia/Seoul")
         self.assertEqual(tasks.blocked_tasks()[0]["waiting_for"][0]["due_time"], "07:00 Asia/Seoul")
-        with patch.object(hook, "project_for", return_value="p"), patch.object(hook, "project_exclusion", return_value=False):
+        with patch.object(hook, "project_for", return_value="p"), patch.object(excluded, "project_exclusion", return_value=False):
             block = json.dumps(hook.start("claude", {}, ["/x"]))
         self.assertIn("overdue 2026-02-10 07:00 Asia/Seoul", block)
         self.assertIn("due 2026-02-10 18:00 Asia/Seoul", block)

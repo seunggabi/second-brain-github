@@ -17,6 +17,7 @@ import cli
 import dashboard
 import decisions
 import digest
+import excluded
 import hook
 import http_api
 import preferences
@@ -183,7 +184,7 @@ class SettingsTest(HistoryCase):
         self.assertEqual(store.versions_kept(), 50)
 
     def test_two_changes_at_once_keep_both(self):
-        read, both = hook.raw_settings, threading.Barrier(2)
+        read, both = excluded.raw_settings, threading.Barrier(2)
 
         def slow():
             data = read()
@@ -192,8 +193,8 @@ class SettingsTest(HistoryCase):
             except threading.BrokenBarrierError:
                 pass
             return data
-        with patch.object(hook, "raw_settings", slow):
-            threads = [threading.Thread(target=hook.configure, kwargs={key: True}) for key in ("review", "include_others")]
+        with patch.object(excluded, "raw_settings", slow):
+            threads = [threading.Thread(target=excluded.configure, kwargs={key: True}) for key in ("review", "include_others")]
             for thread in threads:
                 thread.start()
             for thread in threads:

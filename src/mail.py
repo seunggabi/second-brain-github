@@ -583,7 +583,8 @@ def note_key(id):
     return sync.digest(f"sync:{SOURCE}:{id}")[:32]
 
 
-def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="", limit=20, project="default", apply=False):
+def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="", limit=20, project="default", apply=False,
+              include_deleted=False):
     """Preview the threads with the chosen messages, or save them with apply. Only messages that fit every filter are used."""
     project = store.composed(project.strip())
     if not project:
@@ -621,6 +622,7 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
     state = dict(project=project, scopes=["import"])
     # The record that rollback reads, as an imported file has one. It names only what this run added.
     record, added = f"imports/{secrets.token_hex(32)}.json", {}
+    lost = None
 
     def change(snapshot):
         if snapshot.format == 1:
@@ -629,6 +631,9 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         if not sources.allowed("import", project, rules):
             raise ValueError(f"{sources.NOT_ALLOWED[0].upper()}{sources.NOT_ALLOWED[1:]}.")
         results, changed, new_ones = [], {}, {}
+        nonlocal lost
+        if lost is None:
+            lost = set() if include_deleted else store.gone(snapshot, [note_key(n["id"]) for n in notes])
         for note in notes[len(done):]:
             key = note_key(note["id"])
             row = snapshot.entries.get(key)
@@ -637,7 +642,7 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
                 results.append(dict(id=key, status="refused", reason=sources.NOT_ALLOWED, held=digest.is_held(row), hidden=digest.is_held(row)))
                 continue
             text = joined(note, row["text"] if row else "")
-            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=note["id"], scope="import", text=text)], changed)
+            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=note["id"], scope="import", text=text)], changed, gone=lost)
             if key in new and not row:
                 # The date of the mail, as an imported file keeps its own. A date in the future is wrong.
                 new[key]["created_at"] = min(note["last"] or datetime.now(timezone.utc), datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
@@ -683,13 +688,15 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
             item["text"], cut = WITHHELD, False
         # A subject is not always in the text that the gate has seen.
         note["about"].update(subject=said(note["about"]["subject"]), senders=[*map(said, note["about"]["senders"])])
-        shown.append(dict(id=item["id"], status=dict(added="new", conflicts="changed here", echoes="unchanged").get(item["status"], item["status"]),
+        shown.append(dict(id=item["id"], status=dict(added="new", conflicts="changed here", echoes="unchanged", deleted="deleted before").get(item["status"], item["status"]),
                           **note["about"], **(dict(held=True) if item["held"] else {}),
                           text=item["text"][:EXCERPT] if cut else item["text"], **(dict(truncated=True) if cut else {})))
     counts = Counter(n["status"] for n in shown)
     more = len(threads) - min(len(threads), limit)
     summary = ", ".join([f"{counts[k]} {k}" for k in ("new", "updated", "unchanged", "changed here", "in the trash") if counts[k] or k == "new"]
                         + [f"{len(refused)} refused"])
+    if counts["deleted before"]:
+        summary += f", {counts['deleted before']} deleted for good before and left out (--include-deleted saves them)"
     return dict(notes=shown, chosen_messages=len(chosen), repeated_messages=repeated, same_id=same_id, threads_over_the_limit=more, threads_without_text=empty, sign_in_mail_left_out=codes,
                 refused=refused, summary=summary, saved=saved, note=NOTICE, **(dict(rollback=f"cli.py rollback {record}") if added else {}), **(dict(changed_reason=CHANGED_HERE) if counts["changed here"] else {}),
                 status="done" if apply else "preview, nothing was written. Pass --apply to save")

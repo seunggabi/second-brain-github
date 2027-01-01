@@ -57,6 +57,13 @@ class FakeGitHub:
     def head(self):
         return f"head{self.commits}"
 
+    def forget_entries(self):
+        """Become a repository that never held a note: no file and no commit of one."""
+        for path in [p for p in self.files if p.startswith("entries/")]:
+            del self.files[path]
+        self.written = {p for p in self.written if not p.startswith("entries/")}
+        self.commits += 1
+
     def api(self, path, payload=None):
         if "/git/trees/" in path:
             files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)
@@ -86,6 +93,10 @@ class FakeGitHub:
         if "visibility" in query:
             return dict(data=dict(repository=dict(visibility=self.visibility, defaultBranchRef=dict(
                 name="main", target=dict(oid=self.head)))))
+        if "history(first:1" in query:
+            paths = [part.split('"')[0] for part in query.split('path:"')[1:]]
+            return dict(data=dict(repository=dict(object={f"h{i}": dict(nodes=[dict(oid=self.head)] if p in self.written else [])
+                                                          for i, p in enumerate(paths)})))
         blobs = {self.sha(t): t for files in (self.files, *self.trees.values()) for t in files.values()}
         shas = [part.split('"')[0] for part in query.split('oid:"')[1:]]
         self.blob_reads += len(shas)

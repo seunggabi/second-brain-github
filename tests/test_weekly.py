@@ -8,9 +8,11 @@ from unittest.mock import patch
 import numpy as np
 
 import brain
+import excluded
 import hook
 import dashboard
 import organize
+import profiles
 import store
 import weekly
 from tests.test_brain import RepositoryTest
@@ -35,20 +37,20 @@ class WeekTest(RepositoryTest):
         self.assertEqual(reads(2), reads(9))
 
     def test_the_settings_are_read_once_for_many_projects(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(hook, "home", lambda: Path(folder)):
+        with tempfile.TemporaryDirectory() as folder, patch.object(profiles, "home", lambda: Path(folder)):
             Path(folder, "hooks.json").write_text(json.dumps(dict(exclude=[folder, *(f"p{i}" for i in range(9))])))
             for i in range(9):
                 self.save(f"old {i}", f"p{i}")
             last = self.save("old and open", "open")
             later = (date.fromisoformat(brain.today()) + timedelta(days=99)).isoformat()
             snapshot = store.load()
-            with patch.object(hook, "parsed", side_effect=hook.parsed) as parsed:
+            with patch.object(excluded, "parsed", side_effect=excluded.parsed) as parsed:
                 self.assertEqual(weekly.older(snapshot, list(snapshot.entries.values()), later)["id"], last)
-                self.assertEqual(hook.hidden_projects(snapshot, {f"p{i}" for i in range(9)} | {"open"}), {f"p{i}" for i in range(9)})
+                self.assertEqual(excluded.hidden_projects(snapshot, {f"p{i}" for i in range(9)} | {"open"}), {f"p{i}" for i in range(9)})
             self.assertLessEqual(parsed.call_count, 4)
             # A change counts for the next question.
             Path(folder, "hooks.json").write_text(json.dumps(dict(exclude=["open"])))
-            self.assertEqual(hook.hidden_projects(snapshot, {"p1", "open"}), {"open"})
+            self.assertEqual(excluded.hidden_projects(snapshot, {"p1", "open"}), {"open"})
 
     def test_counts_follow_the_project_and_leave_hidden_notes_out(self):
         key = self.save("one")
@@ -151,7 +153,7 @@ class WeekTest(RepositoryTest):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         Path(folder.name, "hooks.json").write_text(text)
-        item = patch.object(weekly.hook, "home", lambda: Path(folder.name))
+        item = patch.object(profiles, "home", lambda: Path(folder.name))
         item.start()
         self.addCleanup(item.stop)
 

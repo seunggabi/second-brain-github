@@ -22,9 +22,11 @@ from starlette.testclient import TestClient
 import brain
 import care
 import dashboard
+import excluded
 import hook
 import limits
 import operations
+import profiles
 import store
 import tasks
 from tests.test_brain import RepositoryTest
@@ -32,6 +34,7 @@ from tests.test_operations import unreadable
 
 
 # How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
+HOME_OF_A_PROFILE = profiles.home
 NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client changed", "The folder {}", "{} already exists", "{} is not a list", "Give entries to add",
            "A note changed after proposal", "After this merge", "Proposal {} holds text", "Choose notes of this proposal", "Note {} cannot be",
            "The reason can hold", "invalid JSON at line", "row {}")
@@ -144,7 +147,7 @@ class DashboardTest(unittest.TestCase):
 class ActionTest(RepositoryTest):
     def setUp(self):
         super().setUp()
-        hooks = patch("hook.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
+        hooks = patch("profiles.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
         hooks.start()
         self.addCleanup(hooks.stop)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
@@ -326,7 +329,7 @@ class ActionTest(RepositoryTest):
             raise store.Unconfirmed("GitHub may or may not have saved it.")
         self.addCleanup(folder.chmod, 0o700)
         folder.chmod(0o500)
-        with patch("hook.home", lambda: Path(home.name)):
+        with patch("profiles.home", lambda: Path(home.name)):
             with patch.object(store, "commit", lost):
                 self.call("append", 502, id=key, text="ok", operation="a")
             operations.UNRECORDED.clear()
@@ -368,7 +371,7 @@ class ActionTest(RepositoryTest):
         key, folder = brain.remember("walk", "p")["id"], operations.path().parent
         lost = patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it."))
         self.addCleanup(folder.chmod, 0o700)
-        with patch("hook.home", hook.profiles.home), patch.dict(os.environ, HOME=home.name):
+        with patch("profiles.home", HOME_OF_A_PROFILE), patch.dict(os.environ, HOME=home.name):
             folder.chmod(0o500)
             self.call("append", id=key, text="ok", operation="a")
             with lost:
@@ -1001,9 +1004,9 @@ class ActionTest(RepositoryTest):
         source = brain.remember("the roof is fixed", "a")["id"]
         found = brain.digest("a")
         key = brain.save_digest("a", "roof done", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
-        brain.append(source, "or not")
         self.assertEqual(self.load()["review"], [])
         brain.set_status(key, "active")
+        brain.append(source, "or not")
         [row] = self.load()["review"]
         self.assertEqual((row["id"], row["reasons"]), (key, ["sources_changed"]))
         self.assertEqual(self.load(project="b")["review"], [])
@@ -1207,12 +1210,12 @@ class ActionTest(RepositoryTest):
         for name in (" ", "x" * 201, "password: abcd1234"):
             self.call("save", 400, text="first", project=name, tags=[], due="", task=None)
             self.call("set_project", 400, project=name, create=True, **fields)
-        hook.configure(exclude="client")
+        excluded.configure(exclude="client")
         self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
 
     def test_the_list_of_exclusions_does_not_wait_for_github(self):
         with TemporaryDirectory() as folder:
-            hook.configure(exclude=folder)
+            excluded.configure(exclude=folder)
         with patch.object(store, "load", side_effect=store.Offline("no answer")) as asked:
             self.assertEqual(self.call("captures")["exclude"], [folder])
             asked.assert_not_called()

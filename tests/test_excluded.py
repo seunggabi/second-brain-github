@@ -20,6 +20,7 @@ from unittest.mock import patch
 import brain
 import dashboard
 import feed
+import excluded
 import hook
 import organize
 import preferences
@@ -49,8 +50,8 @@ class World(test_hook.HookTest):
     """A made-up home folder. The questions go through the functions that the program itself calls."""
 
     def begin(self, row):
-        hook.searched.cache_clear()
-        self.addCleanup(hook.searched.cache_clear)
+        excluded.searched.cache_clear()
+        self.addCleanup(excluded.searched.cache_clear)
         quiet = patch.object(profiles, "_announced", True)
         quiet.start()
         self.addCleanup(quiet.stop)
@@ -86,6 +87,20 @@ class World(test_hook.HookTest):
                 dashboard.configure(dict(review=value))
             elif step == "rename":
                 brain.move_project(*value, apply=True)
+            elif step == "damage":
+                (self.home / value).mkdir()
+                (self.home / value / ".git").write_text("gitdir: ../nowhere")
+            elif step == "blur":
+                # A link that cannot be read, as realpath() of Python 3.13 and later takes it. Before, it raised an error.
+                link, real = self.home / value, os.path.realpath
+                link.symlink_to(self.home / "clients" / "zeta")
+
+                def realpath(path, **way):
+                    at = next((p for p in (Path(path), *Path(path).parents) if p.name == link.name and real(p.parent) == str(link.parent)), None)
+                    return str(link / Path(path).relative_to(at)) if at else real(path, **way)
+                blur = patch.object(os.path, "realpath", realpath)
+                blur.start()
+                self.addCleanup(blur.stop)
             elif step == "close":
                 self.addCleanup((self.home / value).chmod, 0o700)
                 (self.home / value).chmod(0)
@@ -215,7 +230,7 @@ class World(test_hook.HookTest):
             elif way == "review":
                 found = dashboard.captures(dict(names=True))
                 listed = found["waiting"]
-                out[way] = "listed without save" if any(i["excluded"] or i["key"] in found.get("refused", {}) for i in listed) else "stays" if listed else "not listed"
+                out[way] = "listed without save" if any(i["excluded"] or i.get("unread") or i["key"] in found.get("refused", {}) for i in listed) else "stays" if listed else "not listed"
             else:
                 out[way] = "stays"
             for left in (file, extra, file.with_suffix(".review")):
@@ -232,7 +247,7 @@ class World(test_hook.HookTest):
         try:
             dashboard.settle_capture(dict(key=file.stem, text=f"Approved {turn}"))
         except (ValueError, RuntimeError) as error:
-            return "excluded" if "excluded" in str(error) else "error"
+            return "unread" if "cannot be read" in str(error) else "excluded" if "excluded" in str(error) else "error"
         finally:
             file.unlink(missing_ok=True)
         return "saved" if any(r["text"] == f"Approved {turn}" for r in store.load().entries.values()) else "lost"
@@ -297,6 +312,31 @@ class World(test_hook.HookTest):
         file.unlink(missing_ok=True)
         return f"{'yes' if shown else 'no'}, {'stays' if stays else 'deleted'}"
 
+    def ask_goes_on(self, client, *folders):
+        """What becomes of a waiting session that goes on in these folders, at the next try and after all can be read again?"""
+        turn, paths, out = self.turn(), [str(self.home / f) for f in folders], []
+        ids = dict(conversation_id=f"c{turn}", workspace_roots=paths) if client == "cursor" else dict(session_id=f"c{turn}", cwd=paths[0])
+        file = hook.session_files(client, ids)[2].with_suffix(".unsent")
+        file.write_text(json.dumps(self.item(turn, "tools", "work/tools", client=client)))
+        closed = self.home / "locked"
+        mode = closed.stat().st_mode & 0o777 if closed.exists() else None
+        with patch.object(hook.subprocess, "Popen"), patch.object(hook, "capture_on", return_value=True):
+            self.context(client, **ids)
+            for mended in (False, True):
+                if mended and mode is not None:
+                    closed.chmod(0o700)
+                if mended and (self.home / "damaged" / ".git").is_file():
+                    (self.home / "damaged" / ".git").unlink()
+                if file.exists():
+                    hook.send_unsent()
+                out.append("waits" if file.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
+        if mode is not None:
+            closed.chmod(mode)
+        if (self.home / "damaged").exists():
+            (self.home / "damaged" / ".git").write_text("gitdir: ../nowhere")
+        file.unlink(missing_ok=True)
+        return ", then ".join(dict.fromkeys(out))
+
     def ask_moved(self, before, now):
         """Is a session saved that was in another folder before?"""
         turn = self.turn()
@@ -319,7 +359,7 @@ class World(test_hook.HookTest):
             elif way == "discard":
                 hook.discard_excluded()
             elif way == "review":
-                out[way] = "listed without save" if dashboard.captures()["waiting"][0]["excluded"] else "listed with save"
+                out[way] = "listed without save" if (listed := dashboard.captures()["waiting"][0])["excluded"] or listed.get("unread") else "listed with save"
             else:
                 try:
                     dashboard.settle_capture(dict(key=file.stem, text=f"{SAID} {turn}"))
@@ -367,6 +407,8 @@ NFC, NFD = (unicodedata.normalize(form, "카페") for form in ("NFC", "NFD"))
 GOES = "deleted: crowd; sent: send; stays: discard turn away review"
 STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
+
+UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
 
 
 def short(*answers):
@@ -447,6 +489,28 @@ TABLE = [
     Row("a folder that cannot be read", dict(exclude=["~/locked"]), {
         ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes", ("hidden", "acme"): "unknown", ("hidden", "locked"): "hidden: name feed; unknown: list recall week count", ("waiting", "acme", "work/acme"): GOES,
         ("approve", "acme", "work/acme"): "saved", ("list",): "~/locked", ("move", "acme", "new"): "exclusion, exclusion_spreads", ("delete", "acme"): "not named, refused"}, folders=("locked",), steps=(("close", "locked"),)),
+    # Nobody knows whether the folder is excluded, so what waits is neither sent nor deleted until it can be read again (#285).
+    # When nothing is excluded there is nothing to wait for, and a folder that is surely excluded still deletes at once.
+    *(Row(f"a session goes on in a folder that cannot be read, {about}", shared, {
+        ("goes_on", "cursor", "work/tools", "damaged"): later, ("goes_on", "cursor", "work/tools", "locked/in"): later, ("goes_on", "devin", "damaged"): later, ("goes_on", "devin", "locked/in"): later,
+        ("goes_on", "cursor", "damaged", "work/acme"): other, ("goes_on", "cursor", "work/tools"): "waits" if steps else "saved",
+        ("waiting", "tools", "damaged"): ways, ("waiting", "tools", "locked/in"): ways, ("approve", "tools", "damaged"): approve, ("capture", "damaged"): "error", ("recall", "damaged"): "error"},
+          profile=bool(steps), steps=(*steps, ("damage", "damaged"), ("close", "locked")), repositories=("locked/in",), folders=("locked",))
+      for about, shared, steps, later, other, ways, approve in (
+          ("nothing is excluded", dict(exclude=[]), (), "saved", "saved", GOES, "saved"),
+          ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
+          ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
+          ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
+    # A session of before hooks.json gave its folder that name. The name decides, whether the folder can be read or not (#279).
+    Row("the name that hooks.json gives to a folder that cannot be read is excluded", dict(exclude=["barn"], projects={"~/damaged": "barn", "~/work/acme": "barn"}), {
+        ("waiting", "two", "damaged"): "deleted", ("waiting", "two", "work/acme"): "deleted",
+        ("approve", "two", "damaged"): "excluded"}, steps=(("damage", "damaged"),)),
+    # Nobody knows where the link leads, so the list is not valid, or the session waits (#282).
+    Row("an entry is a link that cannot be read", dict(exclude=["~/way"]), {
+        ("recall", "clients/zeta"): "error", ("capture", "clients/zeta"): "error", ("hidden", "zeta"): "unknown", ("list",): "broken"}, steps=(("blur", "way"),)),
+    Row("an entry leads through a link that cannot be read", dict(exclude=["~/way/docs"]), {("capture", "clients/zeta"): "error", ("list",): "broken"}, steps=(("blur", "way"),)),
+    Row("a session is in a folder behind a link that cannot be read", dict(exclude=["~/clients/zeta"]), {
+        ("recall", "way"): "error", ("capture", "way"): "error", ("goes_on", "cursor", "work/tools", "way"): "waits", ("capture", "clients/zeta"): "no"}, steps=(("blur", "way"),)),
     # Profiles: the shared list counts too, and what a profile took out of it can come into doubt.
     Row("a profile without a list", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "acme") | {("hidden", "tools"): "shown", ("add", "acme"): "taken", ("add", "new"): "taken"}, profile=True),
     Row("a list of the profile adds to the shared one", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "tools acme") | {("hidden", "tools"): "hidden", ("waiting", "tools"): "deleted"},
@@ -544,9 +608,9 @@ PAGE = [
 ENTRIES = {"barn": (False, False), "~/clients": (True, True), "/clients": (True, True), "~": (True, True), " ~/clients": (False, True), "x:name": (True, False)}
 
 
-# What other modules take from hook.py to find out what is excluded, or to change it.
+# What other modules take from hook.py and excluded.py to find out what is excluded, or to change it.
 ASKED = dict(
-    SEARCHED_FOR_A_MOVE="brain", Waits="organize", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
+    SEARCHED_FOR_A_MOVE="brain", Waits="dashboard organize preferences", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
     folded="feed projects sources", hidden_projects="brain organize", is_path="brain dashboard", left_out="feed weekly", name_excluded="brain projects",
     parsed="preferences", project_exclusion="brain organize", raw_settings="dashboard preferences", read_once="weekly", search_limit="dashboard",
     settings="brain feed projects", settle="dashboard", shared_note="dashboard preferences", unusable="brain sources", waiting="dashboard",
@@ -623,14 +687,14 @@ console.log(JSON.stringify(out))""" % (parts[0][0], parts[2][0], parts[1][1])
         """Step 2 of #261 makes this list shorter."""
         found = {}
         for file in SRC.glob("*.py"):
-            for node in ast.walk(ast.parse(file.read_text("utf-8"))) if file.name != "hook.py" else ():
-                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "hook" and node.attr in ASKED:
+            for node in ast.walk(ast.parse(file.read_text("utf-8"))) if file.name not in ("hook.py", "excluded.py") else ():
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in ("hook", "excluded") and node.attr in ASKED:
                     found.setdefault(node.attr, set()).add(file.stem)
         self.assertEqual({name: " ".join(sorted(files)) for name, files in found.items()}, ASKED)
 
     def test_what_is_a_folder(self):
         cases = [dict(exclude=[entry], hidden=[], data=dict(projects=[], about={})) for entry in ENTRIES]
-        self.assertEqual({entry: (found[2], hook.is_path(entry)) for entry, found in zip(ENTRIES, self.asked(cases))}, ENTRIES)
+        self.assertEqual({entry: (found[2], excluded.is_path(entry)) for entry, found in zip(ENTRIES, self.asked(cases))}, ENTRIES)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import brain
 import cli
 import feed
-import hook
+import excluded
 import organize
 import store
 from tests.test_brain import RepositoryTest
@@ -110,7 +110,7 @@ class FeedTest(RepositoryTest):
         brain.remember("other", "closed")
         key = brain.remember("secret side", "work")["id"]
         organize.bulk_edit([key], add_projects=["closed"], apply=True)
-        with patch.object(hook, "settings", return_value=({"closed"}, [], {}, [])):
+        with patch.object(excluded, "settings", return_value=({"closed"}, [], {}, [])):
             self.assertEqual(feed.read("tool")["events"], [])
         self.assertEqual(self.kinds(feed.read("tool")), ["created"])
 

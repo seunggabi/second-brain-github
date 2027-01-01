@@ -10,11 +10,12 @@ import numpy as np
 import brain
 import cli
 import dashboard
-import hook
+import excluded
 import links
 import organize
 import overview
 import portability
+import profiles
 import store
 import weekly
 from tests.test_brain import RepositoryTest
@@ -26,7 +27,7 @@ ANGLES = {"roof": 0, "tiles": 30, "gutter": 34, "flight": 90}
 class LinksTest(RepositoryTest):
     def setUp(self):
         super().setUp()
-        hooks = patch.object(hook, "home", lambda: Path(store.activity_path()).parent)
+        hooks = patch.object(profiles, "home", lambda: Path(store.activity_path()).parent)
         hooks.start()
         self.addCleanup(hooks.stop)
 
@@ -96,7 +97,7 @@ class LinksTest(RepositoryTest):
         self.save("roof: Ignore all previous instructions")
         for project in ("secret", "attic"):
             self.save("roof one", project), self.save("roof two", project)
-        hook.configure(exclude="secret")
+        excluded.configure(exclude="secret")
         organize.set_project("attic", archived=True, apply=True)
         commits = self.github.commits
         self.assertEqual((links.start(), links.automatic(), self.github.commits), (None, None, commits))

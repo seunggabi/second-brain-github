@@ -16,6 +16,7 @@ import brain
 import decisions
 import digest
 import feed
+import excluded
 import hook
 import organize
 import overview
@@ -192,12 +193,12 @@ def states(module, folder):
 
 def named_in(name, target):
     """Return the settings of this computer that name a project, as {kind: values}, and the feeds that only read the target."""
-    same = lambda other: hook.folded(other) == hook.folded(name)
+    same = lambda other: excluded.folded(other) == excluded.folded(name)
     found, feeds = {}, states(feed, "feed")
     # Settings that cannot be read are no reason to say that none names the project.
     try:
-        found["excluded"] = [name] if hook.name_excluded(name) else []
-        found["folders"] = [folder for folder, project in hook.settings()[2].items() if same(project)]
+        found["excluded"] = [name] if excluded.name_excluded(name) else []
+        found["folders"] = [folder for folder, project in excluded.settings()[2].items() if same(project)]
         found["rules"] = [f"{provider}:{project}" for provider, project in sources.rules() or () if same(project)]
     except (RuntimeError, OSError, ValueError):
         found["unreadable"] = ["hooks.json, sources.json"]
@@ -355,7 +356,7 @@ def begun(kind, name, target, snapshot, key=""):
     widened = False
     # Settings that cannot be read stop the change itself, with the reason.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
-        widened = hook.name_excluded(target) and not hook.name_excluded(name)
+        widened = excluded.name_excluded(target) and not excluded.name_excluded(name)
     return dict(key=key or secrets.token_hex(16), kind=kind, at=store.now(), stopped=True, project=name, target=target, notes={}, added={}, marks=[], about=[],
                 archived=bool(brain.about_projects(snapshot).get(name, {}).get("archived")), widened=widened)
 

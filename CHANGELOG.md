@@ -8,6 +8,8 @@ Nothing has been released yet. This is what the first version holds so far.
 
 **Update all computers that use the same repository together.** An older version cannot import its own export of notes that a newer version changed: it refuses each note whose history names the program, the AI client or a reason. The notes in the repository are not affected, and the newer version imports such a file.
 
+**Start the MCP server, the dashboard and your AI clients again after this update.** One that still runs from before can recall, but some other calls fail until then, such as the preview of a renamed project.
+
 **The program files moved to `src/`.** If you typed the path of a file in your clone somewhere yourself, such as a hook, a schedule for reminders or the `brain` shell function, change `second-brain-github/hook.py` to `second-brain-github/src/hook.py`, and the same for the other files. Copies that setup installed keep their paths. Run setup again before you use `actions.py on`: an older copy looks for the program in its old place and changes nothing. Jobs that are already on keep running.
 
 ### Added
@@ -195,9 +197,14 @@ Intended differences from the first four tools:
 - A captured session whose note you deleted for good is not saved again by itself when it goes on in a fork of OpenCode or without the record on this computer. It waits for your decision, and a fork saves only its new messages. Run setup again for OpenCode. `docs/hooks.md` names the cases that are not noticed. (#244)
 - A saved session that goes on where its local record is missing no longer loses what is new. The new messages wait for your decision in the dashboard. (#268)
 - A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271, #276)
+- A session that waits is no longer deleted when one of its folders cannot be read. It waits until the folder can be read again, and `hooks.log` and the dashboard name the folder. Before, one such session could also hide the whole list of captured sessions. (#285)
+- With Python 3.13 or later, an excluded folder that is a link which cannot be read is refused, as before with 3.11 and 3.12, and the message names it. Until now it excluded nothing, without a word. A session in a folder behind such a link waits. (#282)
 - With Python 3.11 or 3.12, a link that cannot be read inside an excluded folder, such as `/proc/1/cwd` when `/` is excluded, no longer stops the hooks and the settings with an error. (#280)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 - An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The same holds when any folder of a Cursor session is excluded, not only the first one. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
+- A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
+- The [comparison with the upstream project](docs/upstream-parity.md) also covers its release 4.2.8, and counts what is covered anew.
+- `calendar_import`, `mail`, `obsidian` and `notion` no longer save again by themselves what you deleted for good. They name it, and `--include-deleted` saves it. (#288)
 
 ### Security
 

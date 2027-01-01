@@ -608,10 +608,11 @@ def moved_here(row):
     return len(lines) < 2 or lines[1] != f"Date: {row.get('due')}"
 
 
-def import_calendar(path, project="default", days=60, past=7, include_private=False, apply=False, today="", local=None):
+def import_calendar(path, project="default", days=60, past=7, include_private=False, apply=False, today="", local=None, include_deleted=False):
     """Preview the notes that a calendar file would add, change or move to the trash. Write only with apply.
 
     A note that was edited here is left alone. An event that is not in the file or in the window keeps its note.
+    An event whose note was deleted for good is only named, unless include_deleted is set.
     """
     if not (0 <= days <= DAYS_LIMIT and 0 <= past <= DAYS_LIMIT):
         raise ValueError(f"--days and --past go from 0 to {DAYS_LIMIT}.")
@@ -634,6 +635,7 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
             raise ValueError(f"The calendar import needs the current storage format. {store.MIGRATE_HINT}")
         report = dict(new=[], updated=[], trashed=[], unchanged=[], conflicts=[], held=[], refused=[])
         changed = {}
+        lost = set() if include_deleted else store.gone(snapshot, [keys[i["id"]] for i in items])
         for item in [*items, *gone]:
             key = keys[item["id"]]
             row = changed.get(key) or snapshot.entries.get(key)
@@ -646,7 +648,7 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
                 counts, found = dict(conflicts=1), {}
             else:
                 state = dict(scopes=[SCOPE], project=into)
-                counts, found = sync.plan(snapshot, SOURCE, state, [item], changed)
+                counts, found = sync.plan(snapshot, SOURCE, state, [item], changed, gone=lost)
             changed.update(found)
             after = found.get(key) or row
             title = shown_title(item.get("text") or (row["text"] if row else ""), after)
@@ -659,6 +661,8 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
                     if name == "refused" and not allowed:
                         text = dict(reason=sources.NOT_ALLOWED)
                     report[name].append(dict(shown, **text))
+            if counts.get("deleted"):
+                report.setdefault("deleted_before", []).append(shown)
         chosen = set(keys.values())
         report["not_in_selection"] = sorted(
             (dict(date=row.get("due"), from_others=True, title=shown_title(row["text"], row))
@@ -671,6 +675,8 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
     summary = ", ".join(f"{len(report[k])} {label}" for k, label in (
         ("new", "new"), ("updated", "updated"), ("trashed", "cancelled and moved to the trash"), ("unchanged", "unchanged"),
         ("conflicts", "edited here and left alone"), ("refused", "refused"), ("not_in_selection", "kept but not selected")))
+    if "deleted_before" in report:
+        summary += f", {len(report['deleted_before'])} deleted for good before and left out (--include-deleted saves them)"
     return dict(report, applied=apply, summary=summary, window=dict(
         first=(today - timedelta(days=past)).isoformat(), last=(today + timedelta(days=days)).isoformat()),
         fields=FIELDS, left_out=dict(left), unsupported=unsupported, dropped={k: v for k, v in dropped.items() if v})
