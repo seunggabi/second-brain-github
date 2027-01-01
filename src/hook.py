@@ -475,18 +475,21 @@ def goes_or_stays(client, payload, folders, unsure=False):
 
 
 def doubt(client, payload, folders, event):
-    """Note folders that nobody can judge now in the file that holds the text or its count. unsure() asks again at each later event."""
+    """Note folders that nobody can judge now. unsure() asks again at each later event, also after the messages of Devin are gone."""
     if client not in ("cursor", "devin") or not folders:
         # Without a folder no later event could ask.
         return block(client, payload)
-    file = prompts(client, payload) if client == "devin" else session_files(client, payload)[1]
+    file = session_files(client, payload)[1]
     try:
         # Something of it can wait since before it was blocked.
         goes_or_stays(client, payload, folders, unsure=True)
         if blocked(client, payload).exists():
             return
-        kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(rows=[], secrets=0) if client == "devin" \
-            else dict(path=payload.get("transcript_path"), project=None, count=0, digest="")
+        if client == "devin":
+            # A damaged .was makes the user decide at the end.
+            remember(client, payload, dict.fromkeys(folders, []), doubt=folders)
+            return
+        kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(path=payload.get("transcript_path"), project=None, count=0, digest="")
         if event == "stop":
             # So many new messages are from turns in these folders. Any other one is from a turn without an event.
             missed = kept.get("missed", 0) + 1
@@ -502,11 +505,11 @@ def doubt(client, payload, folders, event):
 
 def unsure(client, payload, folders):
     """Judge the folders of doubt() again. Return those that are still unknown, or None when one is excluded or of another project."""
-    file = prompts(client, payload) if client == "devin" else session_files(client, payload)[1]
+    file = session_files(client, payload)[1].with_suffix(".was" if client == "devin" else ".path")
     if client not in ("cursor", "devin") or not file.exists():
         return []
     was, unknown = earlier_facts(file.with_suffix(".was")) or {}, []
-    for folder in json.loads(file.read_text("utf-8")).get("doubt", ()):
+    for folder in doubted(file):
         try:
             # Without its facts nobody knows whether another folder has taken its place since.
             if excluded.leaves_out([folder], was={folder: was.get(folder)}) or client == "cursor" and not common_project([*folders, folder]):
@@ -514,6 +517,13 @@ def unsure(client, payload, folders):
         except (RuntimeError, ValueError, OSError):
             unknown.append(folder)
     return unknown
+
+
+def doubted(file):
+    """Return the folders that doubt() noted. take() asks the user about everything when .was is damaged, and goes_on() fails for .path."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return json.loads(file.read_text("utf-8")).get("doubt", [])
+    return []
 
 
 def prompts(client, payload):
@@ -673,7 +683,7 @@ def origins(client, payload, path):
     return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
-def remember(client, payload, found, fresh=()):
+def remember(client, payload, found, fresh=(), doubt=()):
     """Keep what the folders of a session are, without any text. Return whether a later end can know it.
 
     The client keeps the messages, and can hand them over again when the session was discarded and another folder has taken
@@ -688,7 +698,8 @@ def remember(client, payload, found, fresh=()):
     # A folder that the session has left counts again when its messages are taken again.
     was = before if found is None else {**before, **joined({folder: facts for folder, facts in found.items() if facts or facts == [] and folder not in before}, file),
                                             **{folder: found[folder] for folder in fresh if found.get(folder)}}
-    if found is not None and was == before:
+    doubt = list(dict.fromkeys([*doubted(file), *doubt]))
+    if found is not None and was == before and doubt == doubted(file):
         with contextlib.suppress(OSError):
             os.utime(file)
         return True
@@ -696,7 +707,7 @@ def remember(client, payload, found, fresh=()):
         if found is None:
             raise OSError
         # As JSON it holds "folder" too, so that known() reads it like a session that waits.
-        replace(file, json.dumps(dict(folder=next(iter(was)), was=was)), follow=False)
+        replace(file, json.dumps(dict(folder=next(iter(was)), was=was, doubt=doubt)), follow=False)
         return True
     except OSError:
         with contextlib.suppress(OSError):

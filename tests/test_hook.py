@@ -3345,6 +3345,54 @@ class UnsentTest(HookTest):
             hook.to_review(own)
         self.assertEqual(len([*self.folder.glob("*.review")]), 5)
 
+    def test_a_doubt_outlives_the_messages(self):
+        """What a session holds goes at its end, after a week or with a new setting. The folder that nobody could judge counts after that too."""
+        main, secret, hidden = Path(self.repository("main")), Path(self.repository("secret")), self.home / "hidden"
+        self.worktree(hidden, "hidden", secret / ".git")
+        self.config(json.dumps(dict(exclude=[str(secret)])))
+        sound, now, stored = (hidden / ".git").read_text(), time.time(), lambda: "".join(r["text"] for r in self.saved())
+        for client in ("devin", "cursor"):
+            for way in ("end", "week", "settings", "discard"):
+                with self.subTest(client=client, way=way):
+                    typed, name = [], f"{client} {way}"
+
+                    def event(kind, folder):
+                        given = dict(session_id=name) if client == "devin" else dict(conversation_id=name, workspace_roots=[str(folder)])
+                        if kind != "end":
+                            typed.append(f"{name} message {len(typed)} " + "x" * 120)
+                        if client == "cursor":
+                            given["transcript_path"] = self.transcript("cursor", *map(cursor, typed), name=f"{name}.jsonl")
+                        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)), patch.object(hook, "capture_on", return_value=True):
+                            if kind == "end":
+                                self.finish(client, **given)
+                                return hook.send_unsent()
+                            self.call(client, "prompt" if client == "devin" else "stop", self.payload(client, **given, **dict(prompt=typed[-1]) if client == "devin" else {}))
+                    (hidden / ".git").write_text("gitdir: ../nowhere\n")
+                    event("message", hidden)
+                    if way != "settings":
+                        event("message", main)
+                    if way in ("end", "discard"):
+                        event("end", main)
+                        self.assertEqual(len(self.kept()), 1)
+                    if way == "week":
+                        with patch.object(hook.time, "time", return_value=now + 8 * 86400):
+                            hook.drop_old_files()
+                    if way == "settings":
+                        hook.discard_excluded()
+                    if way == "discard":
+                        [waits] = self.kept()
+                        hook.to_review(waits)
+                        hook.settle(waits.stem)
+                    # It was the excluded folder.
+                    (hidden / ".git").write_text(sound)
+                    event("message", main)
+                    event("end", main)
+                    found = stored() + "".join(p.read_text("utf-8") for p in self.folder.iterdir())
+                    self.assertEqual([m for m in typed if m in found], [])
+                    self.assertTrue(hook.blocked(client, dict(session_id=name)).exists() or way == "discard" and client == "cursor")
+                    for file in self.folder.glob("*.*"):
+                        file.unlink()
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
