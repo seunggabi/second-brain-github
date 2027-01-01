@@ -298,15 +298,25 @@ def normalised(log):
 
 def breaks(pinned, current):
     """List what a client written against pinned can no longer do. Additions are not listed."""
-    def same(old, new):
+    def same(old, new, defs=None, seen=frozenset()):
+        """defs: ($defs of old, $defs of new) of an input. Its parts are followed and may gain optional keys."""
         if isinstance(old, dict) and isinstance(new, dict):
+            if defs and ("$ref" in old or "$ref" in new):
+                # A part may refer to itself, so a pair that is being compared counts as the same.
+                pair = json.dumps([old, new], sort_keys=True)
+                if pair in seen:
+                    return True
+                old, new = ({**(part[node["$ref"].removeprefix("#/$defs/")] if "$ref" in node else {}),
+                             **{k: v for k, v in node.items() if k != "$ref"}} for part, node in zip(defs, (old, new)))
+                return same(old, new, defs, seen | {pair})
             return old.keys() == new.keys() and all(
-                set(old[k]) <= set(new[k]) if k == "enum" else same(old[k], new[k]) for k in old)
+                set(old[k]) <= set(new[k]) if k == "enum"
+                else all(n in new[k] and same(v, new[k][n], defs, seen) for n, v in old[k].items())
+                if defs and k == "properties" else same(old[k], new[k], defs, seen) for k in old)
         if isinstance(old, list) and isinstance(new, list):
-            return len(old) == len(new) and all(map(same, old, new))
+            return len(old) == len(new) and all(same(a, b, defs, seen) for a, b in zip(old, new))
         return old == new
 
-    # shortcut: $ref targets in $defs are not compared, compare them once a schema uses $ref.
     problems = []
     for tool, old in pinned.items():
         if tool not in current:
@@ -314,10 +324,11 @@ def breaks(pinned, current):
             continue
         new = current[tool]
         before, after = old["input"]["properties"], new["input"]["properties"]
+        defs = [side["input"].get("$defs", {}) for side in (old, new)]
         for name, schema in before.items():
             if name not in after:
                 problems.append(f"{tool}.{name}: the argument was removed or renamed")
-            elif not same(schema, after[name]):
+            elif not same(schema, after[name], defs):
                 problems.append(f"{tool}.{name}: the argument changed from {schema} to {after[name]}")
         for name in set(new["input"].get("required", [])) - set(old["input"].get("required", [])):
             problems.append(f"{tool}.{name}: the argument is now required")
@@ -409,6 +420,19 @@ class SchemaTest(Contract):
                      lambda c: args(c, "get").update(verbose=dict(type="boolean", default=False)),
                      lambda c: args(c, "set_status")["status"]["enum"].append("archived")):
             self.assertEqual(changed(edit), [])
+
+        source = lambda c: c["save_digest"]["input"]["$defs"]["Source"]
+        optional = lambda c: source(c)["properties"].update(note=dict(type="string"))
+        for edit in (lambda c: source(c).update(additionalProperties=False),
+                     lambda c: (optional(c), source(c)["required"].append("note")),
+                     lambda c: source(c)["properties"]["revision"].update(type="string"),
+                     lambda c: source(c)["properties"].pop("revision")):
+            self.assertIn("save_digest.sources: the argument changed", "\n".join(changed(edit)))
+        self.assertEqual(changed(optional), [])
+        # A part that refers to itself, also below the first step.
+        source(pinned)["properties"]["parent"] = {"$ref": "#/$defs/Source"}
+        self.assertEqual(changed(optional), [])
+        self.assertTrue(changed(lambda c: source(c)["properties"].pop("id")))
 
 
 class TransportContract(Contract):
