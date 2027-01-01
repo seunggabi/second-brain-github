@@ -214,6 +214,7 @@ Intended differences from the first four tools:
 - The dashboard no longer loses a click because an answer draws the page while you press. **Change projects** shows a project that arrives while it is open, and saving or discarding one captured session keeps what you shortened in the others.
 - What you set up on a page of the dashboard stays when an answer draws it again: text typed in another setting, lists opened with **Show more**, and the focus in the weekly review. Of two summaries of a project the newer one stays. (#316)
 - Lists outside the search come in the same order in every run: what stays after an import is taken back, the projects that a move names, and the reason why a proposal is refused. A list that is cut names the same notes each time. (#307)
+- On a very small screen, or at 400% zoom, the message at the bottom of the dashboard no longer covers the text field that you are in. (#314)
 
 ### Security
 
