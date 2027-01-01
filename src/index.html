@@ -1153,8 +1153,14 @@ async function captured(given) {
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
+  // The answer to one session must not undo the trimming of another.
+  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+  for (const [of, text] of trimmed) {
+    const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
+    if (field) field.value = text
+  }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),

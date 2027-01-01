@@ -3179,8 +3179,11 @@ def captured_sessions(page):
         expect(one).to_contain_text(places["one"].name)
         # A file of an older version names no cause.
         expect(four).to_contain_text("It waits for your decision.")
+        three.locator("textarea").fill("Trimmed, not saved yet")
         four.get_by_role("button", name="Discard", exact=True).click()
+        expect(box.locator("h2")).to_contain_text("(3)")
         expect(three).to_contain_text("only under its new name")
+        expect(three.locator("textarea")).to_have_value("Trimmed, not saved yet")
         # Sent before says its own reason.
         expect(two).not_to_contain_text("It waits because")
         expect(one.locator("textarea")).to_have_accessible_description(re.compile("Folder: .*earlier name of acme-new", re.S))
