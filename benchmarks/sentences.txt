@@ -224,3 +224,110 @@ I would love to visit Ana on June 5
 6월 5일 회의 할 수도 있음
 6월 5일까지 될까
 6월 5일 안 되면 다음 주
+
+# Issue #209, written and frozen before its words. Labels: yes is out of date by now, no is still right or nothing of now.
+# Every subject that is a name also has look-alikes under no, such as a program that "works at" or "lives in" something.
+[more yes en]
+Jonas works at Siemens
+Priya works at St. Mary's as a nurse
+Ahmed lives in Rotterdam
+Clara now lives in Porto with two cats
+Noah Berg lives in Oslo
+Mia works for Spotify
+I work for Hanwha Logistics
+My brother works for the city of Leeds
+He is employed at Nordea
+Lena is employed by Bosch as an engineer
+I am currently employed by a startup in Ghent
+My job at Globex is in the billing team
+Tom has a job at IKEA
+She has a new job at Zalando
+Aisha holds a role at UNICEF
+My role at Initech is team lead
+Oscar has a position at Uppsala University
+His position at the bank is branch manager
+I plan to move to Lisbon in spring
+Dana plans to quit the choir
+We are planning to repaint the kitchen
+My sister plans to study medicine
+I have a dentist appointment on Friday
+We have a meeting with the landlord next week
+I have an interview at Initech coming up
+The deadline for the grant is Friday
+My appointment with Dr. Weber is at 3pm
+Our deadline is the end of the month
+[more no en]
+The library works at night
+Redis works at Layer 4 of our stack
+Caching works at Edge locations
+Everything works at Home but not in the office
+This works for Windows and macOS
+Autofill works for Chrome users
+Tuesday works for Kim
+Zoom works for Dana
+The trick works for PDF files
+Sync lives in Postgres
+Auth lives in Cognito
+Billing lives in Stripe
+Truth lives in Git
+Redis lives in Docker on the dev box
+State lives in Redux
+The method employed here is a binary search
+Self-employed people file by May
+A mutex is employed by the scheduler
+The cron job at midnight rotates logs
+Print job at tray 2 needs A4
+Job at the top of the queue runs first
+Grant the IAM role at the account level
+The cursor position at index 0 is the start
+Text role at the top of the prompt sets the tone
+A floor plans to scale is on the wall
+Terraform plans to STDOUT by default
+Meeting notes template
+Meeting rooms need a badge
+Deadline rules of the tax office
+Appointment system of the clinic: book online
+Interview questions for a Go developer
+The meeting point is the north gate
+A meeting has an agenda and an owner
+To request an appointment, call the front desk
+The deadline field is optional in the form
+Every meeting on Friday ends at noon
+I have a meeting template in Notion
+We have a deadline policy in the handbook
+I plan to always write tests first
+If Jonas works at Siemens, ask them for a badge
+Priya worked at St. Mary's until 2019
+In the novel, Clara lives in Porto
+Use the role at the top of the list
+Her role at play time is the goalkeeper
+[more yes ko]
+지수는 지금 토스에서 일하고 있다
+도윤 씨는 라인에 다닌다
+우리 형은 병원에서 근무한다
+저는 삼성전자에 재직 중입니다
+내 직장은 판교의 게임 회사다
+하은이는 부산에서 근무 중이다
+내년 봄에 이사할 예정이다
+올해 안에 운전면허를 딸 계획이다
+금요일에 치과 예약이 있다
+다음 주에 면접이 잡혀 있다
+서류 마감은 이번 금요일이다
+내일 팀장님과 면담이 있어
+[more no ko]
+버스는 30분 간격으로 다닌다
+제비는 처마 밑에 산다
+기계는 밤에도 일한다
+재직증명서는 인사팀에서 발급한다
+직장 생활의 예절을 정리한 글
+직장은 인생의 전부가 아니다
+회의 예절: 카메라를 켠다
+면접 질문 목록
+마감 규정은 세무서 홈페이지에 있다
+예약 시스템은 전화로도 된다
+치과 예약은 전화로 한다
+금요일 회의는 10분 안에 끝낸다
+휴가는 2주 전에 신청할 계획을 세우는 것이 좋다
+출산 예정일 계산법
+계획 중심으로 일하는 방법
+면접이 있으면 정장을 입는다
