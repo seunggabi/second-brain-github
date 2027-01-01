@@ -55,6 +55,33 @@ class DigestCase(RepositoryTest):
 
 
 class DigestTest(DigestCase):
+    def test_a_digest_with_a_source_that_changed_or_is_gone_is_not_confirmed(self):
+        wrong = lambda key: brain.set_status(key, "deprecated")
+        changed = lambda key: brain.append(key, "the roof is broken")
+        for number, spoil in enumerate((wrong, changed, brain.forget)):
+            project = f"p{number}"
+            first = self.save("roof is fixed", project)
+            self.save("roof has a new gutter", project)
+            made = self.propose(project=project)
+            spoil(first)
+            confirms = (lambda: brain.set_status(made, "active"), lambda: brain.set_status(made, "canonical"),
+                        lambda: dashboard.accept(dict(id=made, expected=dict(
+                            revision=1, text="Summary of the roof work", project=project))))
+            for confirm in confirms:
+                with self.assertRaisesRegex(ValueError, "cannot be confirmed"):
+                    confirm()
+            brain.set_status(made, "deprecated")
+
+    def test_a_confirmed_digest_can_still_go_back_after_its_source_changed(self):
+        first = self.save("roof is fixed")
+        self.save("roof has a new gutter")
+        made = self.propose()
+        brain.set_status(made, "active")
+        brain.set_status(first, "deprecated")
+        brain.set_status(made, "deprecated")
+        brain.undo(made)
+        self.assertEqual(brain.get(made)["status"], "active")
+
     def test_sources_stay_in_project_period_and_tag(self):
         kept = self.save("roof is fixed", tags=["home"])
         other = self.save("other project roof", "b", tags=["home"])
@@ -356,6 +383,7 @@ class DigestTest(DigestCase):
     def test_source_changes_are_reported(self):
         keys = [self.save(f"fact {i}") for i in range(5)]
         key = self.propose()
+        brain.set_status(key, "active")
         changes = lambda: {c["id"]: c["change"] for c in brain.digest("a")["saved"][0]["source_changes"]}
         brain.link(keys[0], keys[1])
         brain.move_task(keys[0], "done")
@@ -369,7 +397,6 @@ class DigestTest(DigestCase):
         brain.undo(keys[1])
         brain.undo(keys[2])
         self.assertEqual(changes(), {keys[3]: "moved", keys[4]: "changed"})
-        brain.set_status(key, "active")
         self.assertIn("sources_changed", brain.review_stale("a")["items"][0]["reasons"])
 
     def test_source_changed_while_saving(self):

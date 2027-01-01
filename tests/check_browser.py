@@ -3408,6 +3408,20 @@ def project_summary(page):
     expect(box.get_by_role("group", name="Digest")).to_be_focused()
     assert "Ignore" not in box.inner_text()
     fits(page)
+
+    def reopen():
+        page.reload()
+        page.click("nav a[href='#settings']")
+        page.click("#projectbook summary")
+        box.locator("select").first.select_option("barn")
+
+    source = next(k for k, r in store.load().entries.items() if r["text"] == "Order the slates")
+    brain.append(source, "two packs")
+    reopen()
+    expect(box).to_contain_text("A source changed or is gone, so it cannot be confirmed.")
+    expect(box.get_by_role("button", name="Confirm")).to_have_count(0)
+    brain.undo(source)
+    reopen()
     box.get_by_role("button", name="Confirm").click()
     expect(toast).to_contain_text("Confirmed.")
     expect(box).not_to_contain_text("(a proposal, not confirmed)")

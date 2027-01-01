@@ -1001,9 +1001,9 @@ class ActionTest(RepositoryTest):
         source = brain.remember("the roof is fixed", "a")["id"]
         found = brain.digest("a")
         key = brain.save_digest("a", "roof done", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
-        brain.append(source, "or not")
         self.assertEqual(self.load()["review"], [])
         brain.set_status(key, "active")
+        brain.append(source, "or not")
         [row] = self.load()["review"]
         self.assertEqual((row["id"], row["reasons"]), (key, ["sources_changed"]))
         self.assertEqual(self.load(project="b")["review"], [])
