@@ -150,6 +150,16 @@ def library(page):
     expect(page.locator("#status")).to_have_text("0 of 42 memories")
     page.select_option("#in-kind", "fact")
     expect(page.locator("#status")).to_have_text("0 of 42 memories")
+    # Four tasks, one of them done. The count, the first batch and the rest agree.
+    brain.move_task(note_with("Pick a paint color")["id"], "done")
+    for kind, count in (("no_tasks", 38), ("no_done", 41)):
+        page.select_option("#in-kind", kind)
+        expect(page.locator("#status")).to_have_text(f"{count} of 42 memories")
+        expect(page.locator("#list article")).to_have_count(30)
+        page.click("#list .more")
+        expect(page.locator("#list article")).to_have_count(count)
+        expect(article(page, "Pick a paint color")).to_have_count(0)
+        expect(article(page, "Renew the library card")).to_have_count(int(kind == "no_done"))
     page.select_option("#in-kind", "")
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")
@@ -2166,6 +2176,16 @@ def saved_searches(page):
         page.get_by_label("Name of this search").fill(name)
         page.locator("#searches").get_by_role("button", name="Save", exact=True).click()
 
+    page.select_option("#in-kind", "no_tasks")
+    expect(page.locator("#status")).to_have_text("38 of 42 memories")
+    keep_as("No tasks")
+    page.select_option("#in-kind", "")
+    page.reload()
+    page.locator("#searches").get_by_role("button", name="No tasks", exact=True).click()
+    expect(page.locator("#in-kind")).to_have_value("no_tasks")
+    expect(page.locator("#status")).to_have_text("38 of 42 memories")
+    page.evaluate("localStorage.removeItem('searches:example@example/notes')")
+    page.reload()
     page.select_option("#in-project", "home")
     page.select_option("#sort", "old")
     expect(page.locator("#list .item").first).to_contain_text("A car with four wheels")
@@ -4195,6 +4215,21 @@ def statistics(page):
     expect(box.locator(".figures")).to_contain_text("Open task")
     expect(box.locator("tr").last.locator("td").last).to_have_text("1")
     expect(box).to_contain_text("No links yet. 1 memory without a link.")
+    expect(box).to_contain_text("No tag in a project has 10 notes or more and no digest.")
+    page.select_option("#overview-project", "")
+    # One of them is replaced below, and a digest would not use it.
+    for n in range(11):
+        brain.remember(f"Roof {n}", "house " + "n" * 100, tags=["roof" + "f" * 90])
+    brain.link(note_with("Roof 1")["id"], note_with("Roof 0")["id"], "supersedes")
+    brain.recall("Roof")
+    recalled = sum(n["recalls"] for n in brain.most_recalled(100)["notes"])
+    page.get_by_role("button", name="Refresh").click()
+    for name, value in (("Recalls on this computer", recalled), ("Replaced by newer notes", 1)):
+        expect(box.locator(".figures > div").filter(has_text=name).locator("dd")).to_have_text(str(value))
+    expect(box.locator("li").filter(has_text="#rooff")).to_contain_text(": 10 memories")
+    for wide in (375, 1280):
+        page.set_viewport_size(dict(width=wide, height=900))
+        fits(page)
 
 
 def board_filters(page):
@@ -4691,6 +4726,33 @@ def change_projects(page):
     expect(box.get_by_role("button", name="Apply")).to_be_enabled()
 
 
+def undo_of_default(page):
+    """A standing instruction that `default` no longer takes comes back switched off, and the preview and the result say so."""
+    import decisions
+    import projects
+    from unittest.mock import patch
+    world.github = FakeGitHub()
+    # An earlier version took such a trigger.
+    with patch.object(decisions, "refuse_common"):
+        common = decisions.add_standing_instruction("Be kind", "default", triggers=["what"])["id"]
+    for record in projects.records():
+        projects.dropped(record["key"])
+    projects.rename("default", "attic", True)
+    assert store.in_force(store.load().entries[common])
+    page.reload()
+    page.click("nav a[href='#overview']")
+    box, words = page.locator("#large-changes"), "1 standing instruction is then off. Resume it to use it again. In the project default, change a trigger"
+    box.get_by_role("button", name="Preview undo").first.click()
+    expect(box).to_contain_text(words)
+    for width in (320, 1280):
+        page.set_viewport_size(dict(width=width, height=900))
+        fits(page)
+    box.get_by_role("button", name="Undo in").click()
+    expect(page.locator("#toast")).to_contain_text(words)
+    row = store.load().entries[common]
+    assert row["project"] == "default" and not store.in_force(row), row
+
+
 def large_changes(page):
     """An import, a merge and a delete made here can be taken back after a reload, each alone and after a preview."""
     import dashboard
@@ -4955,6 +5017,80 @@ def backup_file(page):
     expect(box.locator("progress")).to_have_count(0)
     choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
     expect(box).to_contain_text("not valid JSON")
+
+
+def settings_after_failure(page):
+    """Settings that the first load could not read say why, and are read again when the view is opened."""
+    down, refuse = ["load", "settings", "captures", "proposals"], dict(status=502, json=dict(error="GitHub request failed.", kind="github"))
+    page.route("**/api", lambda r: r.fulfill(**refuse) if r.request.post_data_json["action"] in down else r.continue_())
+    page.reload()
+    page.click("nav a[href='#settings']")
+    parts = [page.locator("#" + name) for name in ("all-settings", "capture-settings", "proposal-settings")]
+    for part in parts:
+        expect(part.locator(".error")).to_contain_text("GitHub could not be reached")
+        expect(part.get_by_role("button", name="Try again")).to_be_visible()
+    # The notes cannot be read yet, and the settings can.
+    del down[1:]
+    page.click("nav a[href='#library']")
+    page.click("nav a[href='#settings']")
+    for part in parts:
+        expect(part.locator("input").first).to_be_visible()
+        expect(part.locator(".error:not(:empty)")).to_have_count(0)
+    down[1:] = ["settings", "captures"]
+    page.reload()
+    for part in parts[:2]:
+        expect(part.locator(".error")).to_be_visible()
+    del down[:]
+    again = parts[0].get_by_role("button", name="Try again")
+    again.focus()
+    page.keyboard.press("Enter")
+    for part in parts:
+        expect(part.locator("input").first).to_be_visible()
+    expect(parts[0].locator("input").first).to_be_focused()
+    # A later failure leaves what was read.
+    down[:] = ["settings", "captures"]
+    page.get_by_role("button", name="Refresh").click()
+    expect(page.locator("#status")).to_contain_text("memories")
+    page.wait_for_timeout(300)
+    for part in parts[:2]:
+        expect(part.locator("input").first).to_be_visible()
+
+
+def outcome_behind_silence(page):
+    """An outcome behind an update that is never answered ends too, keeps its text, and a second try saves it once."""
+    key, hung = open_decision(page, "The launch slips"), []
+    outcome, words = page.get_by_label("How did it turn out?"), page.get_by_label("Note (optional)")
+    send = outcome.locator("xpath=ancestor::form").locator(".primary")
+    page.clock.install()
+
+    def silent(route):
+        action = route.request.post_data_json["action"]
+        if action == "resolve":
+            route.fetch()
+        route.continue_() if action not in ("append", "resolve") else hung.append(action)
+    page.route("**/api", silent)
+    page.fill(UPDATE, "Mine.")
+    page.get_by_role("button", name="Add update").click()
+    outcome.select_option("right")
+    words.fill("It held")
+    send.click()
+    expect(send).to_have_text("Saving…")
+    for action in ("append", "resolve"):
+        page.wait_for_timeout(300)
+        assert hung[-1] == action, hung
+        page.clock.fast_forward(121_000)
+    expect(send).to_have_text("Save outcome")
+    expect(words).to_have_value("It held")
+    expect(outcome).to_have_value("right")
+    expect(page.locator("#sheet .error >> visible=true").last).to_contain_text("does not answer")
+    # The first try did reach the server, only its answer was lost.
+    assert store.load().entries[key]["text"].count("It held") == 1
+    page.unroute("**/api")
+    send.click()
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+    text = store.load().entries[key]["text"]
+    assert text.count("It held") == 1, text
+    assert text.count("Mine.") <= 1, text
 
 
 def hanging_import(page):
@@ -5273,10 +5409,10 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
@@ -5327,8 +5463,10 @@ def main():
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
                 # The settings of one check must not change the next one either.
-                for left in Path(cache).glob("*.json"):
+                # Undo has its records in a folder of their own.
+                for left in Path(cache).rglob("*.json"):
                     left.unlink()
+                assert not dashboard.whole_projects.records()
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
                 page, problems = context.new_page(), []

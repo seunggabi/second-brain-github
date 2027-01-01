@@ -13,7 +13,7 @@ These MCP tools prepare material and record decisions. The server has no model p
 ## Digests
 
 1. `digest` returns the notes last changed in the period, newest first. The end day is not included. The default is the last 7 days.
-2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used.
+2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used. The other keys that `digest` returned may stay and are ignored. An unknown key is refused by name.
 3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections` and link suggestions leave it out, and `brief` only counts it. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
 4. Only the user confirms it, in the dashboard under **Summaries to confirm** or with `cli.py set_status ID active`. An AI client cannot, whatever tool it uses. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
 

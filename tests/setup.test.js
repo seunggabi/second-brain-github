@@ -720,7 +720,19 @@ test("--no-capture turns capture off and leaves recall on", (t) => {
   const events = () => Object.keys(json(box.file(".cursor", "hooks.json")).hooks);
   box.ok(["--yes", "--recall", "--capture"]);
   assert.equal(events().length, 3);
+  // What could not be saved yet goes too, but not that of a client that setup does not change here.
+  const kept = (name, client, ...folder) => {
+    const file = box.file(".second-brain-github", ...folder, "hooks", `${name}.unsent`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ text: "x", client }).replace('"client":', '"client": '));
+    return file;
+  };
+  const files = [kept("a", "cursor"), kept("b", "cursor", "profiles", "work"), kept("c", "claude")];
+  box.ok(["--yes"]);
+  assert.deepEqual(files.map((file) => fs.existsSync(file)), [true, true, true]);
+  assert.match(box.ok(["uninstall", "--dry-run"]), /3 files of automatic memory, which may hold sessions that are not saved yet/);
   box.ok(["--yes", "--no-capture"]);
+  assert.deepEqual(files.map((file) => fs.existsSync(file)), [false, false, true]);
   assert.deepEqual(events(), ["sessionStart"]);
   assert.equal(box.run(["--yes", "--capture", "--no-capture"]).code, 1);
 });

@@ -287,6 +287,13 @@ class CompatibilityTest(RepositoryTest):
         found += [dashboard.load(dict(page, mode=mode))["rows"] for mode in dashboard.MODES]
         return [[r["id"] for r in rows] for rows in [*found, brain.recall(query, **filters)["results"]]]
 
+    def test_the_mode_of_a_search_by_days_is_that_of_every_search(self):
+        brain.save_memory("my turn")
+        real, modes = brain.search, ["keyword", "hybrid", "hybrid"]
+        with patch.object(brain, "search", lambda rows, query, project, *_, **__: (real(rows, query, project, "keyword")[0], modes.pop(0))):
+            self.assertEqual(brain.recall("turn today")["mode"], "keyword")
+        self.assertEqual(modes, [])
+
     def test_a_note_about_last_week_stays_findable(self):
         def dated(text):
             key = brain.save_memory(text)["id"]
@@ -1711,6 +1718,47 @@ class ProjectTest(RepositoryTest):
 
     def hooks(self, **data):
         (self.home / ".second-brain-github" / "hooks.json").write_text(json.dumps(data), "utf-8")
+
+    def test_the_answer_names_what_a_note_out_of_use_had_replaced(self):
+        def pair(old_project="p", **more):
+            old, new = brain.remember("opens at five", old_project)["id"], brain.remember("opens at six", "p", **more)["id"]
+            brain.link(new, old, "supersedes")
+            return old, new
+        outdated = lambda key: brain.set_status(key, "deprecated")
+        for leave, unlinked in ((outdated, True), (brain.forget, False)):
+            old, new = pair()
+            self.assertNotIn("still_deprecated", brain.set_status(new, "canonical"))
+            [left] = leave(new)["still_deprecated"]
+            self.assertEqual((left["id"], brain.recall("opens", project="p")["results"]), (old, []))
+            self.assertEqual(f"unlink {new} and {old}" in left["next_step"], unlinked)
+            self.assertIn(f"set the status of {old} to active", left["next_step"])
+            if unlinked:
+                brain.unlink(new, old)
+                brain.update(new, content="other")
+            else:
+                brain.set_status(old, "active")
+            self.assertEqual([r["id"] for r in brain.recall("opens", project="p")["results"]], [old])
+            brain.forget(old)
+        # Another newer note covers the old one, or this one was replaced itself.
+        old, new = pair()
+        newest = brain.remember("opens at seven", "p")["id"]
+        brain.link(newest, old, "supersedes")
+        self.assertNotIn("still_deprecated", outdated(new))
+        brain.unlink(newest, old)
+        brain.set_status(new, "active")
+        brain.link(newest, new, "supersedes")
+        self.assertNotIn("still_deprecated", brain.forget(new))
+        brain.forget(newest)
+        # A note of another project, and one that is also in an excluded project, are not named.
+        self.assertNotIn("still_deprecated", brain.forget(pair("elsewhere")[1]))
+        old, new = pair()
+        brain.update(old, tags=["in-project:client"])
+        self.hooks(exclude=["client"])
+        self.assertNotIn("still_deprecated", outdated(new))
+        self.hooks(unknown=1)
+        self.assertEqual(outdated(new)["status"], "deprecated")
+        self.hooks()
+        self.assertEqual([k["id"] for k in outdated(new)["still_deprecated"]], [old])
 
     def both_ways(self, source, target, apply=False):
         """Return (result or None, error) of the MCP tool, after the command line gave the same answer."""

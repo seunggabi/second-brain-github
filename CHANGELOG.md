@@ -8,7 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 **Update all computers that use the same repository together.** An older version cannot import its own export of notes that a newer version changed: it refuses each note whose history names the program, the AI client or a reason. The notes in the repository are not affected, and the newer version imports such a file.
 
-**The program files moved to `src/`.** If you typed the path of a file in your clone somewhere yourself, such as a hook, a schedule for reminders or the `brain` shell function, change `second-brain-github/hook.py` to `second-brain-github/src/hook.py`, and the same for the other files. Copies that setup installed keep their paths.
+**The program files moved to `src/`.** If you typed the path of a file in your clone somewhere yourself, such as a hook, a schedule for reminders or the `brain` shell function, change `second-brain-github/hook.py` to `second-brain-github/src/hook.py`, and the same for the other files. Copies that setup installed keep their paths. Run setup again before you use `actions.py on`: an older copy looks for the program in its old place and changes nothing. Jobs that are already on keep running.
 
 ### Added
 
@@ -131,6 +131,12 @@ Nothing has been released yet. This is what the first version holds so far.
 - Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
 - Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
 - Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
+- **Kind** in the Library has two more choices, **All but tasks** and **All but done tasks**.
+- **Statistics** shows how often `recall` returned your notes on this computer, how many notes a newer one replaced, and the tags with 10 notes or more in one project and no digest. `GET /stats` has them too, and `GET /stats/recalled` and `cli.py recalled` have the first two.
+- **All settings** and **Capture of sessions** say why they are empty when the first load failed, and are read again when you open the view.
+- A session that capture could not save, for example without a connection, stays on this computer and is saved at the next start, after the same checks. At most 20 wait. See [session hooks](docs/hooks.md#when-saving-fails).
+- `set_status` and `forget` name in `still_deprecated` the older note that the retired one had replaced, and say how to bring it back.
+- `save_digest` refuses unknown keys in `sources` by name, and `recall` no longer says `hybrid` when the search model failed and only words were compared.
 
 ### Changed
 
@@ -162,6 +168,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
 
 ### Security
 

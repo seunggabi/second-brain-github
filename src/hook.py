@@ -44,6 +44,8 @@ RECALL_ONLY = ("gemini", "copilot")
 SECONDS = dict(start=5, stop=2, end=2.5, save=60)
 # The further events of Devin.
 SECONDS |= dict(again=5, prompt=2, compact=2)
+# Saves what an earlier save could not, see send_unsent.
+SECONDS |= dict(unsent=60)
 OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
 TAIL = 4_000_000
@@ -54,6 +56,8 @@ INSPECT = 100_000
 ABANDONED = 120
 # Devin reports no end after a crash, so its kept messages go after a week.
 PROMPT_DAYS = 7
+# So many sessions that could not be saved stay here. The oldest go first.
+UNSENT = 20
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -327,7 +331,12 @@ def configure(exclude=None, include=None, review=None, include_others=None, excl
 
 
 def discard_excluded():
-    """Discard what waits for review from a place that is left out now."""
+    """Discard what waits for review or for a connection from a place that is left out now."""
+    for file in unsent_files():
+        # What cannot be read or judged is not known to be excluded.
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+            if kept_out(json.loads(file.read_text("utf-8"))):
+                file.unlink(missing_ok=True)
     for item in waiting():
         if item["excluded"]:
             # One that is being saved right now was approved before.
@@ -360,14 +369,14 @@ def write_settings(exclude, include, review, others, excluded):
         replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
 
-def replace(file, text):
-    """Write a private file at once, so that no other process reads half of it."""
+def replace(file, text, follow=True):
+    """Write a private file at once, so that no other process reads half of it. Without follow, a link is replaced too."""
     file.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=file.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(text)
-        os.replace(temporary, file.resolve())
+        os.replace(temporary, file.resolve() if follow else file)
     finally:
         Path(temporary).unlink(missing_ok=True)
 
@@ -819,7 +828,8 @@ def block(client, payload):
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
-        prompts(client, payload).unlink(missing_ok=True)
+        for kept in (".prompts", ".unsent"):
+            session_files(client, payload)[2].with_suffix(kept).unlink(missing_ok=True)
 
 
 def prompts(client, payload):
@@ -848,7 +858,7 @@ def prompt(client, payload, folders):
     found = extract(client, [dict(row, message=dict(content=message))], project, secrets)
     kept["rows"] = [*kept["rows"], *(dict(row, message=dict(content=text)) for text in found)][-MESSAGES:]
     kept["secrets"] += len(secrets)
-    replace(file, json.dumps(kept))
+    replace(file, json.dumps(kept), follow=False)
 
 
 def compact(client, payload, folders):
@@ -948,13 +958,23 @@ def end(client, payload, folders):
     except FileExistsError:
         return
     try:
+        # Only the checked extract is written, never the transcript or a message with a secret.
+        kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
+                    at=datetime.now().astimezone().isoformat(timespec="seconds"))
+        unsent = claim.with_suffix(".unsent")
         if raw_settings().get("review"):
-            # Only the checked extract is written, never the transcript or a message with a secret.
-            replace(claim.with_suffix(".review"), json.dumps(dict(
-                text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
-                at=datetime.now().astimezone().isoformat(timespec="seconds"))))
+            replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
             claim.write_text("waiting", "utf-8")
+            unsent.unlink(missing_ok=True)
             return
+        # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
+        try:
+            # An earlier text of this session may have arrived, so the mark stays.
+            replace(unsent, json.dumps(dict(kept, folders=folders, sent=was_sent(unsent), **destination())), follow=False)
+            drop_unsent()
+        except OSError as error:
+            # A full disk must not stop the save itself.
+            try_record(client, "end", error)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -980,6 +1000,15 @@ def save(client, job):
         # The digits of a hash can pass for a card number, and then the session would never be saved.
         source = f"{client}-session:{job['key'].translate(str.maketrans('0123456789', 'ghijklmnop'))}"
     claim = home() / "hooks" / f"{job['key']}.saved"
+    unsent = claim.with_suffix(".unsent")
+    # Read once: a commit that is refused and tried again in this run did not arrive.
+    sent = was_sent(unsent)
+
+    def sending(*_):
+        # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
+        # When it cannot be written, nothing is sent, and the file waits for the next start.
+        if unsent.exists():
+            replace(unsent, json.dumps(dict(json.loads(unsent.read_text("utf-8")), sent=True)), follow=False)
 
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
@@ -995,6 +1024,8 @@ def save(client, job):
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
+        if sent:
+            return "ask", {}
         row = {**store.new_entry(job["text"], job["project"], source=source),
                "tags": ["auto-capture"],
                "status": "draft"}
@@ -1002,13 +1033,128 @@ def save(client, job):
 
     try:
         guard.check(job["text"], job["project"])
-        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
+        with store.checked(sending):
+            result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
+        if result == "ask":
+            return to_review(unsent)
         claim.write_text("saved", "utf-8")
-        for kept in (".path", ".prompts"):
+        for kept in (".path", ".prompts", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
+
+
+# ---- sessions that could not be saved ----
+
+def destination():
+    """Name the repository and the account that a session was meant for. It must never go to another one."""
+    return dict(repo=os.environ.get("BRAIN_REPO", ""), account=os.environ.get("BRAIN_GH_USER", ""))
+
+
+def was_sent(file):
+    """Tell whether a commit with this session was on its way to GitHub before. Nobody knows then whether it arrived."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return json.loads(file.read_text("utf-8")).get("sent") is True
+    return False
+
+
+def to_review(file):
+    """Let the user decide on a session that is not saved yet."""
+    os.replace(file, file.with_suffix(".review"))
+    file.with_suffix(".saved").write_text("waiting", "utf-8")
+
+
+def kept_out(item):
+    """Tell whether an exclusion or a secret format, which can be newer than the session, forbids to keep it."""
+    return bool(guard.find(item["text"]) or guard.find(item["project"]) or name_excluded(item["project"])
+                or any(map(excluded, (item["folder"], *item["folders"]))))
+
+
+def unsent_files():
+    """Return the sessions that are not saved yet, oldest first."""
+    found = []
+    for file in (home() / "hooks").glob("*.unsent"):
+        with contextlib.suppress(FileNotFoundError):
+            if file.is_symlink():
+                # Ours is never a link.
+                file.unlink()
+                continue
+            found.append((file.stat().st_mtime_ns, file))
+    return [file for _, file in sorted(found)]
+
+
+def drop_unsent():
+    for file in unsent_files()[:-UNSENT]:
+        file.unlink(missing_ok=True)
+
+
+def capture_on(client):
+    """Tell whether the settings of the client still hold the hook that captures. The same files as in lib/clients.js."""
+    user, found = Path.home(), os.environ.get
+    file = dict(claude=Path(found("CLAUDE_CONFIG_DIR") or user / ".claude") / "settings.json",
+                codex=Path(found("CODEX_HOME") or user / ".codex") / "hooks.json",
+                cursor=user / ".cursor" / "hooks.json",
+                devin=user / ".config" / "devin" / "config.json",
+                opencode=Path(found("XDG_CONFIG_HOME") or user / ".config") / "opencode" / "plugins" / "second-brain.js")[client]
+    text = content(file)
+    if client == "opencode":
+        return bool(re.search(r'^const EVENTS = .*"end"', text, re.MULTILINE))
+    return f"--client {client} --event end" in text
+
+
+def retry_unsent(client):
+    """Start a worker for sessions that could not be saved, so that nobody waits for it."""
+    if unsent_files():
+        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "unsent"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HERE,
+                         start_new_session=True)
+
+
+def send_unsent():
+    """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
+    with store.locked(home() / "hooks" / "unsent", wait=False) as free:
+        for file in unsent_files() if free else ():
+            client, saving = "unknown", False
+            try:
+                item = json.loads(file.read_text("utf-8"))
+                client = item["client"]
+                if may_send(file, item):
+                    saving = True
+                    save(client, dict(text=item["text"], project=item["project"], key=file.stem))
+            except Exception as error:
+                record(client, "save", error)
+                # One bad file must not stop the others. Without GitHub they would all fail.
+                if saving and not isinstance(error, ValueError):
+                    return
+
+
+def may_send(file, item):
+    """Claim a session that may be saved now. One that may never be saved is removed, and any other one stays."""
+    claim, review = file.with_suffix(".saved"), raw_settings().get("review")
+    # First, because such a text may not stay here either, whatever it waits for.
+    if kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules()):
+        file.unlink(missing_ok=True)
+        return False
+    if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
+        return False
+    if claim.exists():
+        if claim.read_text("utf-8"):
+            # Saved, or the user decided on it.
+            file.unlink(missing_ok=True)
+            return False
+        if time.time() - claim.stat().st_mtime < ABANDONED:
+            return False
+        claim.unlink(missing_ok=True)
+    try:
+        claim.touch(exist_ok=False)
+    except FileExistsError:
+        return False
+    if review and not item.get("sent"):
+        # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
+        to_review(file)
+        return False
+    return True
 
 
 # ---- review before saving ----
@@ -1052,6 +1198,8 @@ def settle(key, text=None):
         os.replace(review, saving)
     except FileNotFoundError:
         raise ValueError("This capture is being saved or discarded in another window.") from None
+    # The user decides now, so a copy that a stopped program left has no say.
+    claim.with_suffix(".unsent").unlink(missing_ok=True)
     if text is not None:
         try:
             save(item["client"], dict(text=text.strip(), project=item["project"], key=key))
@@ -1077,6 +1225,12 @@ def record(client, event, error):
     write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
 
 
+def try_record(client, event, error):
+    """Log a failure that must not stop anything, also when the log itself cannot be written."""
+    with contextlib.suppress(Exception):
+        record(client, event, error)
+
+
 def write_log(client, event, text):
     home().mkdir(parents=True, exist_ok=True)
     log = home() / "hooks.log"
@@ -1097,10 +1251,14 @@ def run(client, event, stream):
         raw = stream.read(INPUT_LIMIT + 1)
         if len(raw) > INPUT_LIMIT:
             raise RuntimeError("The hook input is too large.")
+        if event == "unsent":
+            return send_unsent()
         payload = json.loads(raw)
         if event == "save":
             protect_path([payload["folder"]])
-            return save(client, payload)
+            save(client, payload)
+            # GitHub answers, and without recall no start event comes.
+            return send_unsent()
         # Cursor also runs the hooks registered for Claude Code, which would recall everything twice.
         if client != "cursor" and ("cursor_version" in payload or "workspace_roots" in payload):
             return None
@@ -1135,7 +1293,16 @@ def run(client, event, stream):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end
-        return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)
+        try:
+            return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)
+        finally:
+            # Also after a recall that failed or took too long: the worker has more time.
+            if event == "start":
+                try:
+                    retry_unsent(client)
+                except (Exception, Deadline) as error:
+                    # The answer of the recall is ready and must not get lost.
+                    try_record(client, event, error)
     finally:
         if hasattr(signal, "setitimer"):
             signal.setitimer(signal.ITIMER_REAL, 0)
@@ -1153,10 +1320,7 @@ def main(arguments, stream):
         if output:
             print(json.dumps(output), flush=True)
     except BaseException as error:
-        try:
-            record(client, event, error)
-        except Exception:
-            pass
+        try_record(client, event, error)
 
 
 if __name__ == "__main__":

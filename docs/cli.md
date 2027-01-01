@@ -145,7 +145,8 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 - A project that was archived is archived again. If its description cannot come back, the undo is refused, because its notes would then show in every search. When notes leave an archived project, the preview and the answer say so. This also counts for an undo that stops halfway: until you go on, searches can find the notes that are not archived again yet.
 - An undo can be taken back too, from its own entry in the list.
 - As in the rest of the overview, a project that the session hooks leave out is not named, and an archived one only when you choose it.
-- An instruction that comes back to `default` is off when it changed since then, because in `default` it would reach every project.
+- An instruction that comes back to `default` is off when it changed since then, or when its trigger is in nearly every question, because in `default` it would reach every project. The preview says how many are off then. The other notes come back as they were.
+- When a change stopped while GitHub could not be reached, notes in the trash go back only if a living note of the same commit shows that it arrived. The others stay, and the preview and the answer name them.
 - Which notes one change moved is in the folder `undo` beside the local copy of the notes, for this computer, account and repository only: the times, the project names, IDs and revisions, and the tags that a move changed on notes in the trash and on notes that were only added to the project. It holds no text of a note, and what goes back is read from the history of each note. The last 20 changes stay, for up to 30 days. When the folder cannot be written, the change is still made, and only the page that made it can take a delete or an import back.
 - Which notes an import added is in the repository, in its record under `imports/`, for the last 20 imports of one file. When an older version of this program writes that record again, it leaves this out. The undo then says that it is no longer possible, and `rollback` still works.
 - Changes by commands and AI clients are not listed. For those use `undo`, `undo_bulk` and `rollback`.
@@ -312,7 +313,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
 - `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
 - A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
-- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again.
+- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again. The same holds when the newer note is only in the trash or marked `deprecated`. The answer of `forget` and `set_status` then names the older note in `still_deprecated`, with how to bring it back.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
 
 ## Who changed a note, and why
@@ -593,7 +594,7 @@ The history does not know everything:
 .venv/bin/python src/cli.py recalled --on
 ```
 
-Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. `--off` stops counting and deletes the counts.
+Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. The answer also holds `recalls`, the sum for all notes that the list may name, and `replaced`, how many of them a newer note replaced. `--off` stops counting and deletes the counts.
 
 ## Privacy scan
 

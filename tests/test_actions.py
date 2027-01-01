@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 import yaml
@@ -36,8 +37,10 @@ class Cloud(FakeGitHub):
 
     def api(self, path, payload=None):
         if path.startswith(f"repos/{actions.SOURCE}/"):
-            if not self.published and "/contents/" in path:
-                raise RuntimeError("GitHub request failed.")
+            if "/contents/" in path:
+                name = path.split("/contents/")[1].split("?")[0]
+                if not self.published or not (Path(__file__).resolve().parents[1] / name).is_file():
+                    raise RuntimeError("GitHub request failed.")
             return dict(sha=COMMIT)
         if path.endswith("/git/trees"):
             self.tree = payload["tree"][0]["content"]

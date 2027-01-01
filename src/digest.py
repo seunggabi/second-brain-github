@@ -503,6 +503,10 @@ def marked(row, limit):
     return dict(excerpt(row["text"], limit), **store.mark(row))
 
 
+# The keys of a source as gather returns it.
+SOURCE_KEYS = ("id", "revision", "date", "status", "text", "truncated", "from_others")
+
+
 def gather(rows):
     """Return the newest notes that fit the limits, and how many were left out."""
     out, used = [], 0
