@@ -1809,6 +1809,11 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         except (RuntimeError, ValueError) as error:
             raise RuntimeError(f"{error} The move stopped after {count} notes. Run it again to finish.") from error
         count += more
+    if "proposal" not in step:
+        import hook
+
+        # Sessions that wait on this computer follow, see hook.followed.
+        hook.record_rename(source, target)
     return dict(step if "proposal" in step else found, applied="proposal" not in step, notes=count)
 
 

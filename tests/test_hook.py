@@ -1735,12 +1735,30 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), self.kept()), ([], []))
 
-    def test_a_project_without_a_description_leaves_no_trace_of_its_earlier_name(self):
+    def test_a_session_follows_a_project_without_a_description(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-mid", apply=True)
+        brain.move_project("acme-mid", "acme-new", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme-new", 1)])
+
+    def test_a_name_taken_again_after_a_rename_without_a_description_is_for_the_user(self):
         brain.remember("A note.", "acme")
         self.offline()
         brain.move_project("acme", "acme-new", apply=True)
+        brain.remember("Another project.", "acme")
         hook.send_unsent()
-        self.assertEqual(self.captures(), [("acme", 1)])
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_only_a_rename_with_something_to_follow_is_kept(self):
+        brain.remember("A note.", "acme")
+        brain.move_project("acme", "acme-new", apply=True)
+        brain.move_project("acme-new", "acme", apply=True)
+        self.assertEqual(list(hook.renames()), ["acme-new"])
+        with patch.object(hook, "UNSENT_DAYS", -1):
+            brain.move_project("acme", "other", apply=True)
+        self.assertEqual(hook.renames(), {})
 
     def test_a_deleted_project_does_not_send_its_session_to_the_target(self):
         brain.remember("A note.", "acme")

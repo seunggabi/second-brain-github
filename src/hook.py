@@ -1307,6 +1307,36 @@ def name_now(item):
     return settings()[2].get(project_key(item["folder"])) or item["project"]
 
 
+def renames():
+    """Return {earlier name: dict(to, at)} for the renames made on this computer. A project without a description keeps no alias."""
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads((home() / "renamed.json").read_text("utf-8"))
+    return {}
+
+
+def record_rename(source, target):
+    """Remember a finished rename for the sessions that wait here under the earlier name."""
+    waits = set()
+    for file in (home() / "hooks").glob("*"):
+        if file.suffix in (".unsent", ".review", ".saving"):
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                item = json.loads(file.read_text("utf-8"))
+                waits.update((item["project"].casefold(), name_now(item).casefold()))
+    today, kept = date.today(), {}
+    # The rename is done, whatever happens here.
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError), store.locked(home() / "renamed.json"):
+        data = renames()
+        for item in data.values():
+            item["to"] = [target if t == source else t for t in item["to"]]
+        item = data.setdefault(source.casefold(), dict(to=[]))
+        item.update(to=[*item["to"], target], at=today.isoformat())
+        for name, item in data.items():
+            item["to"] = list(dict.fromkeys(t for t in item["to"] if t.casefold() != name))
+            if item["to"] and (name in waits or (today - date.fromisoformat(item["at"])).days <= UNSENT_DAYS):
+                kept[name] = item
+        replace(home() / "renamed.json", json.dumps(kept), follow=False)
+
+
 def followed(name, snapshot, at):
     """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
     import brain
@@ -1315,6 +1345,8 @@ def followed(name, snapshot, at):
     if "earlier" in about.get(name, {}):
         return name, "unfinished"
     owners = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
+    owners += [p for p in renames().get(name.casefold(), {}).get("to", ())
+               if p not in owners and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
     # When each note came to the name: a note that was moved here can be older than the project.
     here = [datetime.fromisoformat((brain.arrived(r) or {}).get("at") or r["created_at"])
             for r in snapshot.entries.values() if name in brain.projects_of(r)] if owners else []
@@ -1324,8 +1356,8 @@ def followed(name, snapshot, at):
     # Nobody can tell which of two projects an earlier one belongs to.
     if here or len(owners) > 1:
         return name, "reused"
-    if (target := brain.named_project(snapshot, name)) != name:
-        return target, ""
+    if owners:
+        return owners[0], ""
     # A file that cannot be read may be the one that says where the project went.
     if snapshot.skipped and not any(name in brain.projects_of(r) for r in snapshot.entries.values()):
         return name, "unreadable"
@@ -1535,7 +1567,8 @@ def may_send(file, item):
                 file.unlink(missing_ok=True)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
-            if left_out(project, about):
+            # Without an alias the earlier name is not among the other names.
+            if left_out(project, about) or left_out(item["project"], about):
                 return hold_back(file, item, "a folder in an exclusion may hold its project under the new name")
             if about.get(project, {}).get("archived"):
                 return hold_back(file, item, "its project is archived under the new name")
