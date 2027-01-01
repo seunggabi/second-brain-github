@@ -135,6 +135,7 @@ def is_in(cwd, there):
     return bool(here & there) or excluded.gone(cwd) and any(a.is_relative_to(b) for a in here for b in there)
 
 
+@excluded.read_once()
 def discard_excluded():
     """Discard what waits for review, for a connection or for the end of a Devin session from a place that is left out now."""
     for file in unsent_files():

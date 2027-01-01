@@ -2587,6 +2587,15 @@ class UnsentTest(HookTest):
                         hook.settle(item["key"])
                 self.assertEqual((self.saved(), self.kept()), ([], []))
 
+    def test_what_the_folders_of_a_session_were_goes_180_days_after_its_last_end(self):
+        self.finish("claude", transcript_path=self.transcript("claude", claude(ONE + TWO)))
+        [file] = self.folder.glob("*.was")
+        self.assertNotIn(ONE, file.read_text("utf-8"))
+        for days, left in ((179, 1), (181, 0)):
+            os.utime(file, (1, time.time() - days * 86400))
+            hook.drop_old_files()
+            self.assertEqual(len([*self.folder.glob("*.was")]), left)
+
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
