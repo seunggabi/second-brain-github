@@ -95,13 +95,14 @@ class PurgedImportTest(RepositoryTest):
         (self.folder / "mail.mbox").write_bytes(mbox(message("<1@x>")))
         commands = [["calendar_import", str(self.folder / "events.ics")], ["notion", str(export)], ["obsidian", str(vault)],
                     ["mail", str(self.folder / "mail.mbox"), "--subject", "trip"]]
-        run = lambda command: self.assertEqual(cli.main([*command, "--json"]), 0)
+        run = lambda command, code=0: self.assertEqual(cli.main([*command, "--json"]), code, command)
         with contextlib.redirect_stdout(io.StringIO()):
             for command in commands:
                 run([*command, "--apply"])
             self.purge_everything()
             for command in commands:
-                run([*command, "--apply"])
+                run(command, 3)
+                run([*command, "--apply"], 3)
             self.assertEqual(store.load().entries, {})
             for command in commands:
                 run([*command, "--include-deleted"])
