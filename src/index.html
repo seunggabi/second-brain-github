@@ -798,7 +798,10 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
 const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
-  const result = await request(action, seen ? {...fields, seen} : fields)
+  // Also after an error, because only the answer can be lost.
+  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+    for (const id of ['ai-changes', 'large-changes']) $(id).old = true
+  })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
@@ -1998,7 +2001,7 @@ function heldNote(note) {
       say(message, () => undo(saved))
       await load()
       // The changes by AI tools are not read again by a save.
-      if (!$('overview').hidden) overview()
+      if (!$('overview').hidden) overview(false)
       return
     } catch (error) {
       pressed.disabled = false
@@ -2649,6 +2652,7 @@ $('updates').onchange = event => {
 /* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
 async function part(name, action, fields, render) {
   const box = $(name), mine = box.mine = {}
+  box.old = false
   if (!box.childElementCount) box.replaceChildren(el('p', {role:'status'}, 'Loading…'))
   let found
   try { found = await request(action, {project:$('overview-project').value, ...fields}) } catch (error) {
@@ -2669,10 +2673,11 @@ function drawPart(box, fields, found, render, again) {
   if (box.key === key && !(again && plans.length)) return
   box.key = key
   const old = box.contains(document.activeElement) && document.activeElement, inside = old && plans.find(p => p.contains(old))
-  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press
+  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press, id = old && old.dataset.id
   const find = press => press && box.querySelector(`[data-press="${press}"]`), label = n => n.getAttribute('aria-label') || n.className || n.textContent
   box.replaceChildren(...render(found).filter(Boolean))
-  if (old) (find(focused) || heading()).focus()
+  // The button that opens a note has no data-press, and the window gives the focus back to it.
+  if (old) (find(focused) || id && box.querySelector(`[data-id="${CSS.escape(id)}"]`) || heading()).focus()
   for (const preview of open.map(find).filter(Boolean)) preview.onclick().then(() => {
     // Back to the same control, unless the reader went on meanwhile.
     if (inside && preview.dataset.press === focused && document.activeElement === preview) [...preview.nextElementSibling.querySelectorAll('button,[tabindex]')].find(n => label(n) === label(old))?.focus()
@@ -2685,10 +2690,10 @@ function overview(opened = true) {
   $('overview-old').hidden = upgraded()
   if (!upgraded()) return
   // Reading every change is slow in a large library, so a save does not repeat it.
-  if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
+  if (opened || !$('ai-changes').key || $('ai-changes').old) part('ai-changes', 'ai_changes', {}, aiChanges)
   // An undo that the user looks at stays. The next answer draws what is new.
   else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
-  if (opened || !$('large-changes').key) part('large-changes', 'large_changes', {}, largeChanges)
+  if (opened || !$('large-changes').key || $('large-changes').old) part('large-changes', 'large_changes', {}, largeChanges)
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2717,7 +2722,8 @@ async function revert(items, pressed, action = 'undo_changes') {
     say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
@@ -2810,7 +2816,8 @@ async function takeLarge(key, pressed) {
     say(failed('changed', error), () => takeLarge(key))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
