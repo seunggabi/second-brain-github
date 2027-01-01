@@ -4726,6 +4726,33 @@ def change_projects(page):
     expect(box.get_by_role("button", name="Apply")).to_be_enabled()
 
 
+def undo_of_default(page):
+    """A standing instruction that `default` no longer takes comes back switched off, and the preview and the result say so."""
+    import decisions
+    import projects
+    from unittest.mock import patch
+    world.github = FakeGitHub()
+    # An earlier version took such a trigger.
+    with patch.object(decisions, "refuse_common"):
+        common = decisions.add_standing_instruction("Be kind", "default", triggers=["what"])["id"]
+    for record in projects.records():
+        projects.dropped(record["key"])
+    projects.rename("default", "attic", True)
+    assert store.in_force(store.load().entries[common])
+    page.reload()
+    page.click("nav a[href='#overview']")
+    box, words = page.locator("#large-changes"), "1 standing instruction is then off. Resume it to use it again. In the project default, change a trigger"
+    box.get_by_role("button", name="Preview undo").first.click()
+    expect(box).to_contain_text(words)
+    for width in (320, 1280):
+        page.set_viewport_size(dict(width=width, height=900))
+        fits(page)
+    box.get_by_role("button", name="Undo in").click()
+    expect(page.locator("#toast")).to_contain_text(words)
+    row = store.load().entries[common]
+    assert row["project"] == "default" and not store.in_force(row), row
+
+
 def large_changes(page):
     """An import, a merge and a delete made here can be taken back after a reload, each alone and after a preview."""
     import dashboard
@@ -5385,7 +5412,7 @@ def what_is_new(page):
 CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,

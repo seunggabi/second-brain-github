@@ -1778,7 +1778,7 @@ async function undelete(name, all) {
     }
     delete halves[name]
     if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.` + opened(opens) + switchedOff(off), () => undelete(name, left))
-    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.` : '') + opened(opens) + switchedOff(off), again && (() => takeLarge(again)))
+    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or do not show that this change moved them.` : '') + opened(opens) + switchedOff(off), again && (() => takeLarge(again)))
   } catch (error) { say(failed('changed', error), () => undelete(name, left)) }
   await load()
   refocus()
