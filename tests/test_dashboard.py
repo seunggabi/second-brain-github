@@ -968,6 +968,22 @@ class ActionTest(RepositoryTest):
                 done = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
                 self.assertEqual(done.returncode, 0, (language, name, done.stderr[:500]))
 
+    def test_korean_particles_are_joined_to_the_word_before(self):
+        """A particle stands apart from no word, also not from an English one, a number or a value: "GitHub에", "{1}을(를)"."""
+        apart = re.compile(r"""(?<=[A-Za-z0-9)\]}"'`”’%*>])[ ](?:[은을이]\([는를가]\)|\(으\)로|으로|에서|에게|에는|에도|에서는|까지|부터|처럼|보다|이나|이며|이고
+            |입니다|라고|마다|까지를|[은는을를이가에의와과로도만])(?=[\s.,?!:;)<'"`]|$)""", re.VERBOSE)
+        # Before a noun "이" is the word for "this". It comes first in a text or after another particle.
+        this = lambda text, found: re.match(" 이 ", text[found.start():]) and re.search(r"^['`]$|\)$", text[:found.start()])
+        find = lambda text: [text[max(0, m.start() - 12):m.end() + 6] for m in apart.finditer(text) if not this(text, m)]
+        for wrong in "GitHub 에 저장", "{1} 을(를) 여세요", "`${day} 이 기한`", "0 이 가장", "{1} (으)로 옮김":
+            self.assertTrue(find(wrong), wrong)
+        for right in "GitHub 이슈", "GitHub에 저장", "{1}은(는) 이 컴퓨터가", "' 이 글의 앞부분'", "Codex 로그인":
+            self.assertFalse(find(right), right)
+
+        def texts(words):
+            return [words] if isinstance(words, str) else [t for w in (words.values() if isinstance(words, dict) else words) for t in texts(w)]
+        self.assertEqual([found for text in texts(json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))) for found in find(text)], [])
+
     def test_every_error_with_a_value_has_korean_words(self):
         words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
         missing = {}

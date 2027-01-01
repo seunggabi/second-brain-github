@@ -248,6 +248,7 @@ Intended differences from the first four tools:
 - When an answer draws a list again, the focus stays on the same button. Before, it could go to the **Close** or **Remove** of another line. (#371)
 - On a narrow screen the form for a new note is one line, **Write a memory**, in every view but the Library, so that the view itself is in sight. It opens with a tap and stays open while something is in it. (#379)
 - Times in the dashboard are short everywhere, without seconds and the time zone, also for a session to review. (#382)
+- In the Korean dashboard a particle is joined to the English word, number or value before it, such as "GitHub에". (#381)
 
 ### Security
 
