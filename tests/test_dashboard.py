@@ -707,7 +707,8 @@ class ActionTest(RepositoryTest):
                     self.assertEqual(self.client.get("/").text.count(">Save memory<"), 1, text)
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
-        self.assertEqual(first.findall(dashboard.translated(source, "ko")), first.findall(source))
+        for language in dashboard.LANGUAGES:
+            self.assertEqual(first.findall(dashboard.translated(source, language)), first.findall(source), language)
 
     def test_the_cookie_chooses_among_the_languages(self):
         with TemporaryDirectory() as folder, patch.object(dashboard, "PAGE", Path(folder, "index.html")):
