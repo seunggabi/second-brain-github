@@ -358,7 +358,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <section id="ask" hidden>
 <h1 tabindex="-1">Ask</h1>
 <p>Ask one project. You see the notes that may answer, each with its ID. No model writes an answer, and your question stays on this computer.</p>
-<form id="question"><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
+<form id="question" novalidate><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
 <label>Question<input id="ask-words" type="search" required></label></div>
 <button class="primary">Find evidence</button></form>
 <p id="ask-state" role="status"></p>
@@ -1547,6 +1547,11 @@ function render(query, mode, message) {
   board()
   decided()
   fill($('ask-project'), 'Choose a project', data.projects)
+  const only = data.projects.length === 1 ? data.projects[0] : ''
+  for (const field of [$('ask-project'), $('try-project')]) {
+    // What the page chose was no choice of the reader, so it goes when there are several projects.
+    if (!field.value || field.value === field.dataset.only) field.value = field.dataset.only = only
+  }
   evidence()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
@@ -2532,8 +2537,11 @@ $('question').onsubmit = event => {
   $('evidence').turn = ($('evidence').turn || 0) + 1
   $('evidence').key = null
   $('evidence').replaceChildren()
-  $('ask-state').textContent = asked.question ? 'Looking for evidence…' : 'Enter a question.'
-  asked.question ? evidence() : asked = null
+  const missing = data && !data.projects.length ? 'Your library is empty' : !asked.project ? 'Choose a project first. A question searches the notes of one project only.' : !asked.question && 'Enter a question.'
+  $('ask-state').textContent = missing || 'Looking for evidence…'
+  if (!missing) return evidence()
+  $(asked.project ? 'ask-words' : 'ask-project').focus()
+  asked = null
 }
 
 // ---- newer versions ----
