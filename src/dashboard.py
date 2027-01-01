@@ -379,10 +379,13 @@ def detail(key):
         if reason := store.why(row["history"][place]):
             change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
+    still = brain.idle(row)
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
+    # The start and the end of a rename say nothing to the user.
+    past = [change for change, place in zip(past, reversed(range(len(past)))) if place not in still]
     def origin(n):
         source, target = (key, n["id"]) if n["direction"] == "outgoing" else (n["id"], key)
         return proposed_links.origin(brain.made(snapshot.entries[source], target, n["type"]))
@@ -728,7 +731,7 @@ ACTIONS = dict(
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
     set_project=set_project,
-    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True)),
+    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True, d.get("target_exists"))),
     export=export,
     clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),

@@ -1528,6 +1528,8 @@ class TakeBackTest(ProjectsCase):
                 self.assertFalse(next(p for p in brain.list_projects() if p["project"] == "a").get("archived"))
 
     def test_the_start_and_the_end_of_a_rename_disturb_no_reader_of_the_history(self):
+        import dashboard
+
         with patch.object(store, "FILES_PER_COMMIT", 1):
             self.in_archive("a")
             before = self.rows()
@@ -1536,7 +1538,8 @@ class TakeBackTest(ProjectsCase):
         row = self.about()
         self.assertEqual((plan["notes"], made["notes"], len(brain.idle(row)), brain.begun(row)), (7, 7, 2, {}))
         self.assertEqual(brain.arrived(row)["before"]["project"], "a")
-        self.assertEqual([v["action"] for v in brain.history(row["id"])][:3], ["move"] * 3)
+        self.assertEqual([v["action"] for v in brain.history(row["id"])], ["move"])
+        self.assertEqual([v["action"] for v in dashboard.detail(row["id"])["history"]], ["move"])
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder, "notes.json")
             portability.export_notes(file)
@@ -1615,6 +1618,60 @@ class TakeBackTest(ProjectsCase):
                 self.assertEqual(self.shown(), set())
                 brain.remember("a new start", "a")
                 self.assertEqual(self.shown(), {"a new start"})
+
+    def test_a_stopped_rename_of_another_project_does_not_keep_this_one_from_ending(self):
+        self.in_archive("a", "b")
+        with patch.object(store, "FILES_PER_COMMIT", 1):
+            with self.commits("ok", "lost"), self.assertRaises(RuntimeError):
+                projects.rename("b", "other", True)
+            projects.rename("a", "new", True)
+        self.assertEqual((brain.begun(self.about()), list(brain.begun(self.about("About b")))), ({}, ["b"]))
+        brain.remember("a new start", "a")
+        self.assertEqual(self.shown(), {"a new start"})
+
+    def test_the_page_moves_only_what_its_preview_showed(self):
+        import dashboard
+
+        ask = lambda **more: dashboard.ACTIONS["move_project"](dict(source="a", target="new", **more))
+        for archived in (True, False):
+            for meanwhile in ("made", "removed", "during the commit"):
+                with self.subTest(archived=archived, meanwhile=meanwhile):
+                    self.in_archive("a")
+                    if not archived:
+                        organize.set_project("a", archived=False, apply=True)
+                    key = brain.remember("of new", "new")["id"] if meanwhile == "removed" else ""
+                    seen = ask()["target_exists"]
+                    real, tries = store.commit, []
+
+                    def commit(*args):
+                        tries.append(1)
+                        if len(tries) == 1:
+                            with patch.object(store, "commit", real), store.checked(None):
+                                brain.remember("of new", "new")
+                        return real(*args)
+                    if key:
+                        store.mutate(lambda snapshot: (None, {key: None}))
+                    elif meanwhile == "made":
+                        brain.remember("of new", "new")
+                    before = self.rows()
+                    with patch.object(store, "commit", commit) if meanwhile == "during the commit" else contextlib.nullcontext():
+                        with self.assertRaisesRegex(ValueError, "Since the preview, the project new was made or removed elsewhere"):
+                            ask(apply=True, target_exists=seen)
+                    self.assertEqual({k: r for k, r in self.rows().items() if k in before}, before)
+                    # Looked at again, it goes, and one that stops goes on with the preview that the page has.
+                    seen = ask()["target_exists"]
+                    with patch.object(store, "FILES_PER_COMMIT", 2):
+                        with self.commits("ok", "lost"), self.assertRaises(ValueError):
+                            ask(apply=True, target_exists=seen)
+                        made = ask(apply=True, target_exists=seen)
+                    self.assertEqual(("a" in {r["project"] for r in self.rows().values()}, projects.one(made["undo"])["kind"]), (False, "merge" if seen else "rename"))
+
+    def test_a_merge_by_command_says_how_many_notes_were_there(self):
+        self.in_archive("a")
+        brain.remember("of new", "new")
+        self.assertNotIn("merged", brain.move_project("a", "new"))
+        self.assertEqual(brain.move_project("a", "new", apply=True)["merged"], "The two are one project now. The target had 1 notes of its own.")
+        self.assertNotIn("merged", brain.move_project("new", "free", apply=True))
 
     def test_another_project_cannot_go_where_a_rename_left_notes(self):
         self.halfway()

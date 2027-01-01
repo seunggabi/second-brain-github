@@ -1457,10 +1457,11 @@ def history(id: str) -> list[dict]:
     """
     snapshot = store.load()
     row = pick(snapshot, id, trashed=True, held=True)
+    still = idle(row)
     return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                                       **(dict(by=by) if (by := store.signer(h)) else {}),
                                       **(dict(reason=reason) if (reason := store.why(h)) else {}), **store.mark(row)), asked=True)
-            for h in reversed(row["history"])]
+            for n, h in reversed([*enumerate(row["history"])]) if n not in still]
 
 
 @server.tool()
@@ -1710,10 +1711,13 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         elsewhere = sum(r["project"] != source and tag in map(store.composed, r["tags"]) for r in live(snapshot))
         added = sum(r["project"] != source and in_project(r, source) for r in snapshot.entries.values())
         damaged = len(snapshot.skipped) if snapshot.format == 2 else 0
+        # Without those that an earlier run of this move took there.
+        before = sum(r["project"] == target and not r.get("deleted_at") and not ((how := arrived(r)) and how["before"]["project"] == source) for r in snapshot.entries.values())
         return dict(source=source, target=guard.redact(target) if guard.find(target) else target, applied=False, notes=names.count(source),
                     target_exists=target in names,
                     same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
                     **(dict(notes_added_from_other_projects=added) if added else {}),
+                    **(dict(merged=f"The two are one project now. The target had {before} notes of its own.") if apply and before else {}),
                     **(dict(target_archived=True) if about_projects(snapshot).get(target, {}).get("archived") else {}),
                     **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}),
                     **crowded(snapshot),

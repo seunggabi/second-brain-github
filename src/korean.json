@@ -1232,6 +1232,7 @@
   "Enter a value after {}:.": "{1}: 뒤에 값을 입력해 주세요.",
   "status: must be one of {}.": "status: 에는 다음 중 하나를 써 주세요: {1}.",
   "There is a project {} already.": "{1} 프로젝트가 이미 있습니다.",
+  "Since the preview, the project {} was made or removed elsewhere. Nothing was moved. Preview the move again.": "미리보기 뒤에 {1} 프로젝트가 다른 곳에서 생기거나 없어졌습니다. 옮긴 것은 없습니다. 이동을 다시 미리 보세요.",
   "The rename of {} to another name is not finished. Finish it first.": "{1} 프로젝트의 이름을 바꾸는 작업이 끝나지 않았습니다. 먼저 그 작업을 끝내세요.",
   "Choose 1 to {} memories, each once.": "기억을 1개에서 {1}개까지, 하나씩만 골라 주세요.",
   "This repository uses the original format. {}": "이 저장소는 기존 형식을 씁니다. {1*}",
