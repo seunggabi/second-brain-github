@@ -39,10 +39,11 @@ Without a connection, or when GitHub refuses, the checked extract stays on this 
 - **What:** the same text that would have been saved, with the project, its folders, the client, the time, and the repository and account it was meant for. Never the transcript or a message with a secret.
 - **Where:** one `.unsent` file for each session in `~/.second-brain-github/hooks`, or in the `hooks` folder of the profile, readable only for your account. The file is there during every save and goes when the save is done.
 - **When it is saved:** a separate program tries again at the next `start`, and after the next session that was saved. Recall does not wait for it.
-- **What is checked again:** secrets, excluded projects and folders, and `sources.json`. If one of them now forbids the session, the file is removed and nothing is saved. If you turned on review since then, the session waits for your decision.
+- **What is checked again:** secrets, excluded projects and folders, and `sources.json`. If one of them now forbids the session, the file is removed and nothing is saved, also when it waits for another repository or account. An exclusion that you add in the dashboard removes it at once. If you turned on review since then, the session waits for your decision.
 - **What waits longer:** a session for another repository or account, and one of a client whose settings file in the table under [Registration](#registration) no longer holds the `end` hook, also if you registered it in another file.
-- **How long:** until it is saved. At most 20 sessions wait, and the oldest go first. `setup --no-capture` removes the files of the clients it turns off. Uninstall counts them and asks.
-- A session is saved once, also when GitHub saved it but the answer was lost.
+- **How long:** until it is saved. At most 20 sessions wait, and the oldest go first. `setup --no-capture` removes the files of the clients it turns off. Uninstall counts them, and deletes them only if you answer yes to its question.
+- **When the answer of GitHub was lost:** the next try looks whether the note arrived. If it is there or in the trash, nothing is saved again. If not, it never arrived or you deleted it for good. Nobody can tell which, so the session waits for your decision in the dashboard, as under [Review before saving](#review-before-saving), also with review off.
+- **With a full disk** the session is saved as usual, but no copy waits if that fails. `hooks.log` says so.
 
 ## Review before saving
 

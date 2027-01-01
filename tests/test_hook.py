@@ -18,6 +18,7 @@ import feed
 import hook
 import organize
 import store
+import trash
 from tests.test_feedback import waits_for_the_lock
 from tests.test_brain import RepositoryTest
 
@@ -1148,7 +1149,8 @@ class UnsentTest(HookTest):
                 patch.object(hook.subprocess, "Popen") as worker:
             worker.return_value.stdin.__enter__.return_value.write = self.jobs.append
             self.call("claude", "end", self.payload("claude", session_id=session, transcript_path=path))
-            self.call("claude", "save", self.jobs.pop())
+            if self.jobs:
+                self.call("claude", "save", self.jobs.pop())
 
     def start(self):
         """Run a start, then its worker in this process. Return whether there was one."""
@@ -1232,6 +1234,125 @@ class UnsentTest(HookTest):
         brain.forget(self.saved()[0]["id"])
         hook.send_unsent()
         self.assertEqual((len(self.saved()), self.kept()), (1, []))
+
+    def lose(self, error=store.Unconfirmed("GitHub did not respond in time."), arrives=True):
+        """Save what waits, with an answer of GitHub that is lost."""
+        real = store.commit
+
+        def commit(*given):
+            if arrives:
+                real(*given)
+            raise error
+        with patch.object(store, "commit", commit):
+            self.call("claude", "unsent", b"")
+
+    def purge(self):
+        [row] = self.saved()
+        brain.forget(row["id"])
+        trash.purge([brain.Source(id=row["id"], revision=row["revision"] + 1)], apply=True)
+
+    def test_a_note_that_was_deleted_for_good_does_not_come_back(self):
+        for error in (store.Unconfirmed("lost"), hook.Deadline()):
+            for again in ("start", "end"):
+                session = f"{type(error).__name__}-{again}"
+                with self.subTest(session):
+                    self.offline(session)
+                    self.lose(error)
+                    self.purge()
+                    commits = self.github.commits
+                    if again == "start":
+                        self.assertTrue(self.start())
+                    else:
+                        path = self.transcript("claude", claude(ONE + TWO), name=f"{session}.jsonl")
+                        self.finish("claude", session_id=session, transcript_path=path)
+                    self.assertEqual((self.saved(), self.github.commits, self.kept()), ([], commits, []))
+                    [item] = hook.waiting()
+                    self.assertIn(ONE, item["text"])
+                    self.assertFalse(self.start())
+                    # Only the user can bring it back.
+                    hook.settle(item["key"], item["text"])
+                    self.purge()
+
+    def test_a_sent_session_that_did_not_arrive_is_shown_to_the_user(self):
+        self.offline()
+        self.lose(arrives=False)
+        self.assertEqual((len(self.kept()), hook.waiting()), (1, []))
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+
+    def test_a_sent_session_that_arrived_is_not_asked_about_with_review_on(self):
+        self.offline()
+        self.lose()
+        self.config('{"review": true}')
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (1, [], []))
+
+    def test_a_conflict_is_no_lost_answer(self):
+        self.offline()
+        real, tries = store.commit, [store.Conflict("changed")]
+
+        def commit(*given):
+            if tries:
+                raise tries.pop()
+            return real(*given)
+        with patch.object(store, "commit", commit):
+            hook.send_unsent()
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_nothing_of_an_excluded_project_stays_here(self):
+        for prepare in (lambda: self.hooked("start"), lambda: os.environ.update(BRAIN_REPO="user/other"), lambda: None):
+            for remove in (hook.send_unsent, hook.discard_excluded):
+                with self.subTest(remove.__name__), patch.dict(os.environ):
+                    self.offline()
+                    prepare()
+                    hook.discard_excluded()
+                    self.assertEqual(len(self.kept()), 1)
+                    self.config(json.dumps(dict(exclude=["acme"])))
+                    remove()
+                    self.assertEqual(self.kept(), [])
+                self.config("{}")
+                self.hooked()
+        self.assertEqual(self.saved(), [])
+
+    def test_a_worker_that_cannot_start_does_not_cost_the_recall(self):
+        brain.remember("A note", "acme")
+        self.offline()
+        for error in (OSError("no process"), hook.Deadline()):
+            with patch.object(hook.subprocess, "Popen", side_effect=error):
+                self.assertIn("A note", self.context())
+            self.assertIn(f"claude start {type(error).__name__}", self.log())
+            with patch.object(hook.subprocess, "Popen", side_effect=error), patch.object(hook, "write_log", side_effect=OSError("full")):
+                self.assertIn("A note", self.context())
+
+    def test_a_full_disk_does_not_stop_the_save(self):
+        real = hook.replace
+
+        def full(file, *more, **way):
+            if file.suffix == ".unsent":
+                raise OSError(28, "No space left on device")
+            real(file, *more, **way)
+        with patch.object(hook, "replace", full):
+            saved = self.finish("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        self.assertEqual(len(saved), 1)
+        self.assertIn("claude end OSError", self.log())
+
+    def test_a_link_in_place_of_the_file_is_not_followed(self):
+        self.offline()
+        [file] = self.kept()
+        target = self.home / "elsewhere.txt"
+        for kind, settings in ((".unsent", "{}"), (".review", '{"review": true}')):
+            file.unlink(missing_ok=True)
+            target.write_text("mine")
+            link = file.with_suffix(kind)
+            link.symlink_to(target)
+            self.config(settings)
+            self.offline()
+            self.assertEqual((link.is_symlink(), target.read_text()), (False, "mine"))
+            self.assertIn(ONE, link.read_text())
+        # One that came later is not read either.
+        file.symlink_to(target)
+        hook.send_unsent()
+        self.assertEqual((self.kept(), target.read_text()), ([], "mine"))
 
     def test_the_number_is_limited_and_a_bad_file_stops_nothing(self):
         with patch.object(hook, "UNSENT", 2):

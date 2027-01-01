@@ -83,11 +83,21 @@ class DigestTest(DigestCase):
         given = dict(project="a", text="Summary", start=found["start"], end=found["end"])
         with self.assertRaises(ToolError) as refused:
             asyncio.run(brain.server.call_tool("save_digest", dict(given, sources=[dict(sources[0], qoute="private words")])))
-        self.assertIn("sources.0.qoute", str(refused.exception))
+        self.assertIn("sources.0: Value error, Unknown: qoute.", str(refused.exception))
         self.assertNotIn("private words", str(refused.exception))
         self.assertEqual(self.github.commits, commits)
         asyncio.run(brain.server.call_tool("save_digest", dict(given, sources=sources)))
         self.assertEqual(self.github.commits, commits + 1)
+
+    def test_what_digest_returned_can_come_back_whole(self):
+        self.save("roof " * 600)
+        brain.save_approved("roof of theirs", "a", source="chat:1")
+        found = brain.digest("a")
+        given = {k: found[k] for k in ("project", "start", "end", "sources")}
+        asyncio.run(brain.server.call_tool("save_digest", dict(given, text="Summary")))
+        self.assertEqual(len(brain.digest("a")["saved"]), 1)
+        # Every key that a source can have is here, so a new one must be added to the known ones.
+        self.assertEqual({k for s in found["sources"] for k in s}, set(digest.SOURCE_KEYS))
 
     def test_period_uses_local_days(self):
         # Midnight UTC is still the previous day west of Greenwich.

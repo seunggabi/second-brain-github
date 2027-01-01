@@ -1985,10 +1985,16 @@ def capsule(snapshot, kind, project=""):
 # ---- digests and review ----
 
 class Source(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="forbid")
-
     id: str
     revision: int
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def refuse_unknown(cls, given):
+        # What digest returned may come back whole. Another key is a mistake that would go unnoticed.
+        if isinstance(given, dict) and (unknown := ", ".join(k for k in given if k not in digests.SOURCE_KEYS)):
+            raise ValueError(f"Unknown: {unknown[:100]}. Use: id, revision.")
+        return given
 
 
 @server.tool()
@@ -2018,7 +2024,7 @@ def save_digest(project: str, text: str, start: str, end: str,
                 reason: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
-    sources: only the id and revision of every note the summary uses. Only the user can confirm it, in the
+    sources: the id and revision of every note the summary uses. Only the user can confirm it, in the
     dashboard or with cli.py set_status ID active. After that, link it to the digest it replaces with supersedes. To
     reject it, call forget.
     """
