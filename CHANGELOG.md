@@ -170,6 +170,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- Proposals say when their branch got more commits or a force push after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see.
 
 ### Security
 

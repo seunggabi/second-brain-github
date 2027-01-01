@@ -643,6 +643,73 @@ class MergeTest(ProposalTest):
                 proposals.merge(1)
             self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
 
+    def stopped(self, words):
+        """Every way to take a proposal stops, says what happened and leaves the notes and the proposal alone."""
+        before, keys = dict(self.github.files), list(proposals.touched(store.repository(), proposals.pull(store.repository(), 1)))
+        key = Path(keys[0]).stem
+        for call in (lambda: proposals.merge(1), lambda: proposals.again(1), lambda: proposals.pick(1, [key]), lambda: proposals.pick(1, [key], True)):
+            with self.assertRaisesRegex(ValueError, f"{words} after it was proposed.*Nothing was changed.*/pull/1/files"):
+                call()
+        [item] = proposals.show()
+        self.assertEqual(item["state"], "changed")
+        self.assertIn(words, item["next"])
+        self.assertEqual((self.github.files, len(self.github.pulls), self.github.pulls[0]["state"]), (before, 1, "OPEN"))
+
+    def test_no_way_takes_a_note_that_was_pushed_after_the_preview(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        seen = proposals.pick(1, keys)
+        self.assertEqual([n["after"] for n in seen["notes"]], ["one", "two"])
+        path = store.entry_path(keys[0])
+        row = json.loads(self.github.trees[self.github.refs[self.github.pulls[0]["headRefName"]]][path])
+        self.push({path: store.dump(dict(row, text="slipped in"))})
+        self.stopped("got more commits")
+        with self.assertRaisesRegex(ValueError, f"Notes that differ on it: {keys[0]}"):
+            proposals.pick(1, keys, True)
+
+    def test_a_push_to_another_note_does_not_stop_the_chosen_ones(self):
+        """The button of GitHub that updates a branch does this too. What came with it is not taken."""
+        *keys, other = self.notes("one", "two", "three")
+        self.tag(keys)
+        self.push({store.entry_path(other): store.dump(dict(self.row(other), text="slipped in"))})
+        proposals.pick(1, keys, True)
+        self.assertEqual([(self.row(k)["text"], self.row(k)["tags"]) for k in (*keys, other)], [("one", ["new"]), ("two", ["new"]), ("three", [])])
+
+    def test_a_force_push_of_the_first_commit_is_noticed(self):
+        """The branch has one commit again, so its commits alone look like the ones that were proposed."""
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        path, item = store.entry_path(keys[0]), self.github.pulls[0]
+        row = json.loads(self.github.trees[self.github.refs[item["headRefName"]]][path])
+        self.push({path: store.dump(dict(row, text="slipped in"))})
+        item.update(first="pushed", forced=True)
+        self.stopped("was replaced by a force push")
+        proposals.close(1)
+        self.assertEqual((proposals.show(), self.github.refs), ([], {}))
+
+    def test_a_merge_on_github_of_a_changed_branch_is_not_called_the_proposal(self):
+        keys = self.notes("one", "two", "three")
+        self.tag(keys[:2])
+        self.push({store.entry_path(keys[2]): store.dump(dict(self.row(keys[2]), text="slipped in"))})
+        self.merge_on_github(1)
+        found = proposals.merge(1)
+        self.assertTrue(found["merged"])
+        self.assertRegex(found["problem"], "got more commits.*/pull/1/files")
+
+    def test_a_push_during_the_merge_is_named(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        real = self.github.review
+
+        def review(query, values):
+            if query == proposals.MERGE:
+                self.push({store.entry_path(keys[0]): store.dump(dict(self.row(keys[0]), text="slipped in"))})
+                raise RuntimeError("GitHub request failed.")
+            return real(query, values)
+        with patch.object(self.github, "review", review), self.assertRaisesRegex(ValueError, f"got more commits.*{keys[0]}"):
+            proposals.merge(1)
+        self.assertEqual(self.row(keys[0])["text"], "one")
+
     def test_a_branch_cannot_say_that_the_user_made_a_change(self):
         """Somebody who can push to the branch can write any history. No way of the program takes it over."""
         secret = "gh" + "p_" + "a1B2" * 10

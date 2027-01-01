@@ -23,6 +23,7 @@ TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "
           "Link memories": "Merge notes", "Unlink memories": "Unlink notes", "Undo memory change": "Undo a change",
           "Set up project": "Set up a project", "Undo a group of changes": "Undo a group of changes", "Move project": "Move a project", "Propose digest": "Add a digest"}
 SHOWN, TEXT_CHARS, BODY_CHARS = 50, 1500, 50_000
+MORE = "got more commits"
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
 
@@ -30,7 +31,8 @@ OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestStat
 id visibility viewerPermission ref(qualifiedName:$ref){id}
 pullRequests(states:[$state],first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
 id number title createdAt mergeable changedFiles headRefName headRefOid isCrossRepository headRef{id target{oid}}
-commits(first:1){nodes{commit{oid parents(first:1){nodes{oid}}}}}}}}}"""
+commits(first:1){nodes{commit{oid parents(first:1){nodes{oid}}}}}
+timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],first:1){nodes{__typename}}}}}}"""
 CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
 RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
 DELETE_REF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
@@ -98,6 +100,32 @@ def pull(repo, number):
     return found
 
 
+def altered(item):
+    """Say what happened to the branch of a proposal after it was proposed, or return ""."""
+    # Another first commit would look like the one that was proposed, so GitHub is asked for the force push itself.
+    if item["timelineItems"]["nodes"]:
+        return "was replaced by a force push"
+    return MORE if item["headRefOid"] != item["commits"]["nodes"][0]["commit"]["oid"] else ""
+
+
+def unaltered(repo, item, paths=None):
+    """Refuse a proposal that is no longer what the user saw. paths: the files that matter, by default all of them."""
+    if not (how := altered(item)):
+        return
+    now = f"{link(repo, item['number'])}/files"
+    if how != MORE:
+        raise ValueError(f"The branch of proposal {item['number']} was replaced by a force push after it was proposed, so it can hold "
+                         f"other changes than the ones you saw. Nothing was changed. Look at it as it is now: {now}")
+    first, last = (tree(repo, oid) for oid in (item["commits"]["nodes"][0]["commit"]["oid"], item["headRefOid"]))
+    changed = {p for p in {*first, *last} if first.get(p, {}).get("sha") != last.get(p, {}).get("sha")}
+    if paths is not None and not changed & set(paths):
+        return
+    notes = sorted(p.rsplit("/", 1)[-1].removesuffix(".json") for p in changed if p != store.INDEX)
+    raise ValueError(f"The branch of proposal {item['number']} got more commits after it was proposed, so it can hold other changes than "
+                     f"the ones you saw. Nothing was changed. Notes that differ on it: {', '.join(notes[:5]) or 'none'}. "
+                     f"Look at it as it is now: {now}")
+
+
 def show():
     """List the open proposals, newest first."""
     states = dict(MERGEABLE="ready", CONFLICTING="conflict")
@@ -108,8 +136,10 @@ def show():
         for done in opened(repo, state="MERGED")[1] if found["viewerPermission"] in WRITERS else ():
             discard_merged(done)
     return [dict(number=p["number"], url=link(repo, p["number"]), title=p["title"], created_at=p["createdAt"],
-                 files=p["changedFiles"], state=states.get(p["mergeable"], "checking"),
-                 **(dict(next=f"A note changed after this proposal, so GitHub cannot merge it. Make it again from the "
+                 files=p["changedFiles"], state="changed" if altered(p) else states.get(p["mergeable"], "checking"),
+                 **(dict(next=f"The branch of this proposal {altered(p)} after it was proposed, so it can hold other changes than the "
+                              f"ones you saw. Look at it as it is now: {link(repo, p['number'])}/files") if altered(p) else
+                    dict(next=f"A note changed after this proposal, so GitHub cannot merge it. Make it again from the "
                               f"notes as they are now: cli.py proposals again {p['number']}")
                     if p["mergeable"] == "CONFLICTING" else {}))
             for p in items]
@@ -154,12 +184,11 @@ def tree(repo, commit):
 def touched(repo, item):
     """Return the files that a proposal changes: {path: (before, after)}.
 
-    The first commit says which. Its branch can later hold more, when somebody updated it from the default branch.
+    The first commit says which, and only that one was shown to the user. See unaltered for what came later.
     """
     commit = item["commits"]["nodes"][0]["commit"]
     before, first = tree(repo, commit["parents"]["nodes"][0]["oid"]), tree(repo, commit["oid"])
-    after = first if commit["oid"] == item["headRefOid"] else tree(repo, item["headRefOid"])
-    return {p: (before.get(p), after.get(p)) for p in first
+    return {p: (before.get(p), first[p]) for p in first
             if p != store.INDEX and first[p]["sha"] != before.get(p, {}).get("sha")}
 
 
@@ -192,6 +221,7 @@ def acceptable(before, after):
 def rows(repo, item):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     files = touched(repo, item)
+    unaltered(repo, item, files)
     texts = store.fetch_blobs(repo, {f["sha"]: f.get("size", 0) for pair in files.values() for f in pair if f})
     found = {}
     for path, (before, after) in files.items():
@@ -431,11 +461,10 @@ def merge(number):
     # The answer to an earlier try may have been lost.
     if done := next((p for p in opened(repo, state="MERGED")[1] if p["number"] == number), None):
         discard_merged(done)
-        return dict(number=number, merged=True)
+        return dict(number=number, merged=True, **(dict(problem=f"Its branch {how} after it was proposed, and it was merged like that. Look at "
+                    f"what came with it: {link(repo, number)}/files") if (how := altered(done)) else {}))
     item = pull(repo, number)
-    if item["headRefOid"] != item["commits"]["nodes"][0]["commit"]["oid"]:
-        raise ValueError(f"The branch of proposal {number} got more commits after it was proposed, so it can hold other changes. "
-                         f"Nothing was merged. Look at it on GitHub, and merge it there if it is right: {link(repo, number)}")
+    unaltered(repo, item)
     if item["mergeable"] == "CONFLICTING":
         raise ValueError(f"A note changed after proposal {number}, so GitHub cannot merge it. Nothing was changed. Make it again "
                          f"from the notes as they are now: cli.py proposals again {number}")
@@ -451,6 +480,11 @@ def merge(number):
         except store.Unconfirmed:
             raise store.Unconfirmed(f"GitHub did not confirm the merge, so proposal {number} may be merged already. Run the "
                                     "same command again to find out.") from None
+        except RuntimeError:
+            # GitHub merges only the commit that was checked. Say so when another one came in between.
+            with contextlib.suppress(RuntimeError):
+                unaltered(repo, pull(repo, number))
+            raise
         entry["wrote"] = True
     discard_branch((item["headRef"] or {}).get("id"))
     return dict(number=number, merged=True)
