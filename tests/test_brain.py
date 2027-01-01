@@ -2269,6 +2269,15 @@ class ModelTest(unittest.TestCase):
         fetch.assert_not_called()
         loader.assert_called_once_with(folder)
 
+    def test_a_tokenizer_that_cannot_cut_leaves_search_by_words(self):
+        self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        # tokenizers 1.x loads the file and has no encode.
+        with self.loader(), patch("tokenizers.Tokenizer.from_file", return_value=object()), \
+                patch.object(brain, "files_differ", return_value=False), self.assertRaises(AttributeError):
+            brain.embedding_model()
+        self.assertEqual(brain.model_state(), "failed")
+        self.assertIn("could not be loaded (AttributeError)", brain.model_help())
+
     def test_two_first_searches_load_it_once(self):
         self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
         # Without a lock the second caller arrives while the first one is still loading.
@@ -2515,6 +2524,15 @@ class RankingTest(unittest.TestCase):
         self.assertEqual(brain.prepare("사진을 백업", tokenizer), "사진 백업 사진")
         self.assertEqual(brain.prepare("백업", tokenizer), "백업")
         self.assertEqual(brain.prepare("사진을 photos", tokenizer), "사진 photos")
+
+    def test_prepare_works_with_the_installed_tokenizers(self):
+        # A stand-in would keep passing after an update that changes the calls of the real package.
+        from tokenizers import Tokenizer, models
+
+        vocab = {piece: i for i, piece in enumerate(("[UNK]", "백", "업", "사", "진", "사진"))}
+        tokenizer = Tokenizer(models.BPE(vocab, [("사", "진")], unk_token="[UNK]"))
+        # 백업 falls into single syllables, and no letter of жук is known.
+        self.assertEqual(brain.prepare("사진을 백업 жук", tokenizer), "사진 жук 백업 사진 жук")
 
 
 

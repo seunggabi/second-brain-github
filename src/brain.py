@@ -630,6 +630,8 @@ def embedding_model():
                                        force_download=damaged)
         model = SimpleNamespace(encode=StaticModel.from_pretrained(folder).encode,
                                 tokenizer=Tokenizer.from_file(os.path.join(folder, "tokenizer.json")))
+        # A package that can no longer cut a text must fail here, where search falls back to words.
+        prepare("model", model.tokenizer)
     except Exception as error:
         _download["error"] = type(error).__name__
         # A failed import or load is remembered. A failed download is simply tried again.
