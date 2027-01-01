@@ -1,3 +1,4 @@
+import contextlib
 import html
 import http.client
 import json
@@ -274,6 +275,9 @@ LEAVES_OUT = dict(no_tasks=lambda r: brain.digests.kind_of(r) == "task",
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on, kept = store.load(), brain.today(), trash.days()
+    # The list of proposals is asked for right after this and would read all notes once more.
+    with contextlib.suppress(ValueError):
+        proposals.on() and proposals.equal_notes(snapshot)
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     # A page that was opened before an update sends no kind.
@@ -736,7 +740,7 @@ ACTIONS = dict(
     settle_capture=settle_capture,
     proposals=lambda d: proposals.page(),
     review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
-    propose_again=lambda d: dict(proposals.again(d["number"]), **proposals.page()),
+    propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),

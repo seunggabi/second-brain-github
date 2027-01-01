@@ -39,6 +39,8 @@ class FakeGitHub:
 
     def __init__(self):
         self.files, self.commits, self.visibility = {"README.md": "x"}, 0, "PRIVATE"
+        # {text: mode} of a file that is no ordinary one.
+        self.modes = {}
         self.before_commit = None
         self.blob_reads = 0
         # Pull requests. lose names mutations that are done but whose answer is lost, refuse those that are denied.
@@ -56,7 +58,7 @@ class FakeGitHub:
     def api(self, path, payload=None):
         if "/git/trees/" in path:
             files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)
-            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
+            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob", mode=self.modes.get(t, "100644")) for p, t in files.items()])
         if path == "rate_limit":
             return dict(resources=dict(core=dict(reset=int(time.time()))))
         assert path == "graphql", path
@@ -92,20 +94,25 @@ class FakeGitHub:
             def clash(p):
                 base, tip = self.trees[p["base"]], self.trees[self.refs[p["headRefName"]]]
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
+
+            def since(p):
+                first, head = p["first"], self.refs.get(p["headRefName"], p["first"])
+                return dict(baseRefName=p.get("onto", "main"), commits=dict(totalCount=1 + (first != head), nodes=[dict(commit=dict(oid=p["first"], parents=dict(totalCount=p.get("parents", 1), nodes=[dict(oid=p["base"])])))]),
+                            timelineItems=dict(nodes=[dict(__typename="HeadRefForcePushedEvent")] * p.get("forced", False)))
             state = values.get("state", "OPEN")
             if state != "OPEN":
-                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
+                nodes = [dict(p, **since(p), mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
                     dict(id=p["headRefName"], target=dict(oid=self.refs[p["headRefName"]])) if p["headRefName"] in self.refs else None))
                     for p in self.pulls if p["state"] == state]
-                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
+                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, defaultBranchRef=dict(name="main"), ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
                           headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
                           changedFiles=sum(self.trees[p["base"]].get(f) != t for f, t in self.trees[self.refs[p["headRefName"]]].items()),
-                          commits=dict(nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]))
+                          **since(p))
                      for p in reversed(self.pulls) if p["state"] == "OPEN"]
             name = values["ref"].removeprefix("refs/heads/")
-            return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission,
+            return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, defaultBranchRef=dict(name="main"),
                                         ref=dict(id=name) if name in self.refs else None, pullRequests=dict(nodes=nodes)))
         data, action = values["input"], query.split("{", 1)[1].split("(")[0]
         self.sent.append((action, data))
@@ -117,6 +124,9 @@ class FakeGitHub:
             assert action == "updateRef" or name not in self.refs, "the branch exists"
             if data["oid"] == self.head:
                 self.trees[self.head] = dict(self.files)
+            for p in self.pulls:
+                if action == "updateRef" and data.get("force") and p["state"] == "OPEN" and p["headRefName"] == name:
+                    p["forced"] = True
             self.refs[name] = data["oid"]
             answer = dict(ref=dict(id=name))
         elif action == "createCommitOnBranch":
@@ -124,28 +134,35 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[name]
             files = dict(self.trees[self.refs[name]], **{
                 f["path"]: base64.b64decode(f["contents"]).decode() for f in data["fileChanges"]["additions"]})
-            self.refs[name] = f"side{len(self.trees)}"
+            self.refs[name] = f"{len(self.trees):040x}"
             self.trees[self.refs[name]] = files
             answer = dict(commit=dict(oid=self.refs[name]))
         elif action == "createPullRequest":
-            assert not any(p["state"] == "OPEN" and p["headRefName"] == data["headRefName"] for p in self.pulls)
+            if any(p["state"] == "OPEN" and p["headRefName"] == data["headRefName"] for p in self.pulls):
+                raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
             number, first = len(self.pulls) + 1, self.refs[data["headRefName"]]
             base = next(oid for oid in reversed(self.trees) if oid.startswith("head"))
             self.pulls.append(dict(id=f"P{number}", number=number, state="OPEN", title=data["title"], body=data["body"],
                                    headRefName=data["headRefName"], base=base, first=first))
-            answer = dict(pullRequest=dict(number=number))
+            answer = dict(pullRequest=dict(id=f"P{number}", number=number, headRefOid=first))
         elif action == "mergePullRequest":
             tip, base = self.trees[self.refs[pull["headRefName"]]], self.trees[pull["base"]]
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
-            self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
+            if pull.get("onto", "main") == "main":
+                self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
+                for gone in set(base) - set(tip):
+                    self.files.pop(gone, None)
             self.commits += 1
             pull["headRefOid"] = data["expectedHeadOid"]
-            pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
+            pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True, baseRefName=pull.get("onto", "main")))
         elif action == "closePullRequest":
             pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
         else:
             assert action == "deleteRef", action
             del self.refs[data["refId"]]
+            for p in self.pulls:
+                if p["state"] == "OPEN" and p["headRefName"] == data["refId"]:
+                    p["state"] = "CLOSED"
             answer = {}
         if action in self.lose:
             self.lose.remove(action)
@@ -160,7 +177,7 @@ class RepositoryTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for item in (patch.object(store, "api", self.github.api),
                      patch.object(brain, "model_state", return_value="missing"),
-                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"),
+                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"), patch.object(brain.proposals, "_same", None),
                      patch.dict(os.environ, BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder.name)):
             item.start()
             self.addCleanup(item.stop)

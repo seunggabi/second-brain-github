@@ -185,6 +185,8 @@ Intended differences from the first four tools:
 - An OpenCode session that goes on after it was saved no longer drops what came later: it goes into a second note that starts with `Later messages`.
 - A note that you kept from **Needs a look** or with `keep` stays kept after an undo of a later change, a restore from the trash and more changes than the history holds.
 - `recall` with `as_of` no longer returns a replaced note that you also deprecated.
+- Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
+- While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 
 ### Security
 

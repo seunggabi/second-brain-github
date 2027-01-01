@@ -219,15 +219,20 @@ The pull request names the client, the reason it gave and the number of notes, a
 
 | Command | What it does |
 | --- | --- |
-| `proposals merge 12` | Applies proposal 12 |
+| `proposals merge 12 --commit SHA` | Applies proposal 12 |
 | `proposals close 12` | Discards it and deletes its branch |
-| `proposals pick 12 --ids ID` | Shows chosen notes of it. With `--apply` it saves them, and the pull request stays open for the rest |
-| `proposals again 12` | Makes a new proposal from the notes as they are now, and closes proposal 12 |
+| `proposals pick 12 --ids ID` | Shows chosen notes of it. With `--apply --commit SHA` it saves them, and the pull request stays open for the rest |
+| `proposals again 12 --commit SHA` | Makes a new proposal from the notes as they are now, and closes proposal 12 |
 
 - If you edit a note after the proposal, GitHub reports a conflict and your edit stays. The list and the dashboard say so and offer `again`. It puts the proposed change on your newer version. A note whose same field changed, or that is in the trash, is left out and listed under `left_out`.
 - A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
 - The next list, also the one in the dashboard, deletes the branch of a proposal that you merged on GitHub. A branch that got more commits after the merge stays.
-- `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
+- What you accept is what you saw. `merge`, `again` and `pick --apply` need `--commit` with the commit that you looked at, and stop when the proposal is at another one. The list and the preview of `pick` show the whole command with it, ready to copy. **Make it again** in the dashboard sends the commit that the page shows.
+- When somebody adds commits to the branch of a proposal, replaces them with a force push or points the pull request at another branch, the list and the dashboard say that it changed, and `merge`, `pick` and `again` stop with a link to what it holds now. Merge it on GitHub if it is right, or close it and ask for the change again.
+- **Update branch** on GitHub adds a commit too. After it these commands refuse the proposal, so merge it on GitHub, or close it and ask your AI client to make the change again.
+- `merge`, `pick` and `again` take only new and changed notes. They refuse a proposal whose commit also deletes a file, changes another file, or is a merge commit, one that says you approved a standing instruction when you did not, and one that changes the earlier versions of a note, its revision or its times in a way that the program never does, or records another action than the one that it shows. `merge` also refuses text that reads like orders to an AI. It names the `pick` command, which saves such notes and lets them wait for you.
+- The merge button on GitHub does not stop. `merge` says afterwards that a changed proposal was merged. It also says when a proposal was merged into another branch, so that your notes did not change. The exit code is 1 then.
+- When somebody replaces the commit while a proposal is being opened, its pull request is closed again and your AI client is told so. When GitHub does not say which commit the pull request holds, your AI client gives you a command that merges only the commit that it sent.
 - `merge`, `pick` and `again` refuse a proposal whose branch was changed so that its history names you, or holds a secret or orders to an AI. The merge button on GitHub does not check this. `pick` shows who asked for each change and why.
 - If a note with the same text was saved after the proposal, `proposals merge` refuses and names both. `again` makes the proposal without that note. The merge button on GitHub cannot check this, because GitHub compares files only, so a merge there can leave two equal notes. An import can too. The next list names them under `same_text`, also in the dashboard. Keep one of each pair. Equal notes that a project move brought together are not named.
 - Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.

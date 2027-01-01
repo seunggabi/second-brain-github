@@ -31,7 +31,7 @@ from tests.test_brain import RepositoryTest
 
 # How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
 NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client changed", "The folder {}", "{} already exists", "{} is not a list", "Give entries to add",
-           "The branch of proposal", "A note changed after proposal", "After this merge", "Choose notes of this proposal", "Note {} cannot be",
+           "A note changed after proposal", "After this merge", "Proposal {} holds text", "Choose notes of this proposal", "Note {} cannot be",
            "The reason can hold", "invalid JSON at line", "row {}")
 
 
