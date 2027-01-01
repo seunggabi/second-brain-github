@@ -87,6 +87,20 @@ class World(test_hook.HookTest):
                 dashboard.configure(dict(review=value))
             elif step == "rename":
                 brain.move_project(*value, apply=True)
+            elif step == "damage":
+                (self.home / value).mkdir()
+                (self.home / value / ".git").write_text("gitdir: ../nowhere")
+            elif step == "blur":
+                # A link that cannot be read, as realpath() of Python 3.13 and later takes it. Before, it raised an error.
+                link, real = self.home / value, os.path.realpath
+                link.symlink_to(self.home / "clients" / "zeta")
+
+                def realpath(path, **way):
+                    at = next((p for p in (Path(path), *Path(path).parents) if p.name == link.name and real(p.parent) == str(link.parent)), None)
+                    return str(link / Path(path).relative_to(at)) if at else real(path, **way)
+                blur = patch.object(os.path, "realpath", realpath)
+                blur.start()
+                self.addCleanup(blur.stop)
             elif step == "close":
                 self.addCleanup((self.home / value).chmod, 0o700)
                 (self.home / value).chmod(0)
@@ -216,7 +230,7 @@ class World(test_hook.HookTest):
             elif way == "review":
                 found = dashboard.captures(dict(names=True))
                 listed = found["waiting"]
-                out[way] = "listed without save" if any(i["excluded"] or i["key"] in found.get("refused", {}) for i in listed) else "stays" if listed else "not listed"
+                out[way] = "listed without save" if any(i["excluded"] or i.get("unread") or i["key"] in found.get("refused", {}) for i in listed) else "stays" if listed else "not listed"
             else:
                 out[way] = "stays"
             for left in (file, extra, file.with_suffix(".review")):
@@ -233,7 +247,7 @@ class World(test_hook.HookTest):
         try:
             dashboard.settle_capture(dict(key=file.stem, text=f"Approved {turn}"))
         except (ValueError, RuntimeError) as error:
-            return "excluded" if "excluded" in str(error) else "error"
+            return "unread" if "cannot be read" in str(error) else "excluded" if "excluded" in str(error) else "error"
         finally:
             file.unlink(missing_ok=True)
         return "saved" if any(r["text"] == f"Approved {turn}" for r in store.load().entries.values()) else "lost"
@@ -298,6 +312,31 @@ class World(test_hook.HookTest):
         file.unlink(missing_ok=True)
         return f"{'yes' if shown else 'no'}, {'stays' if stays else 'deleted'}"
 
+    def ask_goes_on(self, client, *folders):
+        """What becomes of a waiting session that goes on in these folders, at the next try and after all can be read again?"""
+        turn, paths, out = self.turn(), [str(self.home / f) for f in folders], []
+        ids = dict(conversation_id=f"c{turn}", workspace_roots=paths) if client == "cursor" else dict(session_id=f"c{turn}", cwd=paths[0])
+        file = hook.session_files(client, ids)[2].with_suffix(".unsent")
+        file.write_text(json.dumps(self.item(turn, "tools", "work/tools", client=client)))
+        closed = self.home / "locked"
+        mode = closed.stat().st_mode & 0o777 if closed.exists() else None
+        with patch.object(hook.subprocess, "Popen"), patch.object(hook, "capture_on", return_value=True):
+            self.context(client, **ids)
+            for mended in (False, True):
+                if mended and mode is not None:
+                    closed.chmod(0o700)
+                if mended and (self.home / "damaged" / ".git").is_file():
+                    (self.home / "damaged" / ".git").unlink()
+                if file.exists():
+                    hook.send_unsent()
+                out.append("waits" if file.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
+        if mode is not None:
+            closed.chmod(mode)
+        if (self.home / "damaged").exists():
+            (self.home / "damaged" / ".git").write_text("gitdir: ../nowhere")
+        file.unlink(missing_ok=True)
+        return ", then ".join(dict.fromkeys(out))
+
     def ask_moved(self, before, now):
         """Is a session saved that was in another folder before?"""
         turn = self.turn()
@@ -320,7 +359,7 @@ class World(test_hook.HookTest):
             elif way == "discard":
                 hook.discard_excluded()
             elif way == "review":
-                out[way] = "listed without save" if dashboard.captures()["waiting"][0]["excluded"] else "listed with save"
+                out[way] = "listed without save" if (listed := dashboard.captures()["waiting"][0])["excluded"] or listed.get("unread") else "listed with save"
             else:
                 try:
                     dashboard.settle_capture(dict(key=file.stem, text=f"{SAID} {turn}"))
@@ -368,6 +407,8 @@ NFC, NFD = (unicodedata.normalize(form, "카페") for form in ("NFC", "NFD"))
 GOES = "deleted: crowd; sent: send; stays: discard turn away review"
 STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
+
+UNKNOWN = "deleted: crowd turn away; not listed: review; stays: send discard"
 
 
 def short(*answers):
@@ -448,6 +489,20 @@ TABLE = [
     Row("a folder that cannot be read", dict(exclude=["~/locked"]), {
         ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes", ("hidden", "acme"): "unknown", ("hidden", "locked"): "hidden: name feed; unknown: list recall week count", ("waiting", "acme", "work/acme"): GOES,
         ("approve", "acme", "work/acme"): "saved", ("list",): "~/locked", ("move", "acme", "new"): "exclusion, exclusion_spreads", ("delete", "acme"): "not named, refused"}, folders=("locked",), steps=(("close", "locked"),)),
+    # ODD: what waits is deleted although nobody knows whether the folder is excluded, and the page does not list it (#285).
+    *(Row(f"a session goes on in a folder that cannot be read, {about}", shared, {
+        ("goes_on", "cursor", "work/tools", "damaged"): "deleted", ("goes_on", "cursor", "work/tools", "locked/in"): "deleted", ("goes_on", "devin", "damaged"): "deleted", ("goes_on", "devin", "locked/in"): "deleted",
+        ("goes_on", "cursor", "damaged", "work/acme"): "deleted", ("goes_on", "cursor", "work/tools"): "waits" if steps else "saved",
+        ("waiting", "tools", "damaged"): UNKNOWN, ("waiting", "tools", "locked/in"): UNKNOWN, ("approve", "tools", "damaged"): "error", ("capture", "damaged"): "error", ("recall", "damaged"): "error"},
+          profile=bool(steps), steps=(*steps, ("damage", "damaged"), ("close", "locked")), repositories=("locked/in",), folders=("locked",))
+      for about, shared, steps in (("nothing is excluded", dict(exclude=[]), ()), ("another name is", dict(exclude=["acme"]), ()), ("another folder is", dict(exclude=["~/work/acme"]), ()),
+                                   ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"]))))),
+    # ODD: nobody knows where the link leads, and still the folder behind it is not left out (#282).
+    Row("an entry is a link that cannot be read", dict(exclude=["~/way"]), {
+        ("recall", "clients/zeta"): "yes", ("capture", "clients/zeta"): "yes", ("hidden", "zeta"): "shown", ("list",): "~/way"}, steps=(("blur", "way"),)),
+    Row("an entry leads through a link that cannot be read", dict(exclude=["~/way/docs"]), {("capture", "clients/zeta"): "yes", ("list",): "~/way/docs"}, steps=(("blur", "way"),)),
+    Row("a session is in a folder behind a link that cannot be read", dict(exclude=["~/clients/zeta"]), {
+        ("recall", "way"): "yes", ("capture", "way"): "yes", ("goes_on", "cursor", "work/tools", "way"): "saved", ("capture", "clients/zeta"): "no"}, steps=(("blur", "way"),)),
     # Profiles: the shared list counts too, and what a profile took out of it can come into doubt.
     Row("a profile without a list", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "acme") | {("hidden", "tools"): "shown", ("add", "acme"): "taken", ("add", "new"): "taken"}, profile=True),
     Row("a list of the profile adds to the shared one", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "tools acme") | {("hidden", "tools"): "hidden", ("waiting", "tools"): "deleted"},
