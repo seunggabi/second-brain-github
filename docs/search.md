@@ -104,7 +104,23 @@ When a question says it in other words than the note, or in another language, th
 - **Word by word:** 17 questions found more and 9 lost in all three groups (sign test p = 0.169), after about 35 tried settings. That can be chance.
 - **The other model** is half the download (268 MB instead of 531 MB) and much better across languages: 24 found more, 1 lost. But it finds fewer Korean notes, 12 more and 25 lost (p = 0.047), and fewer standing instructions by meaning, 7 instead of 11 of 33. In all three groups it is 52 to 41 (p = 0.30). Its limit for weak notes was chosen with `benchmarks/search.py`, not on these questions. Revision `6107aafa513a61d25f7604a2f392f1c0caeca0c9`, MIT.
 
+## Searching a second time
+
 If nothing fits, search again in other words, or in the other language of your notes. `recall` tells an AI client to do the same, and you can also ask for it: "search in English too". If your notes and questions are often in different languages, put a few words of the other language into the note or its tags, and search with such a word: a note that holds every word of the search comes first.
+
+What that can bring, scored once on 120 questions of the open half with `benchmarks/second_search.py`. The report and the rule for keeping the sentence were committed before the second questions were written:
+
+| Right note found | First search, first 5 | Second search, first 5 | In one of the two | First search, first 10 | Either against those 10: more / lost |
+| --- | --- | --- | --- | --- | --- |
+| Korean, other words (30) | 0.133 | 0.733 | 0.767 | 0.200 | 17 / 0 |
+| English, other words (30) | 0.567 | 0.833 | 0.867 | 0.700 | 5 / 0 |
+| Across languages (60) | 0.183 | 0.833 | 0.833 | 0.217 | 37 / 0 |
+
+Two searches find more than reading ten results of one: p < 0.0001 for the other language and for other words, corrected for two tests. For English alone it is 0.0625.
+
+- **Expect less with your own notes.** The questions of this set were written to avoid the words of the note, so a second wording often brings the usual word back. That makes "in other words" look better than it is. Across languages this weighs less, because a translation needs no such luck.
+- It is the best case: every question got a second search, also those that the first one had answered. No real AI client was tested, so nobody knows how often one follows the sentence.
+- A language model wrote the second questions. It saw only the first questions, not the notes.
 
 ## Filters
 
