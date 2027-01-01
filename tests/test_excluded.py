@@ -501,6 +501,10 @@ TABLE = [
           ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
+    # A session of before hooks.json gave its folder that name. The name decides, whether the folder can be read or not (#279).
+    Row("the name that hooks.json gives to a folder that cannot be read is excluded", dict(exclude=["barn"], projects={"~/damaged": "barn", "~/work/acme": "barn"}), {
+        ("waiting", "two", "damaged"): "deleted", ("waiting", "two", "work/acme"): "deleted",
+        ("approve", "two", "damaged"): "excluded"}, steps=(("damage", "damaged"),)),
     # Nobody knows where the link leads, so the list is not valid, or the session waits (#282).
     Row("an entry is a link that cannot be read", dict(exclude=["~/way"]), {
         ("recall", "clients/zeta"): "error", ("capture", "clients/zeta"): "error", ("hidden", "zeta"): "unknown", ("list",): "broken"}, steps=(("blur", "way"),)),

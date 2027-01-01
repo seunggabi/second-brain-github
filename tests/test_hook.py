@@ -1816,6 +1816,59 @@ class UnsentTest(HookTest):
             self.config("{}")
             rules.unlink()
 
+    def test_the_name_that_hooks_json_gives_by_now_is_checked_too(self):
+        shape = "password: abcd1234"
+        for name, exclude in (("barn", ["barn"]), (shape, [])):
+            with self.subTest(name):
+                self.offline()
+                [file] = self.kept()
+                self.config(json.dumps(dict(exclude=exclude, projects={str(self.project): name})))
+                # The folder says nothing then, so only the name can forbid it.
+                (self.project / ".git").rename(self.project / "git")
+                (self.project / ".git").write_text("gitdir: ../nowhere")
+                hook.send_unsent()
+                self.assertEqual((self.saved(), self.kept()), ([], []))
+                (self.project / ".git").unlink()
+                (self.project / "git").rename(self.project / ".git")
+                self.config("{}")
+
+    def test_a_server_from_before_the_move_still_recalls(self):
+        # Its count_recalls() looks for this name in hook.py, which it reads at the first recall.
+        self.assertIs(hook.hidden_projects, excluded.hidden_projects)
+
+    def test_a_list_that_cannot_be_read_deletes_nothing(self):
+        self.offline()
+        [file] = self.kept()
+        file.write_text(json.dumps(dict(json.loads(file.read_text("utf-8")), text="password: abcd1234")))
+        self.config("{")
+        hook.discard_excluded()
+        self.assertTrue(file.exists())
+        self.config("{}")
+        hook.discard_excluded()
+        self.assertFalse(file.exists())
+
+    def test_a_damaged_file_does_not_stop_the_others(self):
+        self.offline()
+        [good] = self.kept()
+        self.config('{"exclude": ["client"]}')
+        whole, bad = json.loads(good.read_text("utf-8")), good.with_name("0.unsent")
+        listed = good.with_name("1.review")
+        listed.write_text(json.dumps(whole))
+        for field in ("folders", "folder", "client", "at", "project", "text", "secrets"):
+            for value in (None, 5, [1], {"a": 1}, "\ud800"):
+                with self.subTest(field=field, value=value):
+                    bad.write_text(json.dumps(dict(whole, **{field: value})))
+                    bad.with_suffix(".review").write_text(bad.read_text())
+                    good.write_text(json.dumps(whole))
+                    with patch.object(hook, "save", return_value=None) as save, patch.object(hook, "UNSENT", 1):
+                        hook.send_unsent()
+                        self.assertIn(good.stem, [c.args[1]["key"] for c in save.call_args_list])
+                        self.assertIn("1", [i["key"] for i in hook.waiting()])
+                        hook.discard_excluded()
+                        hook.drop_unsent()
+                    for left in good.parent.glob("*.saved"):
+                        left.unlink()
+
     def renamed(self, source="acme", target="acme-new"):
         if not brain.about_projects(store.load()).get(source):
             organize.set_project(source, "The work.", apply=True)

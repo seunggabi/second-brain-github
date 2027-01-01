@@ -193,6 +193,10 @@ def protect_path(folders):
     os.environ["PATH"] = os.pathsep.join(e for e in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(e) and outside(e))
 
 
+# A server from before the move to excluded.py still asks here at each recall. Remove it after the next version.
+hidden_projects = excluded.hidden_projects
+
+
 # ---- start ----
 
 def start(client, payload, folders):
@@ -1038,14 +1042,15 @@ def with_user(file):
     return any(f.is_file() and not f.is_symlink() for f in map(file.with_suffix, (".review", ".saving")))
 
 
-def left_out(item, *names):
+def left_out(item):
     """Say whether a secret format or an exclusion, which can be newer than the session, forbids to keep it, as excluded.session() does.
 
-    names: others that the project has by now.
+    The name that hooks.json gives to the folder by now counts too, also while the folder cannot be read.
     """
-    if any(map(guard.find, (item["text"], item["project"], *names))):
+    names = item["project"], name_now(item)
+    if any(map(guard.find, (item["text"], *names))):
         return "out"
-    return excluded.session((item["folder"], *item["folders"]), (item["project"], *names))
+    return excluded.session((item["folder"], *item["folders"]), names)
 
 
 def unsent_files():
@@ -1064,7 +1069,7 @@ def unsent_files():
 def waits_in_doubt(file):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         item = json.loads(file.read_text("utf-8"))
-        found = left_out(item, name_now(item))
+        found = left_out(item)
         return found == "doubt" or not found and excluded.name_in_doubt()
     return False
 
@@ -1148,7 +1153,7 @@ def send_unsent():
             token = store.SENT.set([])
             try:
                 item = json.loads(file.read_text("utf-8"))
-                client = item["client"]
+                client = str(item["client"])
                 if (may := may_send(file, item)) is None:
                     continue
                 if may:
@@ -1186,16 +1191,15 @@ def may_send(file, item):
     # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
     def allowed():
         return sources.allowed(item["client"], item["project"], sources.rules())
-    project = name_now(item)
     try:
-        found = left_out(item, project)
+        found = left_out(item)
     except (RuntimeError, ValueError, OSError):
         if folder := excluded.unreadable(places(item)):
             raise RuntimeError(f"A session waits, because a folder of it cannot be read or its .git is damaged, so nobody can tell whether it is excluded: {folder}") from None
         raise
     before = allowed()
     # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
-    item["project"] = project
+    item["project"] = name_now(item)
     if found or not allowed():
         # Left out only in doubt: neither sent nor deleted, until the user decides.
         if allowed() and found == "doubt":
@@ -1294,6 +1298,9 @@ def waiting():
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
+            # A damaged file must not stop the others, which are sorted by this.
+            if not isinstance(item["at"], str):
+                continue
             left = unread = ""
             try:
                 left = excluded.leaves_out(places(item), (item["project"], name_now(item)))
@@ -1393,7 +1400,7 @@ def try_record(client, event, error):
 def write_log(client, event, text):
     home().mkdir(parents=True, exist_ok=True)
     log = home() / "hooks.log"
-    with open(log, "w" if log.exists() and log.stat().st_size > 100_000 else "a", encoding="utf-8") as file:
+    with open(log, "w" if log.exists() and log.stat().st_size > 100_000 else "a", encoding="utf-8", errors="backslashreplace") as file:
         file.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {client} {event} {text}\n")
 
 
