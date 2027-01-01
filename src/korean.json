@@ -186,6 +186,7 @@
   "'Remove'": "'빼기'",
   "`Allow recall and capture for ${e} again?`": "`${e} 에서 회상과 저장을 다시 허용할까요?`",
   "`${old} is also an earlier name of ${now}, so both are left out. To use ${old} again, add ${now} to this list first, then remove ${old}.`": "`${old} 은(는) ${now} 의 예전 이름이기도 해서 둘 다 제외됩니다. ${old} 을(를) 다시 쓰려면 먼저 ${now} 을(를) 이 목록에 추가한 뒤 ${old} 을(를) 제거하세요.`",
+  "`The excluded folder ${folder} has the name ${name}, which is also an earlier name of ${now}, so both projects are left out while the folder is excluded.`": "`제외한 폴더 ${folder} 의 이름 ${name} 은(는) ${now} 의 예전 이름이기도 해서, 폴더를 제외하는 동안 두 프로젝트가 모두 제외됩니다.`",
   "'Removed from the list.'": "'목록에서 뺐습니다.'",
   "'None.'": "'없습니다.'",
   "'Project name, or full path of a folder'": "'프로젝트 이름 또는 폴더의 전체 경로'",
@@ -1075,6 +1076,7 @@
   "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`"
  },
  "server": {
+  "The shared file {} is not valid. The profile {} goes on with the list of exclusions in it. Correct that file.": "공유 파일 {1} 이(가) 올바르지 않습니다. 프로필 {2} 은(는) 그 안의 제외 목록으로 계속 동작합니다. 그 파일을 고쳐 주세요.",
   "The shared file {} is not valid, so the profile {} waits for it and nothing was recalled or saved. Correct that file.": "공유 파일 {1} 이(가) 올바르지 않아 프로필 {2} 이(가) 이 파일을 기다립니다. 회상하거나 저장한 것이 없습니다. 그 파일을 고쳐 주세요.",
   "memory ID": "기억의 ID",
   "words as typed": "입력한 단어 그대로",

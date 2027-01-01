@@ -192,7 +192,9 @@ def shown(name):
     setting = TABLE[name]
     out = dict(name=name, default=setting.default, range=setting.range, **(dict(about=setting.about) if setting.about else {}))
     try:
-        return dict(out, value=setting.read())
+        value = setting.read()
+        note = name == "excluded" and hook.shared_note()
+        return dict(out, value=value, **(dict(note=note) if note else {}))
     except (ValueError, RuntimeError, OSError) as error:
         # One damaged file must not hide the other settings. The message can hold a path with the account name.
         return dict(out, value=None, problem=UNREADABLE if store.WRITER.get() == store.CLIENT else str(error))

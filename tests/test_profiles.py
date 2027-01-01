@@ -127,6 +127,11 @@ class ProfileTest(unittest.TestCase):
         # Another key that is wrong does not stop a profile while the whole list of exclusions can be read.
         shared.write_text('{"exclude": ["both", "last", "new"], "review": "yes", "projects": []}')
         self.assertEqual(run()[1], ["both", "last", "mine", "new"])
+        # It says so, on the page, in the settings of the command line and in the log of a session.
+        done = self.run_python("-c", "import json, dashboard, preferences; print(json.dumps([dashboard.captures()['notice'], preferences.shown('excluded')['note']]))",
+                               BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        for told in json.loads(done.stdout):
+            self.assertIn(f"The shared file {shared} is not valid. The profile work goes on", told, done.stderr)
         for unsure in ('{"exclude": ["both"], "exlude": ["secret"]}', '{"exclude": ["both"], "exclude": []}',
                        '{"exclude": ["a*"], "review": 1}', '{"review": 1}'):
             shared.write_text(unsure)

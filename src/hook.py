@@ -264,6 +264,21 @@ def usable(file):
                     "was recalled or saved. Correct that file.") from None
 
 
+def shared_note():
+    """Say that a profile goes on with the list of a shared hooks.json that is wrong in another way, else return ''."""
+    file = profiles.base() / "hooks.json"
+    if home() == profiles.base() or not present(home() / "hooks.json") or not present(file):
+        return ""
+    try:
+        usable(file)
+    except Waits:
+        # Raises when the list cannot be read either, and then the profile waits.
+        shared_exclusions()
+        return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
+                "in it. Correct that file.")
+    return ""
+
+
 def shared_exclusions():
     """Return the exclusions of the base profile for a profile with settings of its own, else None."""
     file = profiles.base() / "hooks.json"
@@ -1446,7 +1461,7 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
-        if event == "start" and (limit := search_limit()):
+        if event == "start" and (limit := " ".join(filter(None, (shared_note(), search_limit())))):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end
