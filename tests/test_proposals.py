@@ -676,7 +676,7 @@ class MergeTest(ProposalTest):
         seen = self.github.refs[item["headRefName"]]
         path = store.entry_path(keys[0])
         row = json.loads(self.github.trees[self.github.refs[item["headRefName"]]][path])
-        self.push({path: store.dump(dict(row, text="slipped in"))})
+        self.push({path: store.dump(dict(row, text=f"slipped in {keys[0]}"))})
         item.update(fields)
         return keys, seen
 
