@@ -234,6 +234,7 @@ Intended differences from the first four tools:
 - Notes and search results start higher on the page: an empty task box takes one line, the small tools below the search share their rows, and on a phone the filters take less room. After a search the page shows the first result, or that there is none, together with the search field.
 - Enter held down on the Save button of a setting asks a question that was cancelled only once, and a newer notice keeps the focus of somebody who reads the older one.
 - The review of a captured session has a second button, "Save and accept", so that what was read there is not reviewed again. "Save as a draft" stays the first one. The window of a draft offers "Accept" too. After a save the notice names the project and offers "Open it" and "Undo". The box below the form comes when it has more to say or to ask, and stays with the library. The question about a date in a note quotes whole words.
+- Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
 
 ### Security
 
