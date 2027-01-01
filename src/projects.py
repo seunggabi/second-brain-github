@@ -342,7 +342,7 @@ def delete(project, target="default", apply=False, seen=None):
         now = store.load().entries
     late = undo["notes"].keys() - moved - earlier
     return dict(report, applied=True, undo=undo, late=sum(k in now and now[k]["project"] == target for k in late),
-                elsewhere=dict(Counter(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target))),
+                elsewhere=dict(Counter(sorted(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target)))),
                 **(dict(stopped=str(error)) if error else {}))
 
 
@@ -605,7 +605,7 @@ def undelete(undo):
         if changed:
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
-            back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
+            back["off"] = sorted({*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)})
             keep(back)
         return bool(changed), changed
     error = steps(change, "Move project", back)
@@ -838,7 +838,7 @@ def take_back(key, apply=False):
         items, stays = restored(record["items"], snapshot.entries)
         if record["kind"] == "reimport":
             used = portability.needed(snapshot, {i["id"]: i for i in items})
-            items, stays = [i for i in items if i["id"] not in used], {**stays, **dict.fromkeys(used, portability.LINKED)}
+            items, stays = [i for i in items if i["id"] not in used], {**stays, **dict.fromkeys(sorted(used), portability.LINKED)}
         going = [i["id"] for i in items]
         if apply and items:
             done, back = restore(items), one(opposite(key)) or dict(items=[])
