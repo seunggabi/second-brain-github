@@ -87,6 +87,25 @@ Search uses no freshness, link or reranking boost, and origin and age decide onl
 
 The small gain in the second row comes from few questions, so it is no reason to change the order. All notes of these questions have the same origin, so a weight for the origin cannot be measured there. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.
 
+## Tried and not taken
+
+When a question says it in other words than the note, or in another language, the right note is often missed. On the open half of [the new questions](../benchmarks/untuned/README.md), 196 of 197 missed notes are not among the 5 closest by meaning, so other weights or limits cannot help (`benchmarks/why_missed.py`). These changes were tried on that half on 2027-01-01. The best setting of each idea was chosen on the same questions, so its number is rather too good.
+
+| Recall in the first 5 | Korean (125) | English (125) | Across languages (60) |
+| --- | --- | --- | --- |
+| As it is | 0.256 | 0.560 | 0.183 |
+| Without the direction that separates Korean from Latin words, from the vocabulary of the model | 0.240 | 0.544 | 0.233 |
+| Rare words count more, by their order in the vocabulary of the model | 0.248 | 0.568 | 0.133 |
+| More stop words left out | 0.216 | 0.536 | 0.183 |
+| Text as written, without our preparation | 0.256 | 0.512 | 0.217 |
+| Each word compared with each word of the note, half of the weight | 0.288 | 0.568 | 0.233 |
+| Another model, `blink-multilingual-64M`, weak below 0.14 | 0.152 | 0.568 | 0.567 |
+
+- **Word by word:** 17 questions found more and 9 lost in all three groups (sign test p = 0.169), after about 35 tried settings. That can be chance.
+- **The other model** is half the download (268 MB instead of 531 MB) and much better across languages: 24 found more, 1 lost. But it finds fewer Korean notes, 12 more and 25 lost (p = 0.047), and fewer standing instructions by meaning, 7 instead of 11 of 33. In all three groups it is 52 to 41 (p = 0.30). Its limit for weak notes was chosen with `benchmarks/search.py`, not on these questions. Revision `6107aafa513a61d25f7604a2f392f1c0caeca0c9`, MIT.
+
+If your notes and questions are in different languages, put a few words of the other language into the note or its tags: a word match always comes first.
+
 ## Filters
 
 `find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words. Like `recall`, `find_memories` also searches the projects that `hooks.json` excludes: that list only stops the automatic recall and capture of the session hooks.
