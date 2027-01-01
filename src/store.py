@@ -864,6 +864,7 @@ def mutate(change, message="Update memories", reason="", **way):
     instead when the user wants to review those. reason: why, for the history and the pull request. way: how the change comes in, see
     admit. The check can change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
+    import brain
     import proposals
 
     with activity.recorded(activity_path(), message) as entry:
@@ -891,6 +892,8 @@ def mutate(change, message="Update memories", reason="", **way):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
                 return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
+            if snapshot.format == 2:
+                files |= serialize(snapshot, brain.ended(snapshot, rows))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True

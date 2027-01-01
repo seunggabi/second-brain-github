@@ -363,17 +363,26 @@ def names_project(row):
     return PROFILE in row["tags"] or any(t.startswith(ALIAS) for t in row["tags"])
 
 
+def idle(row):
+    """Return the places in the history of a note of moves that changed nothing: the start and the end of a move of its project, see opened and ended."""
+    states = [*(h["before"] for h in row["history"]), row]
+    return [n for n, h in enumerate(row["history"]) if h["action"] == "move" and all(states[n].get(k) == states[n + 1].get(k) for k in ("project", "tags"))]
+
+
 def begun(row):
-    """Return the moves in the history of a description that opened marked as not finished, and that closing did not end."""
-    past, states = row["history"], [*(h["before"] for h in row["history"]), row]
-    # Moves that changed nothing. The one of opened has the time of the move before it.
-    idle = [n for n, h in enumerate(past) if h["action"] == "move" and all(states[n].get(k) == states[n + 1].get(k) for k in ("project", "tags"))]
-    first = {n for n in idle if n and past[n - 1]["action"] == "move" and past[n - 1]["at"] == past[n]["at"]}
-    return [past[n - 1] for n in sorted(first) if not any(other > n for other in idle if other not in first)]
+    """Return {project: the move with which a description left it} for the moves that started and did not end. No time decides, because clocks differ."""
+    past, found = row["history"], {}
+    for n in idle(row):
+        # Only the start has the time of the move before it.
+        if n and past[n - 1]["action"] == "move" and past[n - 1]["at"] == past[n]["at"]:
+            found[past[n - 1]["before"]["project"]] = past[n - 1]
+        else:
+            found = {}
+    return {name: h for name, h in found.items() if name != row["project"]}
 
 
 def opened(rows):
-    """Return the notes of the first commit of a move that needs more. Their description says so in its history, without a new field or tag."""
+    """Return the notes of a commit after which a move needs more. Their description says so in its history, without a new field or tag."""
     out = {}
     for key, row in rows.items():
         past = row["history"]
@@ -384,37 +393,39 @@ def opened(rows):
     return out
 
 
-def closing(snapshot, name):
-    """Return the descriptions that left a project in a move which ends with this commit."""
-    # A move before this one, of another name, can still be open.
-    if half_moved(snapshot).keys() - {name}:
+def ended(snapshot, changed, without=""):
+    """Return the descriptions whose move ends with this commit, because nothing is left under the old name before or after it.
+
+    store.mutate asks for every commit, so that a move that an older version brought to its end, or a restored backup, ends too.
+    without: a name from which nothing else goes.
+    """
+    rows = [r for r in snapshot.entries.values() if r["tags"] and r["history"] and r["id"] not in changed and names_project(r) and begun(r)]
+    if not rows:
         return {}
-    return {k: stepped(r) for k, r in snapshot.entries.items() if r["tags"] and names_project(r) and not r.get("deleted_at") and r["project"] != name
-            and any(h["before"]["project"] == name for h in begun(r))}
+    held = lambda entries: {p for r in entries if r for p in projects_of(r)} - {without}
+    left = held(snapshot.entries.values()) & held({**snapshot.entries, **changed}.values())
+    out = {}
+    for row in rows:
+        if not begun(row).keys() & left:
+            out[row["id"]] = new = stepped(row)
+            if row.get("deleted_at"):
+                # Before the entry of the trash, from which undo brings the note back.
+                *past, last = row["history"]
+                new["history"] = [*past, dict(action="move", at=store.now(), before=last["before"]), last]
+    return out
 
 
 def half_moved(snapshot):
-    """Return {project: dict(archived, aliases)} as it was when its description left for another name, if it still holds notes from before."""
-    left, found = {}, {}
-    for row in [r for r in snapshot.entries.values() if r["tags"] and names_project(r)]:
-        last = {h["before"]["project"]: h for h in begun(row) if names_project(h["before"])}
-        for name in last.keys() - {row["project"]}:
-            left.setdefault(name, []).append(last[name])
-    for row in [r for r in snapshot.entries.values() if r["project"] in left or r["tags"]] if left else ():
-        for name in left.keys() & projects_of(row):
-            # One that was saved, moved or added there since then begins a project of its own.
-            came = next((h["at"] for h in reversed(row["history"]) if name not in projects_of(h["before"])), row["created_at"])
-            for h in left[name]:
-                if not later(came, h["at"]):
-                    item = found.setdefault(name, dict(archived=False, aliases=set()))
-                    item["archived"] |= {PROFILE, ARCHIVED} <= {*h["before"]["tags"]}
-                    item["aliases"].update(tagged(h["before"], ALIAS))
-    return found
-
-
-def later(at, than):
-    at, than = read_time(at), read_time(than)
-    return bool(at and than and at > than)
+    """Return {project: dict(archived, aliases)} as it was when its description left for another name, while that move has not ended."""
+    found = {}
+    for row in [r for r in snapshot.entries.values() if r["tags"] and r["history"] and names_project(r)]:
+        for name, h in begun(row).items():
+            if h["before"]["status"] in ("active", "canonical"):
+                item = found.setdefault(name, dict(archived=False, aliases=set()))
+                item["archived"] |= {PROFILE, ARCHIVED} <= {*h["before"]["tags"]}
+                item["aliases"].update(tagged(h["before"], ALIAS))
+    held = {p for r in snapshot.entries.values() for p in projects_of(r)} if found else ()
+    return {name: item for name, item in found.items() if name in held}
 
 
 def named_project(snapshot, name):
@@ -1168,8 +1179,9 @@ def undoing(id, to_revision=0, expected_revision=0):
         if seen[-1] != seen[0]:
             raise ValueError("This memory changed elsewhere. Read it again before undoing.")
         # A status that a link set is not an edit of this memory. It follows the links again below.
+        still = idle(row)
         past = [i for i, h in enumerate(row["history"]) if (
-            h["before"]["revision"] == to_revision if to_revision else h["action"] not in DERIVED)]
+            h["before"]["revision"] == to_revision if to_revision else h["action"] not in DERIVED and i not in still)]
         if not past:
             raise ValueError("There is no earlier version to restore.")
         before = row["history"][past[-1]]["before"]
@@ -1582,7 +1594,7 @@ def carried(snapshot, source, target, stays=(), joins=""):
     def order(r):
         # The description goes first, because half_moved reads in it that the notes left behind are archived.
         if r["id"] in about:
-            return 1
+            return 1 if PROFILE in r["tags"] else 1.5
         if r["id"] in spoilt:
             return 0 if about & {*digests.drawn_from(r)} else 2
         return 4 if digests.is_digest(r) else 5 if r.get("deleted_at") else 3
@@ -1609,10 +1621,9 @@ def moved(snapshot, row, source, target):
         # The old name and, after a merge, the old project ID keep leading to these notes.
         about = about_projects(snapshot).get(target)
         merged = bool(about and about["profile"])
-        # Notes that an earlier commit of this move took there make no other project of it.
-        exists = any(r["project"] == target and not ((how := arrived(r)) and how["action"] == "move" and how["before"]["project"] == source
-                                                     and later(how["at"], row["created_at"])) for r in snapshot.entries.values())
-        drop = {f"{ALIAS}{target}", *([PROFILE] if merged else []), *([ARCHIVED] if exists else [])}
+        # A digest of the description goes before it, and makes no other project of the target. Nor does what a move left behind that now goes back.
+        exists = any(r["project"] == target and not (digests.is_digest(r) and row["id"] in digests.drawn_from(r)) for r in snapshot.entries.values())
+        drop = {f"{ALIAS}{target}", *([PROFILE] if merged else []), *([ARCHIVED] if exists and target not in begun(row) else [])}
         new = [f"{ALIAS}{source}"] if len(source) <= 128 - len(ALIAS) else []
         out["tags"] = clean_tags([t for t in out["tags"] if store.composed(t) not in drop] + new
                                  + ([f"{ALIAS}{row['id']}"] if merged else []))
@@ -1734,7 +1745,11 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
-        changed = {**carried(snapshot, source, target, joins=target), **(closing(snapshot, source) if snapshot.format == 2 else {})}
+        changed = carried(snapshot, source, target, joins=target)
+        about = about_projects(snapshot).get(target, {})
+        if "earlier" in about and not any(target in begun(r) for r in snapshot.entries.values() if r["project"] == source and r["tags"]):
+            # What is left there would get the description of another project, and could show.
+            raise ValueError(f"The rename of {target} to another name is not finished. Finish it first.")
         if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")
@@ -1765,9 +1780,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
             operation.resumes = True
             if not changed and operation.tries is None:
                 operation.refuse_repeat(snapshot)
-        # The end of the move changes no note.
-        count = sum(any(r.get(f) != snapshot.entries[k].get(f) for f in ("project", "tags", "source")) for k, r in changed.items())
-        return (dict(report(snapshot), **spreads), count, total - len(changed)), changed
+        return (dict(report(snapshot), **spreads), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)
     step = found

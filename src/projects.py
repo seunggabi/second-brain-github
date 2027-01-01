@@ -593,11 +593,11 @@ def undelete(undo):
             if row and row.get("source") == new and digest.MARK.fullmatch(old) and any(h["action"] == "forget" or h["before"].get("source") == old for h in row["history"]):
                 changed[key] = brain.with_marks(brain.stepped(row), old)
         # The description first, for the same reason.
-        changed = dict(sorted(changed.items(), key=lambda pair: not brain.names_project(pair[1])))
-        changed = {**changed, **brain.closing(snapshot, target)}
+        changed = dict(sorted(changed.items(), key=lambda pair: (brain.PROFILE not in pair[1]["tags"], not brain.names_project(pair[1]))))
         total, changed = len(changed), portability.first_batch(changed, store.FILES_PER_COMMIT)
+        # What was added under the other name since then stays there, so nothing else would end the move.
+        changed = brain.opened(changed) if len(changed) < total else {**changed, **brain.ended(snapshot, changed, without=target)}
         if changed:
-            changed = brain.opened(changed) if len(changed) < total else changed
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
             back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
@@ -614,7 +614,10 @@ def undelete(undo):
             opens, off = leaving_archive(snapshot, then), switched_off(snapshot.entries, {k: then.entries[k] for k in changed if k in then.entries}, undo)
         return dict(count=0, kept=0, stopped=str(error), **(dict(opens=opens) if opens else {}), **(dict(switched_off=len(off)) if off else {}))
     # When this takes an undo back, the description goes to the trash again, and last as in delete.
-    described([i for i in undo["about"] if not in_trash(i) and store.load().entries.get(i["id"], {}).get("revision") == i["revision"]])
+    # With notes of somebody else still there it stays, or they would leave the archive with it.
+    rows, ids = store.load().entries, {i["id"] for i in undo["about"]}
+    if not any(r["project"] == target for k, r in rows.items() if k not in ids):
+        described([i for i in undo["about"] if not in_trash(i) and rows.get(i["id"], {}).get("revision") == i["revision"]])
     after = store.load().entries
     home = [k for k in tags if k in after and after[k]["project"] == name]
     lost = back_already(undo["about"])[1]
