@@ -733,10 +733,12 @@ test("--no-capture turns capture off and leaves recall on", (t) => {
   assert.match(box.ok(["uninstall", "--dry-run"]), /3 files of automatic memory, which may hold sessions that are not saved yet/);
   const review = box.file(".second-brain-github", "profiles", "work", "hooks", "d.review");
   fs.writeFileSync(review, "{}");
+  fs.writeFileSync(box.file(".second-brain-github", "hooks.log"), "2027-01-01T00:00:00+00:00 claude save A session of 2026-06-01 that could not be saved was removed, because more than 20 wait.\n");
   const told = box.ok(["doctor"]);
+  assert.match(told, /note {2}1 captured session was given up/);
   assert.match(told, /note {2}3 captured sessions wait on this computer to be saved/);
   assert.match(told, /note {2}1 captured session waits on this computer for your decision in the dashboard/);
-  fs.rmSync(review);
+  for (const file of [review, box.file(".second-brain-github", "hooks.log")]) fs.rmSync(file);
   box.ok(["--yes", "--no-capture"]);
   assert.deepEqual(files.map((file) => fs.existsSync(file)), [false, false, true]);
   files.forEach((file) => fs.rmSync(file, { force: true }));

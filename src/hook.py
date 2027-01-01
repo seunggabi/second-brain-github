@@ -1173,7 +1173,7 @@ def send_unsent():
     """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
     drop_old_files()
     with store.locked(home() / "hooks" / "unsent", wait=False) as free:
-        refusals = 0
+        refusals, told = 0, set()
         # One that was refused before comes last, the longest ago first, so that it holds up no other.
         for file in sorted(unsent_files(), key=refused_at) if free else ():
             client, saving, tried = "unknown", False, []
@@ -1186,7 +1186,10 @@ def send_unsent():
                     save(client, dict(text=item["text"], project=item["project"], key=file.stem))
                     refusals = 0
             except Exception as error:
-                record(client, "save", error)
+                # Once for all sessions, because the log starts again when it is full, and then what was removed is forgotten.
+                if (line := (client, described(error))) not in told:
+                    told.add(line)
+                    write_log(client, "save", line[1])
                 # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
                 # when it refuses the read, they would all fail.
                 whole = isinstance(error, store.NotFound) or any(
@@ -1303,14 +1306,18 @@ def settle(key, text=None):
 
 # ---- entry point ----
 
-def record(client, event, error):
-    """Log where a failure happened. Only messages written in this project are kept, since others may quote input."""
+def described(error):
+    """Say where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
     ours = (type(error) in (RuntimeError, ValueError, store.Conflict, store.Offline, limits.RateLimited)
             and where in ("hook.py", "store.py", "limits.py", "guard.py", "sources.py"))
     detail = f": {error}" if ours else ""
-    write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
+    return f"{type(error).__name__} at {where}:{frame.lineno}{detail}"
+
+
+def record(client, event, error):
+    write_log(client, event, described(error))
 
 
 def try_record(client, event, error):

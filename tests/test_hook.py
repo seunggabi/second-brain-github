@@ -1568,6 +1568,14 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((len(self.saved()), self.kept()), (5, []))
 
+    def test_the_log_names_an_error_of_many_sessions_once(self):
+        for session in ("s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        before = self.log()
+        self.config('{"excluded": []}')
+        hook.send_unsent()
+        self.assertEqual(self.log()[len(before):].count("hooks.json is not valid"), 1)
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()
