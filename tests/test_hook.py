@@ -1492,6 +1492,10 @@ class UnsentTest(HookTest):
         self.config("{}")
         with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
             hook.send_unsent()
+        # Nor is a fault of the repository that is found only while the commit is made, such as the original format.
+        with patch.object(store, "entry_path", side_effect=ValueError("The original format is full (950 KB).")):
+            hook.send_unsent()
+        self.assertEqual((len(self.kept()), [hook.refused_at(f) for f in self.kept()]), (1, [0]))
         with patch.dict(os.environ, BRAIN_REPO=""):
             hook.note(*self.kept(), repo="")
             hook.send_unsent()

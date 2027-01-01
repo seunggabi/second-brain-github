@@ -1213,7 +1213,7 @@ def send_unsent():
                 # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
                 # when it refuses the read, they would all fail.
                 whole = isinstance(error, store.NotFound) or any(
-                    f.name in ("load", "repository") for f in traceback.extract_tb(error.__traceback__))
+                    f.name in ("load", "repository", "serialize") for f in traceback.extract_tb(error.__traceback__))
                 own = isinstance(error, ValueError) and not whole or type(error) is RuntimeError and tried
                 if saving and not own:
                     return
