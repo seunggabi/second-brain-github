@@ -774,7 +774,7 @@ test("the server starts without cryptography", () => {
   const lock = read(path.join(REPO, "uv.lock"));
   assert.deepEqual(lock.match(/\{ name = "cryptography",.*(?<!\.whl.*)/g).filter((line) => !line.includes("sys_platform == 'never'")), []);
   const code = "import sys\nsys.modules['cryptography'] = None\nimport brain, cli, dashboard, http_api, hook\nfrom model2vec_rs import StaticModel\nfrom tokenizers import Tokenizer\nfrom huggingface_hub import snapshot_download";
-  const result = spawnSync(path.join(VENV, "bin", "python"), ["-c", code], { cwd: REPO, encoding: "utf8" });
+  const result = spawnSync(path.join(VENV, "bin", "python"), ["-c", code], { cwd: path.join(REPO, "src"), encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 });
 
@@ -888,7 +888,7 @@ test("a setup profile carries choices to a second computer and nothing private",
 test("disconnect shows what goes, refuses links and can export first", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   // The export runs the real cli.py, which needs the real hook.py of the package.
-  fs.copyFileSync(path.join(REPO, "hook.py"), path.join(box.app, "hook.py"));
+  fs.copyFileSync(path.join(REPO, "src", "hook.py"), path.join(box.app, "src", "hook.py"));
   box.ok(["--yes"]);
   const cache = box.file(".cache", "second-brain-github"), elsewhere = path.join(box.base, "elsewhere");
   fs.mkdirSync(elsewhere);
