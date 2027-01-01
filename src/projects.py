@@ -342,7 +342,7 @@ def delete(project, target="default", apply=False, seen=None):
         now = store.load().entries
     late = undo["notes"].keys() - moved - earlier
     return dict(report, applied=True, undo=undo, late=sum(k in now and now[k]["project"] == target for k in late),
-                elsewhere=dict(Counter(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target))),
+                elsewhere=dict(Counter(sorted(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target)))),
                 **(dict(stopped=str(error)) if error else {}))
 
 
@@ -605,7 +605,7 @@ def undelete(undo):
         if changed:
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
-            back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
+            back["off"] = sorted({*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)})
             keep(back)
         return bool(changed), changed
     error = steps(change, "Move project", back)

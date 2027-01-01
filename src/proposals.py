@@ -862,7 +862,7 @@ def replay(before, proposed, now):
         # The user kept other words, not these.
         return None, "its text changed too"
     fields = {}
-    for key in (set(before) | set(proposed)) - set(DERIVED):
+    for key in sorted((set(before) | set(proposed)) - set(DERIVED)):
         old, new, current = (row.get(key) for row in (before, proposed, now))
         if old == new or current == new or key == "kept_as" and proposed["history"][-1]["action"] != "undo":
             # store.revise adds the mark of a kept note again, if its text is still the one that the user kept.

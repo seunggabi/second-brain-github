@@ -439,7 +439,8 @@ def needed(snapshot, doomed):
     while more := {e["target"] for key, row in snapshot.entries.items()
                    if (key not in doomed or key in found) and not row.get("deleted_at") for e in row["links"]} & (set(doomed) - found):
         found |= more
-    return found
+    # In one order in every run: a caller lists what stays and cuts that list.
+    return sorted(found)
 
 
 def rollback_import(path, apply=False, run=""):
@@ -453,7 +454,7 @@ def rollback_import(path, apply=False, run=""):
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {
-            name: added for name in receipts if (added := read_record(snapshot, name)) is not None}
+            name: added for name in sorted(receipts) if (added := read_record(snapshot, name)) is not None}
         if not records:
             raise ValueError("There is no record that importing this file added notes here. Nothing was changed.")
         only = {i for record in records.values() for r in record["runs"] if r["run"] == run for i in r["ids"]}
