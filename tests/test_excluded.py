@@ -336,12 +336,14 @@ class World(test_hook.HookTest):
                     (self.home / "damaged" / ".git").unlink()
                 if file.exists():
                     hook.send_unsent()
-                out.append("waits" if file.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
+                review = file.with_suffix(".review")
+                out.append("waits" if file.exists() else "asks the user" if review.exists() else "saved" if any(r["text"] == f"{SAID} {turn}" for r in store.load().entries.values()) else "deleted")
         if mode is not None:
             closed.chmod(mode)
         if (self.home / "damaged").exists():
             (self.home / "damaged" / ".git").write_text("gitdir: ../nowhere")
-        file.unlink(missing_ok=True)
+        for left in (file, review):
+            left.unlink(missing_ok=True)
         return ", then ".join(dict.fromkeys(out))
 
     def ask_moved(self, before, now):
@@ -373,8 +375,10 @@ class World(test_hook.HookTest):
                 except ValueError:
                     pass
             sent = any(f"{SAID} {turn}" in r["text"] for r in store.load().entries.values())
-            out.setdefault(way, "sent" if sent else "stays" if file.exists() else "deleted")
-            file.unlink(missing_ok=True)
+            asked = way == "send" and file.with_suffix(".review").exists()
+            out.setdefault(way, "sent" if sent else "asks the user" if asked else "stays" if file.exists() else "deleted")
+            for left in (file, file.with_suffix(".review")):
+                left.unlink(missing_ok=True)
         return grouped(out)
 
     def item(self, turn, project, *folders, client="claude"):
@@ -416,7 +420,8 @@ STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
 
 FREE = "listed with save: review; sent: send approve; stays: discard"
-GONE = "deleted: crowd turn away; sent: send; stays: discard review"
+ASKS = "asks the user: send; deleted: crowd; stays: discard turn away review"
+ASKS_SECOND = "asks the user: send; listed with save: review; sent: approve; stays: discard"
 OUT_SECOND = "deleted: send discard; listed without save: review; stays: approve"
 UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
 
@@ -516,18 +521,18 @@ TABLE = [
         ("waiting", "gone", "work/gone"): ways, ("approve", "gone", "work/gone"): approve, ("goes_on", "cursor", "work/tools", "work/gone"): later, ("goes_on", "devin", "work/gone"): later,
         ("second folder", "work/tools", "work/gone"): second}, repositories=("work/gone",), steps=(("remove", "work/gone"),))
       for about, exclude, ways, approve, later, second in (
-          ("nothing is excluded", [], GONE, "saved", "deleted", FREE),
-          ("another name is", ["acme"], GONE, "saved", "deleted", FREE),
-          ("another folder is", ["~/work/acme"], GONE, "saved", "deleted", FREE),
+          ("nothing is excluded", [], GOES, "saved", "saved", FREE),
+          ("another name is", ["acme"], ASKS, "saved", "asks the user", ASKS_SECOND),
+          ("another folder is", ["~/work/acme"], ASKS, "saved", "asks the user", ASKS_SECOND),
           ("its name is", ["Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
           ("its path is", ["~/work/gone"], "deleted", "excluded", "deleted", OUT_SECOND),
           ("its path is, in other letters", ["~/WORK/Gone"], "deleted", "excluded", "deleted", OUT_SECOND),
           ("the folder above it is", ["~/work"], "deleted", "excluded", "deleted", OUT_SECOND))),
     # Nothing in the path tells that the folder belonged to what is excluded.
-    Row("a removed worktree of an excluded repository without files", dict(exclude=["secret"]), {("waiting", "side", "trees/side"): GONE, ("approve", "side", "trees/side"): "saved"},
+    Row("a removed worktree of an excluded repository without files", dict(exclude=["secret"]), {("waiting", "side", "trees/side"): ASKS, ("approve", "side", "trees/side"): "saved"},
         steps=(("bare", "secret"), ("remove", "trees/side"))),
-    Row("a removed repository inside an excluded one", dict(exclude=["acme"]), {("waiting", "inner", "work/acme/inner"): GONE, ("approve", "inner", "work/acme/inner"): "saved"}, steps=(("remove", "work/acme"),)),
-    Row("a removed link with an excluded name", dict(exclude=["short"]), {("waiting", "docs", "short/docs"): GONE, ("approve", "docs", "short/docs"): "saved"}, steps=(("remove", "short"),)),
+    Row("a removed repository inside an excluded one", dict(exclude=["acme"]), {("waiting", "inner", "work/acme/inner"): ASKS, ("approve", "inner", "work/acme/inner"): "saved"}, steps=(("remove", "work/acme"),)),
+    Row("a removed link with an excluded name", dict(exclude=["short"]), {("waiting", "docs", "short/docs"): ASKS, ("approve", "docs", "short/docs"): "saved"}, steps=(("remove", "short"),)),
     # A session of before hooks.json gave its folder that name. The name decides, whether the folder can be read or not (#279).
     Row("the name that hooks.json gives to a folder that cannot be read is excluded", dict(exclude=["barn"], projects={"~/damaged": "barn", "~/work/acme": "barn"}), {
         ("waiting", "two", "damaged"): "deleted", ("waiting", "two", "work/acme"): "deleted",

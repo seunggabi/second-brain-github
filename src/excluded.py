@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import threading
@@ -428,35 +429,72 @@ def replace(file, text, follow=True):
 
 
 def folder_excluded(folder, listed=None):
-    names, targets, projects, _ = listed or settings()
+    listed = listed or settings()
     # What cannot be read is no reason to hold back a session when nothing is left out.
-    if not names and not targets:
-        return False
+    return bool(listed[0] or listed[1]) and matched(*facts(folder), listed)
+
+
+def facts(folder):
+    """Return (places, names) by which an entry can leave out a folder: its own, and those of its repositories and links."""
     given, folder, (root, project) = Path(folder), resolved(folder), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
-    places = [same_case(p) for p in (folder, *roots)]
     # A folder opened through a symbolic link also goes by the name of the link.
     links = [p for p in (given, *given.parents) if p.is_symlink()]
-    mapped = [name for path, name in projects.items() if same_case(path) in places]
-    known = {folded(name) for name in (project, *mapped, *(p.name for p in (*roots, *links)))}
+    return [str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})
+
+
+def matched(places, known, listed):
+    names, targets, projects, _ = listed
+    places = [Path(p) for p in places]
+    known = {*known, *(folded(name) for path, name in projects.items() if same_case(path) in places)}
     known |= {name.removesuffix(".git") for name in known}
     return bool(names & known) or any(p.is_relative_to(t) for p in places for t in targets)
 
 
-def leaves_out(folders=(), names=(), listed=None):
+def gone(folder):
+    """Tell whether a folder is no longer there. One that cannot be read is."""
+    try:
+        return not stat.S_ISDIR(os.stat(folder).st_mode)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return True
+    except OSError:
+        return False
+
+
+def lost(folders, was):
+    """Return the first folder that is gone and of which nothing was kept, or ""."""
+    return next((f for f in folders if f not in was and gone(f)), "")
+
+
+def was_excluded(folder, listed, was):
+    """Answer for a folder that is gone by the facts() of the time when it was there, or fail without them.
+
+    Its path alone does not tell of which repository it was a worktree, what enclosed it or where a link led.
+    """
+    listed = listed or settings()
+    if not (listed[0] or listed[1]) or not gone(folder):
+        return False
+    if folder not in was:
+        raise RuntimeError("A folder of this session is gone, so nobody can tell whether it is excluded.")
+    return matched(*was[folder], listed)
+
+
+def leaves_out(folders=(), names=(), listed=None, was=None):
     """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt.
 
-    A folder that cannot be read raises its error only when no other one is left out.
+    A folder that cannot be read raises its error only when no other one is left out. So does one that is gone, if the
+    caller gives was: {folder: its facts() of before}. Without it, only the path of such a folder counts.
     """
     if any(name_excluded(n, listed) for n in names):
         return True
     unknown = None
     for folder in folders:
-        try:
-            if folder_excluded(folder, listed):
-                return True
-        except (RuntimeError, ValueError, OSError) as error:
-            unknown = error
+        for asked in (folder_excluded, *([] if was is None else [lambda f, l: was_excluded(f, l, was)])):
+            try:
+                if asked(folder, listed):
+                    return True
+            except (RuntimeError, ValueError, OSError) as error:
+                unknown = error
     if unknown:
         raise unknown
     return False
@@ -473,15 +511,15 @@ def unreadable(folders):
     return ""
 
 
-def session(folders=(), names=()):
+def session(folders=(), names=(), was=()):
     """Return how the user leaves out a session, by its folders or the names of its project: "out", only in "doubt", or "".
 
     "out" allows to delete what waits, "doubt" neither to send nor to delete it. Settings or a folder that cannot be read
-    raise an error, because nobody knows the answer then. That is never "out".
+    raise an error, because nobody knows the answer then. That is never "out". So does a folder that is gone and not in was.
     """
-    if not leaves_out(folders, names):
+    if not leaves_out(folders, names, was=was):
         return ""
-    return "out" if leaves_out(folders, names, sure_settings()) else "doubt"
+    return "out" if leaves_out(folders, names, sure_settings(), was) else "doubt"
 
 
 def name_in_doubt():
