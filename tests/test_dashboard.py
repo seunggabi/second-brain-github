@@ -41,7 +41,7 @@ NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client change
 NO_PAGE_FIXED = {
     # Only the command line, jobs, hooks, imports or the local API come here.
     **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
-                     "github_capture", "http_api", "jobs", "mail", "notion", "obsidian", "phone", "privacy", "reminders", "sync", "vault",
+                     "github_capture", "http_api", "jobs", "mail", "notion", "obsidian", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "sync", "vault",
                      "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
                      "proposals.merge", "proposals.pick", "sources.show", "tasks.export_calendar"), "no action of the page"),
     # Only a tool of an AI client comes here, or the explorer in one.
@@ -57,8 +57,16 @@ CAUGHT = {"PermissionError", "Repeated", "broken"}
 OWN_WORDS = {"This link is missing or old.", "The dashboard now uses another repository."}
 
 
+# What these return, or put in a list of refused or kept notes, reaches the page as a reason.
+REASONS = ("portability.problem", "portability.note_problem", "portability.refusal", "portability.read", "portability.rollback_import")
+
+
 def fixed_errors():
-    """Return {text: where} for the fixed error texts that the page can be sent."""
+    """Return {text: where} for the fixed error texts that the page can be sent, with {} for a value in a reason.
+
+    It sees a raise, the keywords error, problem, stopped and reason, and in REASONS also return and x[key] = text.
+    A text of one word is a code. It does not see a text from a local variable, or one that is put together with + or join.
+    """
     trees = {p.stem: ast.parse(p.read_text("utf-8")) for p in Path(dashboard.__file__).parent.glob("*.py")}
     named = {(m, t.id): n.value.value for m, tree in trees.items() for n in tree.body if isinstance(n, ast.Assign)
              and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str) for t in n.targets if isinstance(t, ast.Name)}
@@ -86,15 +94,18 @@ def fixed_errors():
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
             if getattr(node.exc.func, "id", "") not in CAUGHT:
                 said = texts(module, node.exc.args[0])
-        elif isinstance(node, ast.keyword) and node.arg == "error":
+        elif isinstance(node, ast.keyword) and node.arg in ("error", "problem", "stopped", "reason"):
             said = texts(module, node.value)
+        elif where.startswith(REASONS) and (isinstance(node, ast.Return) and node.value
+                                            or isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript)):
+            said = texts(module, node.value) or list(shapes([node.value]))
         found.update(dict.fromkeys(said, where))
         for child in ast.iter_child_nodes(node):
             visit(module, child, where)
 
     for module, tree in trees.items():
         visit(module, tree, module)
-    return {text: where for text, where in found.items() if text not in OWN_WORDS}
+    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS}
 
 
 def shapes(nodes):
@@ -854,7 +865,8 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k, v in words["page"].items() if k[0] in "'`" and (v[0], v[-1]) != (k[0], k[-1])], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py"))
         python = re.sub(r'"\n\s*"', "", python)
-        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
+        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at",
+                 "missing or invalid {} in its history"}  # Two texts in one, which needs words of its own.
         with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py")
                        for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
         fixed = fixed_errors()
