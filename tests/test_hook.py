@@ -19,6 +19,7 @@ import brain
 import feed
 import hook
 import organize
+import projects
 import store
 import trash
 from tests.test_feedback import waits_for_the_lock
@@ -1680,6 +1681,21 @@ class UnsentTest(HookTest):
         self.renamed()
         hook.send_unsent()
         self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
+
+    def test_a_project_without_a_description_leaves_no_trace_of_its_earlier_name(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-new", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme", 1)])
+
+    def test_a_deleted_project_does_not_send_its_session_to_the_target(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        projects.delete("acme", "default", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme", 1)])
 
     def test_a_fork_of_a_session_from_before_a_rename_is_not_saved_twice(self):
         for review in (False, True):

@@ -1486,7 +1486,6 @@ def may_send(file, item):
             if not allowed():
                 file.unlink(missing_ok=True)
                 return False
-            asks = (review or not before) and not item.get("sent")
     try:
         claim.touch(exist_ok=False)
     except FileExistsError:
