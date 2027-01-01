@@ -266,7 +266,9 @@ class CheckedTest(ProposalTest):
                 [branch] = self.github.refs
                 tree = self.github.trees[self.github.refs[branch]]
                 path = store.entry_path(keys[0])
-                tree[path] = store.dump({**json.loads(tree[path]), **change})
+                row = json.loads(tree[path])
+                row["history"][-1]["action"] = "update"
+                tree[path] = store.dump({**row, **change})
                 if way == "pick":
                     self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0], "--ids", keys[1], "--apply", *self.at(1))[0], 0)
                 else:
@@ -602,6 +604,90 @@ class RetryTest(ProposalTest):
                     self.assertEqual(self.tag(keys)["proposal"]["number"], 1)
                 self.assertEqual(([p["state"] for p in self.github.pulls], late), (["OPEN"], []))
 
+    def test_a_first_answer_with_another_commit_is_not_forgotten(self):
+        real = self.github.review
+        for name, second in (("no answer", RuntimeError("GitHub is not there")), ("not listed", [])):
+            with self.subTest(name):
+                self.github.refs, self.github.pulls, opened = {}, [], []
+                keys = self.notes(f"one {name}", f"two {name}")
+
+                def review(query, values):
+                    if opened and "pullRequests(" in query:
+                        if isinstance(second, Exception):
+                            raise second
+                        answer = real(query, values)
+                        answer["repository"]["pullRequests"]["nodes"] = []
+                        return answer
+                    answer = real(query, values)
+                    if query == proposals.CREATE:
+                        opened.append(1)
+                        answer["createPullRequest"]["pullRequest"]["headRefOid"] = PUSHED
+                    return answer
+                with patch.object(self.github, "review", review):
+                    found = self.tag(keys)["proposal"]
+                self.assertEqual((found["number"], found["already_open"], found["changed"], self.github.pulls[0]["state"]), (1, False, True, "OPEN"))
+                self.assertIn("not to merge it", found["next"])
+                self.assertNotIn("cli.py", found["next"])
+
+    def test_without_a_confirmed_commit_the_command_names_the_one_that_was_sent(self):
+        real, keys = self.github.review, self.notes("one", "two")
+
+        def review(query, values):
+            answer = real(query, values)
+            for item in [answer["createPullRequest"]["pullRequest"]] if query == proposals.CREATE else answer["repository"]["pullRequests"]["nodes"] if "pullRequests(" in query else []:
+                item["headRefOid"] = None
+            return answer
+        with patch.object(self.github, "review", review):
+            found = self.tag(keys)["proposal"]
+        sent = self.github.refs[self.github.pulls[0]["headRefName"]]
+        command = found["next"].partition("cli.py ")[2].split()
+        self.assertEqual(command, ["proposals", "merge", "1", "--commit", sent])
+        before = dict(self.github.files)
+        self.github.trees[PUSHED] = dict(self.github.trees[sent])
+        self.github.refs[self.github.pulls[0]["headRefName"]] = self.github.pulls[0]["first"] = PUSHED
+        self.assertEqual((self.cli(*command)[0], self.github.files), (1, before))
+
+    def test_a_replaced_commit_is_noticed_by_what_no_preview_shows(self):
+        """The answer to the request that opens the pull request is lost, and until then somebody replaced the commit."""
+        real = self.github.review
+        for name, change in dict(before=lambda r: r["history"][-1]["before"].update(text="slipped"), revision=lambda r: r.update(revision=1),
+                                 updated_at=lambda r: r.update(updated_at="2001-01-01T00:00:00+00:00"), created_at=lambda r: r.update(created_at="2001-01-01T00:00:00+00:00"),
+                                 action=lambda r: r["history"][-1].update(action="release"), nothing=lambda r: None).items():
+            for lost in (True, False):
+                with self.subTest(name, lost=lost):
+                    self.github.refs, self.github.pulls = {}, []
+                    keys = self.notes(f"one {name} {lost}", f"two {name} {lost}")
+                    brain.append(keys[0], "more")
+                    self.github.lose = {"createPullRequest"} if lost else set()
+
+                    def review(query, values):
+                        if query == proposals.CREATE:
+                            branch, path = values["input"]["headRefName"], store.entry_path(keys[0])
+                            tree = dict(self.github.trees[self.github.refs[branch]])
+                            row = json.loads(tree[path])
+                            change(row)
+                            self.github.trees[PUSHED] = dict(tree, **{path: store.dump(row)})
+                            self.github.refs[branch] = PUSHED
+                        return real(query, values)
+                    with patch.object(self.github, "review", review):
+                        if name == "nothing":
+                            # Another computer can have sent the same.
+                            self.assertEqual(self.tag(keys)["proposal"]["number"], 1)
+                        else:
+                            with self.assertRaisesRegex(Exception, "Somebody changed the branch"):
+                                self.tag(keys)
+                    self.assertEqual(self.github.pulls[0]["state"], "OPEN" if name == "nothing" else "CLOSED")
+
+    def test_an_old_proposal_stays_when_the_new_one_is_not_certain(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        brain.append(keys[0], "mine")
+        made = dict(number=2, url="https://github.com/user/notes/pull/2", changed=True)
+        with patch.object(proposals, "propose", return_value=made):
+            code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual((code, self.github.pulls[0]["state"]), (1, "OPEN"))
+        self.assertIn("proposal 1 stays open", found["error"]["message"])
+
     def test_an_equal_request_for_every_kind_finds_the_open_proposal(self):
         keys = self.notes("one", "two", project="old")
         digest_of = dict(project="old", text="The summary", sources=[dict(id=k, revision=1) for k in keys],
@@ -898,7 +984,7 @@ class MergeTest(ProposalTest):
                 self.github.files[path] = store.dump(row)
                 self.github.commits += 1
                 self.assertEqual(store.in_force(self.row(key)), status == "active")
-                new = dict(store.revise(row, "bulk", status="active", project=target))
+                new = dict(store.revise(row, "restored" if status == "deprecated" else "bulk", status="active", project=target))
                 new["history"][-1]["by"] = "brain"
                 self.github.trees[ALONE] = dict(self.github.files, **{path: store.dump(dict(new, approved=store.approval(new)))})
                 self.github.trees["base"] = dict(self.github.files)
@@ -961,7 +1047,7 @@ class MergeTest(ProposalTest):
             with self.subTest(name):
                 self.alone(lambda tree, keys: None)
                 key = decisions.add_standing_instruction("Answer in short sentences", "a")["id"]
-                new = store.revise(self.row(key), "bulk", **fields)
+                new = store.revise(self.row(key), "update", **fields)
                 new["history"][-1]["by"] = "brain"
                 self.github.trees["base"] = dict(self.github.files)
                 self.github.trees[ALONE] = dict(self.github.files, **{store.entry_path(key): store.dump(dict(new, approved=store.approval(new)))})
@@ -972,17 +1058,136 @@ class MergeTest(ProposalTest):
                 else:
                     self.refused("says that you approved it", [key, key])
 
-    def test_a_changed_day_of_creation_is_shown(self):
-        keys = self.alone(self.edited(created_at="2001-01-01T00:00:00+00:00"))
-        found = self.cli("proposals", "pick", "1", "--ids", keys[0])[1]
-        self.assertRegex(found["notes"][0]["fields"], "created_at: .* -> 2001-01-01")
+    def put(self, key, row):
+        """Let the pull request hold this state of a note as it is now."""
+        self.github.trees["base"] = dict(self.github.files)
+        self.github.trees[ALONE] = dict(self.github.files, **{store.entry_path(key): store.dump(row)})
+        self.github.pulls[0]["base"] = "base"
+        return [key, key]
+
+    def test_the_day_of_creation_is_a_right_one_and_stays(self):
+        words, soon = "history .* cannot be accepted", lambda **more: (datetime.now(timezone.utc) + timedelta(**more)).isoformat()
+        for day in ("2001-01-01T00:00:00+00:00", soon(seconds=-1)):
+            self.refused(words, self.alone(self.edited(created_at=day)))
+        new = store.new_entry("new", "a")
+        for name, fields in dict(no_zone=dict(created_at="2026-01-01T00:00:00"), a_day=dict(created_at="2026-01-01"), late=dict(created_at=soon(hours=1)),
+                                 after_the_change=dict(updated_at=soon(hours=-1)), changed_late=dict(updated_at=soon(hours=1))).items():
+            with self.subTest(name):
+                self.refused(words, self.alone(lambda tree, keys: tree.update({store.entry_path(new["id"]): store.dump({**new, **fields})})))
+        self.alone(lambda tree, keys: tree.update({store.entry_path(new["id"]): store.dump(new)}))
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_an_entry_says_what_its_change_did(self):
+        """undo, undo_bulk and the links read the action and the time of an entry, and no preview shows them."""
+        words = "history .* cannot be accepted"
+        self.alone(lambda tree, keys: None)
+        key, other = self.notes("first", "other")
+        brain.update(key, content="second")
+        row = self.row(key)
+        link = [dict(target=other, type="relates_to")]
+        for name, (action, fields) in dict(
+                user=("release", dict(tags=["nice"])), status=("status", dict(status="canonical")), no_word=("x", dict(tags=["nice"])),
+                move_of_tags=("move", dict(tags=["nice"])), move_of_text=("move", dict(project="b", text="slipped")), move_of_nothing=("move", {}),
+                bulk_text=("bulk", dict(text="slipped")), bulk_nothing=("bulk", {}), link_tags=("link", dict(links=link, tags=["nice"])),
+                link_as_unlink=("unlink", dict(links=link)), superseded=("superseded", dict(status="canonical")), restored_tags=("restored", dict(tags=["nice"])),
+                undo_to_new=("undo", dict(text="never there")), undo_nothing=("undo", {}), update_project=("update", dict(project="b"))).items():
+            with self.subTest(name):
+                self.refused(words, self.put(key, store.revise(row, action, **fields)))
+        new = store.revise(row, "bulk", tags=["nice"])
+        at = lambda value: dict(new, history=[*new["history"][:-1], dict(new["history"][-1], at=value)])
+        for name, value in dict(before_the_note="2001-01-01T00:00:00+00:00", of_another_entry=row["history"][0]["at"], no_zone="2026-01-01T00:00:00",
+                                late=(datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()).items():
+            with self.subTest(name):
+                self.refused(words, self.put(key, at(value)))
+        move = store.revise(row, "move", project="b")
+        for name, value in dict(move_late=(datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(), move_again=row["history"][0]["at"]).items():
+            with self.subTest(name):
+                self.refused(words, self.put(key, dict(move, updated_at=row["updated_at"], history=[*row["history"], dict(move["history"][-1], at=value)])))
+        for action, fields in (("link", dict(links=link)), ("undo", dict(text="first")), ("update", dict(text="third")), ("move", dict(project="b"))):
+            with self.subTest(action):
+                row = self.row(key)
+                self.github.pulls[0]["state"], self.github.refs[proposals.PREFIX + "a" * 20] = "OPEN", ALONE
+                self.put(key, store.revise(row, action, **fields))
+                self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_only_a_move_changes_a_note_in_the_trash_without_an_entry(self):
+        self.alone(lambda tree, keys: None)
+        [key] = self.notes("in the trash")
+        brain.forget(key)
+        row = self.row(key)
+        moved = lambda **fields: {**row, "revision": row["revision"] + 1, **fields}
+        for name, fields in dict(nothing={}, text=dict(text="slipped"), status=dict(status="canonical"), tag=dict(tags=["nice"]), source=dict(project="b", source="slipped"),
+                                 time=dict(project="b", updated_at=store.now()), back=dict(project="b", deleted_at=None), deleted=dict(project="b", deleted_at=store.now())).items():
+            with self.subTest(name):
+                self.refused("history .* cannot be accepted", self.put(key, {k: v for k, v in moved(**fields).items() if v is not None}))
+        for action, fields in (("move", dict(project="b")), ("bulk", dict(tags=["nice"]))):
+            with self.subTest(action):
+                self.refused("history .* cannot be accepted", self.put(key, store.revise(row, action, **fields)))
+        self.put(key, moved(project="b"))
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_an_undo_can_follow_the_status_that_a_link_gave_back(self):
+        self.alone(lambda tree, keys: None)
+        [key] = self.notes("first")
+        brain.update(key, content="second")
+        self.github.files[store.entry_path(key)] = store.dump(store.revise(self.row(key), "superseded", status="deprecated"))
+        self.github.commits += 1
+        released = store.revise(self.row(key), "restored", status="active")
+        self.refused("history .* cannot be accepted", self.put(key, store.revise(released, "undo", text="never there")))
+        undone = store.revise(released, "undo", text="first")
+        # As in overview.undo_changes, where all entries get one time.
+        undone["history"][-2]["at"] = undone["history"][-1]["at"]
+        self.put(key, undone)
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+        self.assertEqual([h["action"] for h in self.row(key)["history"]], ["update", "superseded", "restored", "undo"])
+
+    def test_a_proposal_that_was_made_again_can_be_merged(self):
+        """It keeps the first time of its change, also when the note got another change since then."""
+        for name, call in dict(bulk=("bulk_edit", dict(add_tags=["new"])), move=("move_project", dict(source="old", target="b"))).items():
+            with self.subTest(name):
+                self.github.refs, self.github.pulls = {}, []
+                keys = self.notes(f"one {name}", f"two {name}", f"three {name}", project="old")
+                self.ai(call[0], **call[1], **(dict(ids=keys) if name == "bulk" else {}), apply=True)
+                brain.append(keys[0], "mine")
+                # This one has the proposed tag by now, and another one.
+                brain.update(keys[1], tags=["new", "mine"])
+                made = self.cli("proposals", "again", "1", *self.at(1))[1]["proposal"]["number"]
+                self.assertEqual(self.cli("proposals", "merge", str(made), *self.at(made)), (0, dict(number=made, merged=True)))
+                rows = [self.row(k) for k in keys]
+                self.assertEqual([r["tags"] if name == "bulk" else r["project"] for r in rows], [["new"], ["new", "mine"], ["new"]] if name == "bulk" else ["b"] * 3)
+                self.assertEqual([h["action"] for h in rows[1]["history"]], ["update"] if name == "bulk" else ["update", "move"])
+
+    def test_a_note_can_change_its_links_and_then_its_status(self):
+        def unlinked():
+            self.github.refs, self.github.pulls = {}, []
+            one, two = self.notes(f"one {self.github.commits}", f"two {self.github.commits}")
+            brain.link(one, two, "supersedes")
+            brain.link(two, one, "relates_to")
+            self.ai("unlink", source_id=one, target_id=two)
+            return one, two, self.github.trees[self.github.refs[self.github.pulls[0]["headRefName"]]]
+        one, two, _ = unlinked()
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1)), (0, dict(number=1, merged=True)))
+        self.assertEqual([h["action"] for h in self.row(two)["history"]], ["superseded", "link", "unlink", "restored"])
+        self.assertEqual((self.row(two)["status"], self.row(two)["links"]), ("active", []))
+        for name, fields in dict(text=dict(text="slipped"), status=dict(status="canonical"), created=dict(created_at=store.now())).items():
+            with self.subTest(name):
+                one, two, tree = unlinked()
+                row = json.loads(tree[store.entry_path(two)])
+                row["history"][-1]["before"].update(fields)
+                tree[store.entry_path(two)] = store.dump(row)
+                self.refused("history .* cannot be accepted", [two, two])
+        one, two, _ = unlinked()
+        brain.update(two, tags=["mine"])
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual((code, self.github.pulls[0]["state"]), (1, "OPEN"))
+        self.assertIn("its links only work together", found["error"]["message"])
 
     def test_a_merge_does_not_take_what_pick_would_hold_or_refuse(self):
         secret = "gh" + "p_" + "a1B2" * 10
         for name, words, fields in (("orders", "reads like orders", dict(text=CheckedTest.ORDER)), ("orders in a tag", "reads like orders", dict(tags=["nice", CheckedTest.ORDER])),
                                     ("a secret", "looks like it contains", dict(text=secret))):
             with self.subTest(name):
-                keys = self.alone(self.edited(**fields))
+                keys = self.alone(self.edited(**fields, history=lambda row: [dict(row["history"][0], action="update")]))
                 before = dict(self.github.files)
                 code, found = self.cli("proposals", "merge", "1", *self.at(1))
                 self.assertEqual((code, self.github.files), (1, before))

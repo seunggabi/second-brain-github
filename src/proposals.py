@@ -30,6 +30,7 @@ LOCK_SECONDS = 30
 # How far the clocks of two computers can be apart.
 CLOCK = timedelta(minutes=5)
 FORCED, BASE, MORE = "was replaced by a force push", "was pointed at another branch", "got more commits"
+TWICE = "its links and its status changed together"
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
 
@@ -274,25 +275,87 @@ def added(before, after):
             return new[len(kept):]
 
 
-def timely(before, after):
-    """Tell whether a note can have been changed at this time: a right one with a zone, not before the last change and not in the future."""
+def moment(value):
+    """Return a time with a zone, or None when this is none."""
     import portability
 
+    with contextlib.suppress(ValueError, TypeError, OverflowError):
+        found = datetime.fromisoformat(value) if portability.is_stamp(value) else None
+        return found if found and found.tzinfo else None
+
+
+def timely(before, after):
+    """Tell whether a note can have been changed at this time: a right one with a zone, not before the last change and not in the future."""
     old, new = ((row or {}).get("updated_at") for row in (before, after))
     if old == new:
         return True
-    try:
-        time_of = datetime.fromisoformat(new) if portability.is_stamp(new) else None
-        # Another computer made the proposal, and its clock can differ.
-        if not time_of or not time_of.tzinfo or time_of > datetime.now(timezone.utc) + CLOCK:
-            return False
-    except (ValueError, OverflowError):
+    # Another computer made the proposal, and its clock can differ. An old note can have no time that can be compared.
+    at, last = moment(new), moment(old or before and before["created_at"])
+    return bool(at and at <= datetime.now(timezone.utc) + CLOCK and (not last or at >= last - CLOCK))
+
+
+def dated(entry, before, after):
+    """Tell whether an entry of the history has the time of its change. undo_bulk and a move that stopped halfway rely on it."""
+    at, made, last = moment(entry["at"]), moment(before["created_at"]), before.get("updated_at") or before["created_at"]
+    if not at or made and at < made - CLOCK:
         return False
-    try:
-        return time_of >= datetime.fromisoformat(old or before["created_at"]) - CLOCK
-    except (ValueError, TypeError, OverflowError):
-        # The note had no time that can be compared.
-        return True
+    if entry["action"] == "move":
+        # It is no edit, so the note keeps its own time.
+        return at <= datetime.now(timezone.utc) + CLOCK
+    if after.get("updated_at") == before.get("updated_at"):
+        return False
+    # again() keeps the first time of a change when the note got another one since then.
+    since = [t for t in map(moment, (last, *(h["at"] for h in before.get("history", [])[-1:]))) if t]
+    return entry["at"] == after["updated_at"] or bool(since) and at <= max(since) + CLOCK
+
+
+def fits(action, before, after):
+    """Tell whether this action changes just these fields. A tool that changes several notes with another one needs its line here."""
+    import brain
+
+    if digest.is_held(after) and not digest.is_held(before):
+        # store.admit holds a note with orders in it, whatever the action was.
+        before, after = dict(before, tags=[t for t in before["tags"] if not digest.queue_tag(t)]), digest.unheld(after)
+    changed = {k for k in {*before, *after} - {*DERIVED} if before.get(k) != after.get(k)}
+    if "due_time" not in after and not after.get("due"):
+        # store.revise removes one that was left without its day.
+        changed.discard("due_time")
+    if action in brain.DERIVED:
+        return changed <= {"status"} and (action == "restored" or after["status"] == "deprecated")
+    if action in ("link", "unlink"):
+        more, fewer = (after, before) if action == "link" else (before, after)
+        return changed == {"links"} and all(e in more["links"] for e in fewer["links"])
+    if action == "move":
+        tags = {store.composed(t) for t in before["tags"]} ^ {store.composed(t) for t in after["tags"]}
+        return bool(changed) and changed <= {"project", "tags", *(["source"] if digest.is_digest(after) else [])} and all(
+            t in (brain.PROFILE, brain.ARCHIVED) or t.startswith((brain.MEMBER, brain.ALIAS, "capsule:project:")) for t in tags)
+    if action == "undo":
+        past = [before, *(h["before"] for h in before.get("history", []))]
+        return all(returned(key, after.get(key), past) for key in changed)
+    fields = dict(bulk={"project", "tags"}, update={"text", "tags"}, forget={"deleted_at"})
+    return bool(changed) and changed <= fields.get(action, set())
+
+
+def returned(key, value, past):
+    """Tell whether an undo can have given this value to a field: one that the note had before."""
+    if key in ("tags", "links"):
+        # again() joins the lists of two versions.
+        return all(any(e in row.get(key, ()) for row in past) for e in value)
+    # overview.undo_changes takes back a new note in this way.
+    return key == "deleted_at" and bool(value) or any(row.get(key) == value for row in past)
+
+
+def follow(new, before):
+    """Tell whether several entries are one undo or one change of links, and the status that came with it, see brain.settle."""
+    import brain
+
+    actions, past = [h["action"] for h in new], (before, *(h["before"] for h in before["history"]))
+    known = {digest.unheld({"status": "", "tags": [], **r})["status"] for r in past} | {"deprecated"}
+    # No preview shows the states in between, so each has to come from the one before it. An undo of a group can have three.
+    return (len(new) <= 3 and {*actions} <= {"undo", "unlink", *brain.DERIVED} and sum(a not in brain.DERIVED for a in actions) <= 1
+            and all(a != b for a, b in zip(actions, actions[1:]))
+            and all(h["before"].get("created_at") == before["created_at"] and not h["before"].keys() & {"history", "id", "approved"}
+                    and digest.unheld({"status": "", "tags": [], **h["before"]})["status"] in known for h in new[1:]))
 
 
 def acceptable(before, after):
@@ -303,22 +366,39 @@ def acceptable(before, after):
     import portability
 
     new = added(before, after)
-    if new is None or not portability.is_history(new) or not timely(before, after) or any(
+    if new is None or not portability.is_history(new) or any(
             h.get("by") not in (None, "http_api", "brain") or store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new):
         return False
     if not before:
-        return not new and after["revision"] == 1
+        made = moment(after["created_at"])
+        return bool(not new and after["revision"] == 1 and made and made <= datetime.now(timezone.utc) + CLOCK
+                    and ("updated_at" not in after or (at := moment(after["updated_at"])) and made <= at <= datetime.now(timezone.utc) + CLOCK))
     before = store.compose_projects({before["id"]: before})[before["id"]]
-    # Every change is one step. Only a move of a note in the trash adds no entry.
-    if after["revision"] != before["revision"] + 1 or len(new) != 1 and (new or not before.get("deleted_at")):
+    if after["created_at"] != before["created_at"] or after["revision"] != before["revision"] + (len(new) or 1):
         return False
-    if new and new[0]["before"] != {k: v for k, v in before.items() if k not in ("history", "id", "approved")}:
+    if not new:
+        # Only a move of a note in the trash adds no entry.
+        return bool(before.get("deleted_at") and after.get("updated_at") == before.get("updated_at") and fits("move", before, after)
+                    and long_enough(before["history"], after))
+    # Of a note in the trash a client can only undo something.
+    if before.get("deleted_at") and new[0]["action"] != "undo" or len(new) > 1 and not follow(new, before):
         return False
-    history = [*before["history"], *new]
-    gone = len(history) - len(after["history"])
-    # Another computer can keep fewer versions, and store.trim drops those that do not fit.
-    return gone <= 0 or len(after["history"]) >= store.FEWEST_VERSIONS or len(
-        store.dump(dict(after, history=[history[gone - 1], *after["history"]])).encode()) > store.NOTE_LIMIT * 5
+    if [h["action"] for h in new] == ["undo"] and not {k for k in {*before, *after} - {*DERIVED} if before.get(k) != after.get(k)}:
+        # An undo of a group can find a note as it was already, but only after another entry.
+        return False
+    # With the history that each state had, because an undo takes its fields from there.
+    states = [before, *(dict(h["before"], history=[*before["history"], *new[:n]]) for n, h in enumerate(new) if n), after]
+    if any(now.get("revision") != old["revision"] + 1 for old, now in zip(states, states[1:])):
+        return False
+    # The entries of one undo of a group share their time, but no entry has the time of an earlier change.
+    return long_enough([*before["history"], *new], after) and not {h["at"] for h in new} & {h["at"] for h in before["history"]} and all(
+        entry["before"] == {k: v for k, v in old.items() if k not in ("history", "id", "approved")}
+        and timely(old, now) and dated(entry, old, now) and fits(entry["action"], old, now) for entry, old, now in zip(new, states, states[1:]))
+
+
+def long_enough(history, after):
+    """Tell whether a note keeps the versions that every computer keeps. Each can keep fewer than this one, and a large note too."""
+    return len(after["history"]) >= len(store.trim(dict(after, history=history[-store.FEWEST_VERSIONS:]))["history"])
 
 
 def still_approved(before, after):
@@ -544,12 +624,14 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
         except ValueError:
             return False
 
-    def answer(number, existing):
+    def answer(number, existing, commit=""):
+        """commit: the one that was sent, when GitHub did not confirm that the pull request holds it. Another one is refused then."""
         return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,
                     **(dict(overlaps=list(overlaps)) if overlaps else {}),
                     next="Nothing has changed yet. "
-                         + "The older note stays in use until the pull request is merged. " * (message == "Link memories") + "Give the user this link: they merge the pull request to apply the "
-                         "change, or close it to discard it.")
+                         + "The older note stays in use until the pull request is merged. " * (message == "Link memories")
+                         + (f"GitHub did not say yet which commit the pull request holds. Give the user this command, which merges only the right one: {typed('merge', number, commit)}"
+                            if commit else "Give the user this link: they merge the pull request to apply the change, or close it to discard it."))
 
     def existing():
         return next((p for p in opened(repo, branch)[1] if p["headRefName"] == branch), None)
@@ -590,10 +672,16 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
             raise
         number = pull_request["number"]
     # Before the pull request exists GitHub keeps no record of a push to its branch. Its answer can also be late, so it is asked again.
-    if pull_request.get("headRefOid") != mine:
-        pull_request = {}
+    first, read = pull_request.get("headRefOid"), False
+    if first != mine or not mine:
         with contextlib.suppress(RuntimeError):
-            pull_request = existing() or {}
+            if again := existing():
+                pull_request, read = again, True
+    if not read and first not in (None, mine, snapshot.head):
+        # It can be late too, so nothing is closed.
+        return dict(number=number, url=link(repo, number), notes=len(changed), already_open=False, changed=True,
+                    next="Nothing has changed yet. GitHub named another commit than the one that was sent, and did not answer when asked again. So it is "
+                         "not known whether this pull request holds only what you asked for. Tell the user not to merge it before they looked at it.")
     # Another computer can have asked for the same. At the commit before this one the branch holds no change.
     if pull_request.get("headRefOid") not in (None, mine, snapshot.head) and not holds(pull_request):
         closed = False
@@ -608,7 +696,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
                          "Nothing was changed. Ask for the change again.")
     # Without IDs: the notes themselves did not change, and brief counts the notes in this log.
     activity.add(store.activity_path(), "Open proposal", "ok", [])
-    return answer(number, False)
+    return answer(number, False, mine if mine and pull_request.get("headRefOid") in (None, snapshot.head) else "")
 
 
 def wanted(changed, message):
@@ -716,13 +804,17 @@ def replay(before, proposed, now):
         if old == new or current == new:
             continue
         if key in ("tags", "links"):
-            fields[key] = [v for v in current if v in new or v not in old] + [v for v in new if v not in old and v not in current]
+            both = [v for v in current if v in new or v not in old] + [v for v in new if v not in old and v not in current]
+            if both != current:
+                fields[key] = both
         elif current != old:
             return None, f"its {key} changed too"
         else:
             fields[key] = new
     if not fields:
         return now, None
+    if len(added(before, proposed)) > 1:
+        return None, TWICE
     last = proposed["history"][-1]
     row = store.revise(now, last["action"], **fields)
     # undo_bulk finds the notes of one change by this time.
@@ -764,7 +856,7 @@ def again(number, seen=""):
     if not changed:
         raise ValueError(f"Nothing of proposal {number} can be applied to the notes as they are now. Close it with cli.py "
                          f"proposals close {number}.")
-    if left and any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()):
+    if left and (any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()) or TWICE in [i["reason"] for i in left]):
         raise ValueError("A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.")
     asked = [h for k in changed for h in added(*found[k])[-1:]]
     names, reasons = (list(dict.fromkeys(filter(None, map(said, asked)))) for said in (store.signer, store.why))
@@ -776,6 +868,9 @@ def again(number, seen=""):
     if made["number"] == number:
         # No note changed, so the proposal still asks for exactly this.
         return dict(proposal=made, closed=None, left_out=left)
+    if "changed" in made:
+        raise ValueError(f"Pull request {made['number']} asks for the same, but it can hold other changes too. So proposal {number} stays open. "
+                         f"Look at the other one on GitHub before you merge or close it: {made['url']}")
     close(number)
     return dict(proposal=made, closed=number, left_out=left)
 
