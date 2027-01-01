@@ -2638,7 +2638,7 @@ class UnsentTest(HookTest):
 
     def test_messages_of_an_excluded_folder_and_of_the_one_in_its_place(self):
         """A session in a worktree of an excluded repository, which another repository replaces between two ends."""
-        cases = ("new messages", "two ends before the question", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "new messages elsewhere")
+        cases = ("new messages", "two ends before the question", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "no record could be written once", "new messages elsewhere")
         for case in cases:
             with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
                 name = case.replace(" ", "-")
@@ -2660,7 +2660,7 @@ class UnsentTest(HookTest):
                     return [r for r in self.saved() if case in r["text"]]
 
                 def write(file, *more, replace=hook.replace, **how):
-                    if case.startswith("no record") and str(file).endswith(".was"):
+                    if case.startswith("no record") and not (case.endswith("once") and hook.waiting() == [] and (self.home / f"old-{name}").exists()) and str(file).endswith(".was"):
                         raise OSError(errno.ENOSPC, "No space left")
                     return replace(file, *more, **how)
                 with patch.object(hook, "replace", write):
@@ -2695,6 +2695,9 @@ class UnsentTest(HookTest):
                 found = [(i["part"], i["gone"] != "") for i in hook.waiting()]
                 self.assertEqual(([r["text"].count(" old ") for r in saved()], self.kept(), found),
                                  ([0] * (case.startswith("fork") or case.endswith("elsewhere")), [], [] if case.endswith("elsewhere") else [(not case.startswith("no record"), case.startswith("no record"))]))
+                if case.startswith("no record"):
+                    lines = [line for line in self.log().split("\n") if "could not be written, so the dashboard asks" in line]
+                    self.assertEqual((lines != [], name in str(lines)), (True, False))
                 for item in hook.waiting():
                     self.assertIn(new, item["text"])
                     # Only the user can save it, with what is left of it.
@@ -2755,6 +2758,47 @@ class UnsentTest(HookTest):
                 hook.send_unsent()
                 text = " ".join(r["text"] for r in self.saved())
                 self.assertEqual([said in text for said, _ in typed] + hook.waiting(), [False, True])
+
+    def test_every_folder_in_which_something_was_typed_is_known_later(self):
+        """Typed in a worktree of an excluded repository, ended in an allowed folder, and another repository takes the place of the worktree."""
+        for client in ("claude", "codex", "opencode"):
+            for order in ("tree first", "beta first", "tree first, long ago", "excluded after the end", "many folders"):
+                name = f"{client} {order}".replace(",", "").replace(" ", "-")
+                with self.subTest(client, order=order), patch.object(hook, "capture_on", return_value=True):
+                    main, beta, tree = self.repository(f"main-{name}"), self.repository(f"beta-{name}"), self.home / "trees" / name
+                    self.worktree(tree, name, Path(main) / ".git")
+                    exclude = json.dumps(dict(exclude=[f"main-{name}"]))
+                    self.config("{}" if order.startswith("excluded") else exclude)
+                    secret, allowed = (f"{name} secret " + "s" * 110, str(tree)), [(f"{name} beta {n} " + "b" * 110, beta) for n in range(5 if "long" in order else 1)]
+                    if order.startswith("many"):
+                        for number in range(hook.NAMED + 2):
+                            (Path(beta) / str(number)).mkdir()
+                            allowed.append((f"{name} beta {number} " + "m" * 110, f"{beta}/{number}"))
+                    typed = [*allowed, secret] if order == "beta first" else [secret, *allowed]
+
+                    def end(at, typed):
+                        given, rows = dict(session_id=name, cwd=at), [dict(claude(text), cwd=folder) for text, folder in typed]
+                        if client == "opencode":
+                            given["messages"] = rows
+                        else:
+                            said = rows if client == "claude" else [r for text, folder in typed for r in (turn(folder), codex(text), turn(folder))]
+                            given["transcript_path"] = self.transcript(client, *said, name=f"{name}.jsonl")
+                        self.finish(client, **given)
+                        hook.send_unsent()
+                    end(beta, typed)
+                    self.config(exclude)
+                    tree.rename(self.home / f"old-{name}")
+                    (tree / ".git").mkdir(parents=True)
+                    end(str(tree), typed)
+                    self.assertNotIn(secret[0], " ".join(r["text"] for r in self.saved()))
+                    # Of too many folders only the last ones are asked about.
+                    many = order.startswith("many")
+                    self.assertEqual([(i["part"], i["gone"] != "", secret[0] in i["text"]) for i in hook.waiting()], [(not many, many, True)])
+                    hook.settle(hook.waiting()[0]["key"])
+                    # The allowed folder is not asked about.
+                    new = f"{name} new " + "n" * 110
+                    end(beta, [(new, beta)])
+                    self.assertEqual((new in " ".join(r["text"] for r in self.saved()), hook.waiting()), (True, []))
 
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
