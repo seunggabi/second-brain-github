@@ -242,12 +242,12 @@ print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         (self.base / "profiles/work/hooks.json").unlink()
         shared.rename(self.base / "away")
         run("""
-real, calls = hook.replace, []
+real, calls = excluded.replace, []
 def replace(*given):
     calls.append(1)
     if len(calls) == 2: raise OSError
     real(*given)
-hook.replace = replace
+excluded.replace = replace
 try: excluded.configure(review=True)
 except OSError: pass""")
         (self.base / "away").rename(shared)
