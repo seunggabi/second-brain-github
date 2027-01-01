@@ -2515,10 +2515,10 @@ class CaptureWithoutTranscriptTest(HookTest):
                 self.go_on(client, ONE + client, TWO)
                 self.assertEqual((len(self.saved()), hook.waiting()), (before + 1, []), "nothing is new")
                 self.records()
-                # A message that is said again hides nothing before it.
+                # A message that is said again after a new one is new as well.
                 self.go_on(client, new, TWO)
                 [item] = hook.waiting()
-                self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {new}"]))
+                self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {new}", f"- {TWO}"]))
                 self.assertTrue(item["text"].startswith("Later messages from a"))
                 hook.settle(item["key"], item["text"])
                 self.assertEqual(len(self.saved()), before + 2)
@@ -2532,6 +2532,8 @@ class CaptureWithoutTranscriptTest(HookTest):
                 hook.settle(item["key"])
                 self.go_on(client, TWO, new, more)
                 self.assertEqual((len(self.saved()), hook.waiting()), (before + 2, []), "discarded once")
+        for text in (ONE, TWO, THREE):
+            self.assertNotIn(text, self.log())
 
     def test_a_later_part_that_was_deleted_for_good_does_not_come_back_by_itself(self):
         gone = "Deleted for good: " + THREE + THREE
@@ -2550,6 +2552,46 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.records()
         self.go_on("opencode", ONE, TWO)
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_what_was_discarded_is_not_asked_about_at_the_next_end(self):
+        # As after many changes: no version holds the words of the session.
+        self.go_on("opencode", ONE, TWO)
+        [row] = self.saved()
+        path = store.entry_path(row["id"])
+        self.github.files[path] = store.dump(dict(row, text="Written anew"))
+        self.github.commits += 1
+        self.records()
+        self.go_on("opencode", ONE, TWO)
+        [item] = hook.waiting()
+        hook.settle(item["key"])
+        more = "More after that: " + THREE + THREE
+        for texts in ((ONE, TWO), (ONE, TWO, more), (ONE, TWO, more)):
+            self.go_on("opencode", *texts)
+            self.assertEqual(hook.waiting(), [])
+        self.assertEqual([r["text"].split("\n")[1:] for r in self.saved() if r["id"] != row["id"]], [[f"- {more}"]])
+
+    def test_a_session_with_its_record_goes_on_as_before(self):
+        more, asked, real = "More after that: " + THREE + THREE, [], self.github.api
+
+        def api(path, payload=None):
+            asked.append("/commits?" in path)
+            return real(path, payload)
+        for client in ("opencode", "claude", "codex", "devin", "cursor"):
+            with self.subTest(client), patch.object(store, "api", api):
+                def go_on(*texts):
+                    asked.clear()
+                    if client == "cursor":
+                        self.finish(client, transcript_path=self.cursor_session(*texts))
+                    else:
+                        self.go_on(client, *texts)
+                    return sum(asked), len(self.saved()) - before, hook.waiting(), self.log()
+                self.records()
+                before = len(self.saved())
+                one, two = client + ONE, client + TWO
+                self.assertEqual(go_on(one, two), (1, 1, [], ""))
+                self.assertEqual(go_on(one, two), (0, 1, [], ""))
+                # Only OpenCode keeps a later part, and it asks nothing more of GitHub for it.
+                self.assertEqual(go_on(one, two, client + more), (0, 1 + (client == "opencode"), [], ""))
 
     def test_an_approved_text_of_a_session_that_was_saved_elsewhere_is_saved(self):
         new = "What is new elsewhere: " + THREE

@@ -79,10 +79,11 @@ If that happens, delete the note again. To keep a project out for good, [leave i
 The record of a saved session is missing on another computer, or after the folder `hooks` was cleaned up. If its note is in the repository, the hooks compare the last messages with it, with its earlier versions and with the later parts of the session.
 
 - If the notes hold all of them, nothing is saved again.
-- If not, only the messages that they do not hold wait for your decision in the dashboard. They are not saved by themselves, because a later part that you deleted for good looks the same as new text. What you approve becomes a note of its own that starts with `Later messages`.
+- If not, the first message that they do not hold and all that follow it wait for your decision in the dashboard. They are not saved by themselves, because a later part that you deleted for good looks the same as new text. What you approve becomes a note of its own that starts with `Later messages`.
 - The same happens when a damaged note file was mended and the session went on meanwhile, and in OpenCode when only the list of saved messages is gone, for example after 180 days.
 - If you shortened a text before you saved it from the review, the part you took out is asked about once more.
-- As in every note, only the last three messages are looked at.
+- A message of which no version of the note holds the exact words counts as new, for example after many changes or when the note was merged into another one. If you discard it, this computer does not ask about it again.
+- As in every note, only the last three messages are looked at. A message that only repeats an earlier one, with nothing new before it, counts as saved.
 
 What is not saved:
 

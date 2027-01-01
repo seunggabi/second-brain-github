@@ -1309,10 +1309,13 @@ def save(client, job):
                 return None, {}
             first, messages = split(job["text"])
             _, held = saved_parts(snapshot, client, job["key"])
-            if not (new := [m for m in messages if m not in held]):
+            # With all that follows the first new one: a short answer can be the same as an earlier one.
+            new = messages[next((i for i, m in enumerate(messages) if m not in held), len(messages)):]
+            if not new:
                 return None, {}
-            text = "\n".join(line for line in job["text"].split("\n") if line.removeprefix("- ") not in held)
-            rest.update(key=later_key(job["key"], new), text=text.replace("Last", "Later", 1) if first else text)
+            lines = job["text"].split("\n")
+            lines = lines[next(i for i, line in enumerate(lines) if line.removeprefix("- ") == new[0]):]
+            rest.update(key=later_key(job["key"], new), text="\n".join([first.replace("Last", "Later", 1), *lines] if first else lines))
             if any(r.get("source") == source_of(client, rest["key"]) for r in snapshot.entries.values()):
                 return None, {}
         # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
