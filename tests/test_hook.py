@@ -3539,7 +3539,7 @@ class CaptureWithoutTranscriptTest(HookTest):
     def test_two_ends_of_an_opencode_session_take_turns(self):
         payload = dict(session_id="s", cwd=str(self.project), messages=self.rows(ONE, TWO))
         with patch.object(hook.subprocess, "Popen"):
-            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)]))
+            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)], {}))
         self.assertEqual(len([*(hook.home() / "hooks").glob("*.had")]), 1)
 
     def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):

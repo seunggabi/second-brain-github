@@ -3281,10 +3281,15 @@ def captured_sessions(page):
         expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
         expect(two.get_by_role("button", name="Discard", exact=True)).to_be_visible()
         (places["two"] / ".git").unlink()
-        # Of one that is gone nobody will ever know more, so the user may save it. Without facts, as the version before wrote it.
+        # Without facts, as the version before wrote it, nobody will ever know more, so the user may save it.
         waits = folder / "later-two.review"
         whole = waits.read_text()
         waits.write_text(json.dumps({k: v for k, v in json.loads(whole).items() if k != "was"}))
+        page.evaluate("captured()")
+        # The folder is there, but it can be another one than at the end of the session.
+        expect(two).to_contain_text("or an earlier version did not note what it was: ")
+        expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()
+        expect(one.get_by_role("button", name="Save as a draft")).to_be_enabled()
         away = places["two"].rename(places["two"].with_name("away"))
         page.evaluate("captured()")
         expect(two).to_contain_text("Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ")
