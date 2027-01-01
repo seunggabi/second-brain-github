@@ -311,16 +311,27 @@ def copied_file():
     return home() / "hooks.shared.json"
 
 
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def taken_over():
+    """Return what copied_file() lists, but only while hooks.json is still the text that was written with it."""
+    try:
+        record = json.loads(copied_file().read_text("utf-8"))
+        # A file that somebody wrote or changed by hand has taken nothing out, as far as anybody knows.
+        if record["hooks"] == digest(content(home() / "hooks.json")) and isinstance(record["shared"], list):
+            return record["shared"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return []
+
+
 def added_since():
     """Return the shared exclusions that this profile neither took over nor took out at its last change."""
     if not present(home() / "hooks.json"):
         return []
-    try:
-        copied = json.loads(copied_file().read_text("utf-8"))
-        copied = copied if isinstance(copied, list) else []
-    except (OSError, ValueError):
-        # Written by hand or by an earlier version, which left no such file. Then all of them count.
-        copied = []
+    copied = taken_over()
     return [e for e in shared_exclusions() or () if e not in copied]
 
 
@@ -417,13 +428,15 @@ def write_settings(exclude, include, review, others, excluded):
     # The missing paths come fourth. One that is already in the file does not stop another change.
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
-    # Without a list of its own, nothing of an earlier record holds.
-    first = not present(home() / "hooks.json")
+    if shared is not None:
+        # Without a list of its own, nothing of an earlier record holds.
+        first = not present(home() / "hooks.json")
+        # A shared file that is away for a moment must not make the program forget what was taken out.
+        if not first and not present(profiles.base() / "hooks.json"):
+            shared = taken_over()
+        # First, because hooks.json then does not match it until it is written too, and all shared entries count.
+        replace(copied_file(), json.dumps(dict(hooks=digest(text), shared=shared), ensure_ascii=False) + "\n")
     replace(home() / "hooks.json", text)
-    # A shared file that is away for a moment must not make the program forget what was taken out.
-    if shared is not None and (first or present(profiles.base() / "hooks.json")):
-        # Last, because a run that stops before it leaves out more and not less.
-        replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
 
 def replace(file, text, follow=True):

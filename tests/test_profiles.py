@@ -184,6 +184,22 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         self.assertEqual(run()[1], ["both", "mine"])
         self.assertEqual(run("hook.configure(include='both')")[1], ["mine"])
         self.assertEqual(run()[1], ["mine"])
+        # A file that somebody wrote by hand takes nothing out, whatever the record of the file before it says.
+        shared.write_text('{"exclude": ["both"]}')
+        run("hook.configure(include='both')")
+        own, record = self.base / "profiles/work/hooks.json", self.base / "profiles/work/hooks.shared.json"
+        own.unlink()
+        own.write_text('{"exclude": ["mine"]}')
+        self.assertEqual(run()[1], ["both", "mine"])
+        # Also not when the shared file is away during the next change.
+        shared.rename(self.base / "away")
+        run("hook.configure(review=True)")
+        (self.base / "away").rename(shared)
+        self.assertEqual(run()[1], ["both", "mine"])
+        # The record of the version before names no file, so it takes nothing out.
+        run("hook.configure(include='both')")
+        record.write_text('["both"]')
+        self.assertEqual(run()[1], ["both", "mine"])
         # A damaged list of the profile allows nothing, also when the shared one is fine.
         (self.base / "profiles/work/hooks.json").write_text("{")
         done = self.run_python("-c", """import json, brain, dashboard, hook, organize
@@ -193,6 +209,31 @@ for ask in (hook.settings, lambda: organize.excluded({"a"})):
     except (RuntimeError, ValueError) as error: found.append(str(error))
 print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         self.assertEqual([("cannot be read" in t or "not valid" in t) for t in json.loads(done.stdout)], [True] * 4, done.stderr)
+
+    def test_a_stop_between_the_two_files_leaves_out_more_and_not_less(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+
+        def run(code):
+            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout
+        # A record is left from a list which the user deleted, and the shared file is away while the next one is written.
+        shared.write_text('{"exclude": ["both"]}')
+        run("hook.configure(include='both')")
+        (self.base / "profiles/work/hooks.json").unlink()
+        shared.rename(self.base / "away")
+        run("""
+real, calls = hook.replace, []
+def replace(*given):
+    calls.append(1)
+    if len(calls) == 2: raise OSError
+    real(*given)
+hook.replace = replace
+try: hook.configure(review=True)
+except OSError: pass""")
+        (self.base / "away").rename(shared)
+        self.assertEqual(json.loads(run("print(json.dumps(sorted(hook.settings()[0])))")), ["both"])
 
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
