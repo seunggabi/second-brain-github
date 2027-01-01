@@ -132,6 +132,11 @@ class SettingsTest(HistoryCase):
             (profiles.home() / "sources.json").write_text("{")
             self.assertFalse(preferences.change("source_rules", reset=True)["applied"])
         self.assertEqual(sources.rules(), [("claude", "base")])
+        # A second "allow" must not win over the first, which would read as every source.
+        with patch.dict(os.environ, BRAIN_PROFILE="work"):
+            (profiles.home() / "sources.json").write_text('{"allow": ["claude:one"], "allow": null}')
+            with self.assertRaises(RuntimeError):
+                sources.rules()
         # The base profile has no other rules behind it, so null there is damage.
         (profiles.base() / "sources.json").write_text('{"allow": null}')
         with self.assertRaises(RuntimeError):

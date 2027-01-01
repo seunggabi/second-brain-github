@@ -154,6 +154,29 @@ except ValueError as error: print(json.dumps([dashboard.captures()["problem"], s
             self.assertIn(f"The shared file {shared} is not valid, so the profile work waits for it", told)
         done = self.run_python("hook.py", "--client", "claude", "--event", "start", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+        # A wrong entry in the shared list itself closes too, and the file is named.
+        shared.write_text('{"exclude": ["a*"]}')
+        done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+        self.assertIn(f"The shared file {shared} is not valid", done.stderr)
+        # An AI client gets neither the path, which holds the name of the account, nor the profile. The user gets both.
+        shared.write_text("{")
+        done = self.run_python("-c", """import json, hook, organize, store
+def told():
+    found = []
+    for ask in (hook.settings, lambda: organize.excluded({"a"})):
+        try: ask()
+        except (RuntimeError, ValueError) as error: found.append(str(error))
+    return found
+user = told()
+store.WRITER.set(store.CLIENT)
+print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
+        user, client = json.loads(done.stdout)
+        self.assertEqual((len(user), len(client)), (2, 2))
+        for text in user:
+            self.assertIn(f"{shared} is not valid, so the profile work", text)
+        for text in client:
+            self.assertNotIn(str(self.home), text)
+            self.assertNotIn("profile work", text)
         # A list that was written by hand, or by an earlier version, counts together with the shared one.
         shared.write_text('{"exclude": ["both"]}')
         (self.base / "profiles/work/hooks.shared.json").unlink()
