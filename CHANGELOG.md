@@ -240,6 +240,7 @@ Intended differences from the first four tools:
 - The first note in an empty library shows in the list right away, not only after the page is opened again.
 - Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
 - Ask has the project chosen when there is only one. Without a project it says itself what is missing, and why.
+- Settings say whether an AI client has the hook that captures sessions, and how to turn capture on. They name Library as the place where the sessions wait.
 
 ### Security
 

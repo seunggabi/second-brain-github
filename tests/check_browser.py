@@ -3557,6 +3557,45 @@ def kept_for_later(page):
     assert "Late thought" in texts() and store.load().entries[walks].get("deleted_at")
 
 
+def capture_off(page):
+    """Settings say whether a client has the hook that captures, and never that it is on when nobody can tell."""
+    import hook
+    folder = Path(tempfile.mkdtemp(dir=hook.home()))
+    box, refresh = page.locator("#capture-settings"), page.get_by_role("button", name="Refresh", exact=True)
+    with patch.object(hook, "capture_file", lambda client: folder / client):
+        page.click("nav a[href='#settings']")
+        refresh.click()
+        expect(box).to_contain_text("Capture is off")
+        expect(box.locator("code")).to_have_text("node bin/second-brain-github.js --capture")
+        expect(box).not_to_contain_text("is set up in")
+        page.get_by_label("Review captured sessions in Library").check()
+        expect(page.locator("#toast")).to_contain_text("it waits in Library for your yes")
+        # The longest state in every language, with the wider font of other systems.
+        (folder / "cursor").mkdir()
+        page.set_viewport_size(dict(width=320, height=256))
+        for language, words in ("ko", "알 수 없는 곳: Cursor"), ("es", "No se puede saber"), ("en", "Nobody can tell whether capture is on in: Cursor"):
+            page.evaluate("l => { document.cookie = `brain_lang=${l}; Path=/` }", language)
+            page.reload()
+            expect(box).to_contain_text(words)
+            page.evaluate("() => { const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana !important }'); document.adoptedStyleSheets = [s] }")
+            fits(page)
+        expect(box).not_to_contain_text("Capture is off")
+        expect(box).not_to_contain_text("is set up in")
+        expect(box.locator("code")).to_be_visible()
+        page.set_viewport_size(dict(width=1280, height=900))
+        (folder / "claude").write_text('{"hooks": "hook.py --client claude --event end"}')
+        refresh.click()
+        expect(box).to_contain_text("is set up in: Claude Code.")
+        expect(box).to_contain_text("Nobody can tell whether capture is on in: Cursor")
+        expect(box.locator("code")).to_have_count(0)
+        expect(box).not_to_contain_text("/hooks")
+        # A hook of Codex can still wait for the user's approval there.
+        (folder / "codex").write_text('{"hooks": "hook.py --client codex --event end"}')
+        refresh.click()
+        expect(box).to_contain_text("is set up in: Claude Code, Codex.")
+        expect(box).to_contain_text("approved it there with /hooks")
+
+
 def captured_sessions(page):
     """A capture is shown, shortened and saved or discarded, and its project can be left out from then on."""
     import json
@@ -3632,8 +3671,8 @@ def captured_sessions(page):
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
-        page.get_by_label("Review captured sessions here").check()
-        expect(page.locator("#toast")).to_contain_text("wait here")
+        page.get_by_label("Review captured sessions in Library").check()
+        expect(page.locator("#toast")).to_contain_text("waits in Library")
         # A refresh that is still on its way must not take the text or the message.
         page.evaluate("void captured()")
         page.get_by_label("Project name, or full path").fill("client/")
@@ -3656,10 +3695,10 @@ def captured_sessions(page):
         assert excluded.raw_settings() == {"exclude": [str(places["three"])], "review": True}
         # Only a yes ends the review.
         page.once("dialog", lambda d: d.dismiss())
-        page.get_by_label("Review captured sessions here").click()
-        expect(page.get_by_label("Review captured sessions here")).to_be_checked()
+        page.get_by_label("Review captured sessions in Library").click()
+        expect(page.get_by_label("Review captured sessions in Library")).to_be_checked()
         page.once("dialog", lambda d: d.accept())
-        page.get_by_label("Review captured sessions here").click()
+        page.get_by_label("Review captured sessions in Library").click()
         expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
         assert not excluded.raw_settings().get("review")
         # A new project with the earlier name of an excluded, renamed one is left out too, and the page says why.
@@ -5853,7 +5892,7 @@ def without_account(page):
         expect(page.locator("#toast")).not_to_contain_text("wrong")
         page.click("nav a[href='#settings']")
         expect(page.locator("#draft-setting input")).to_have_count(0)
-        review = page.get_by_label("Review captured sessions here")
+        review = page.get_by_label("Review captured sessions in Library")
         with patch.object(excluded, "configure", side_effect=OSError):
             review.click()
             expect(page.locator("#toast")).to_contain_text("Something went wrong")
@@ -6839,7 +6878,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

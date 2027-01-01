@@ -1322,6 +1322,49 @@ class UnsentTest(HookTest):
     def kept(self):
         return sorted(self.folder.glob("*.unsent"))
 
+    def test_the_state_of_capture_in_each_client(self):
+        file = self.home / ".claude" / "settings.json"
+        file.unlink()
+        files = dict(claude=(".claude/settings.json", "CLAUDE_CONFIG_DIR"), codex=(".codex/hooks.json", "CODEX_HOME"), cursor=(".cursor/hooks.json", None),
+                     devin=(".config/devin/config.json", None), opencode=(".config/opencode/plugins/second-brain.js", "XDG_CONFIG_HOME"))
+        held = lambda client, event: f'const EVENTS = ["{event}"]\n// sk-private' if client == "opencode" else json.dumps(
+            dict(env=dict(KEY="sk-private"), hooks=f"python hook.py --client {client} --event {event}"))
+        def look(client):
+            states = dashboard.capturing()
+            self.assertEqual({states[name] for other, name in hook.CLIENTS.items() if other != client and name in states}, {"off"})
+            self.assertEqual(len(states), 5)
+            shown = json.dumps(dashboard.captures())
+            self.assertFalse([part for part in ("sk-private", str(self.home), files[client][0]) if part in shown])
+            return hook.capture_on(client), states[hook.CLIENTS[client]]
+        for client, (name, variable) in files.items():
+            with self.subTest(client):
+                file = self.home / name
+                self.assertEqual(look(client), (False, "off"))
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(held(client, "start"))
+                self.assertEqual(look(client), (False, "off"))
+                file.write_text(held(client, "end"))
+                self.assertEqual(look(client), (True, "on"))
+                if client != "opencode":
+                    # The client cannot use such a file either.
+                    file.write_text(held(client, "end")[:-1])
+                    self.assertEqual(look(client), (True, "unknown"))
+                    file.write_text("")
+                    self.assertEqual(look(client), (False, "off"))
+                file.write_bytes(b"\xff\xfe sk-private")
+                self.assertEqual(look(client), (False, "unknown"))
+                file.unlink()
+                file.mkdir()
+                self.assertEqual(look(client), (False, "unknown"))
+                file.rmdir()
+                if variable:
+                    other = self.home / "elsewhere" / Path(name).relative_to(".config" if client == "opencode" else Path(name).parts[0])
+                    other.parent.mkdir(parents=True, exist_ok=True)
+                    other.write_text(held(client, "end"))
+                    with patch.dict(os.environ, {variable: str(self.home / "elsewhere")}):
+                        self.assertEqual(look(client), (True, "on"))
+                    other.unlink()
+
     def saved(self):
         return [r for r in store.load().entries.values() if "auto-capture" in r["tags"]]
 
