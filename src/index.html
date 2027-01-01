@@ -4343,6 +4343,8 @@ function unfold() {
   $('text').focus()
 }
 $('write').onclick = unfold
+// Who is in the form while the window gets low or narrow keeps it after the next press too.
+$('capture').addEventListener('focusin', () => $('capture').classList.remove('folded'))
 
 function route() {
   const name = ['ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
