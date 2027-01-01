@@ -251,6 +251,8 @@ dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
 @media(max-height:500px){#toast span{max-height:54px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
+/* Three buttons stand in one row at 320 px, also with a wide font. */
+@media(max-width:680px){#toast button{padding-inline:6px}}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
 /* With a wide font the name of the repository takes two lines, not the whole header. */

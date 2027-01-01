@@ -1222,9 +1222,14 @@ def one_review(page):
     fits(page)
     buttons = toast.get_by_role("button")
     expect(buttons).to_have_text(["Open it", "Undo", "Dismiss"])
-    for button in buttons.all():
-        expect(button).to_be_in_viewport(ratio=1)
-    assert toast.bounding_box()["height"] <= 120, toast.bounding_box()
+    # Also with the longest words and with the wider fonts of other systems.
+    for words in (["Open it", "Undo", "Dismiss"], ["Abrirla", "Deshacer", "Descartar"]):
+        for font in ("", "* { font-family: Verdana !important }"):
+            page.evaluate("([words, font]) => { const s = new CSSStyleSheet(); s.replaceSync(font); document.adoptedStyleSheets = [s]; document.querySelectorAll('#toast button').forEach((b, n) => b.textContent = words[n]) }", [words, font])
+            for button in buttons.all():
+                expect(button).to_be_in_viewport(ratio=1)
+            assert toast.bounding_box()["height"] <= 120, (words, font, toast.bounding_box())
+    page.evaluate("document.adoptedStyleSheets = []; document.querySelectorAll('#toast button').forEach((b, n) => b.textContent = ['Open it', 'Undo', 'Dismiss'][n])")
     page.set_viewport_size(dict(width=1280, height=900))
     buttons.nth(0).click()
     expect(page.locator("#sheet .text")).to_have_text("Zinc gutters last long")
