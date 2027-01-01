@@ -739,12 +739,11 @@ console.log(JSON.stringify(out))""" % (parts[0][0], parts[2][0], parts[1][1])
     def test_a_way_that_does_not_end_at_the_real_folder(self):
         for at, to in (("round", "about"), ("about", "round"), ("way", "work/tools")):
             (self.home / at).symlink_to(self.home / to)
-        self.config('{"exclude": ["acme"]}')
         with self.assertRaises((RuntimeError, OSError)):
-            excluded.session([str(self.home / "round")])
+            excluded.facts(self.home / "round")
         # As when a link changes in the middle of the question.
         with patch.object(excluded, "resolved", return_value=self.home / "work" / "one"), self.assertRaisesRegex(RuntimeError, "through which folders"):
-            excluded.session([str(self.home / "way")])
+            excluded.facts(self.home / "way")
 
     def test_who_asks(self):
         """Step 2 of #261 makes this list shorter."""
