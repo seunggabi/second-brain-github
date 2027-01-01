@@ -968,6 +968,11 @@ class ActionTest(RepositoryTest):
         for english, korean in words.items():
             self.assertEqual(sorted(set(re.findall(r"\{(\d)", korean))), [str(n + 1) for n in range(english.count("{}"))], english)
 
+    def test_a_refused_sign_in_is_named_to_the_page(self):
+        with patch.object(dashboard, "access_problem", return_value="signin"):
+            body, status = dashboard.failure(store.Denied("GitHub request failed."))
+        self.assertEqual((body, status), (dict(error="GitHub request failed.", kind="signin"), 502))
+
     def test_every_fixed_error_of_the_page_has_words(self):
         found = fixed_errors()
         self.assertIn("Project and source can hold up to 200 characters.", found)

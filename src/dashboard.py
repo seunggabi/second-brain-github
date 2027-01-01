@@ -877,7 +877,7 @@ def failure(error):
     if type(error) is ValueError:
         return dict(error=str(error), kind="invalid"), 400
     # Both say that nothing was sent or changed, so the page can offer to keep the text and send it later.
-    if type(error) is RuntimeError or isinstance(error, (store.Offline, store.Unconfirmed, limits.RateLimited)):
+    if type(error) is RuntimeError or isinstance(error, (store.Denied, store.Offline, store.Unconfirmed, limits.RateLimited)):
         return dict(error=str(error), kind=access_problem()), 502
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
