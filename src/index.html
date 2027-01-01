@@ -2588,14 +2588,7 @@ async function preferred(given) {
         // Of two that are saved one after the other, the last one.
         if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
         say(done.note ? worded(done.note) : 'Saved.')
-      } catch (error) {
-        told.textContent = sentence(error)
-        // The reader knows now that it changed, so the next press counts. What is typed stays.
-        if (error.error?.startsWith('This setting changed')) {
-          const now = await request('settings').then(all => all.find(s => s.name === name), () => null)
-          if (now) take(now.value)
-        }
-      } finally { event.target.disabled = false }
+      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
@@ -2609,7 +2602,12 @@ async function preferred(given) {
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
   // A form stays while somebody is in it or changed it. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
-  else found.forEach((setting, i) => old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && old[i].contains(document.activeElement) || old[i].replaceWith(draw(setting)))
+  else found.forEach((setting, i) => {
+    const inside = old[i].contains(document.activeElement)
+    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && inside) return
+    old[i].replaceWith(draw(setting))
+    if (inside) $('set-' + setting.name).focus()
+  })
   if (pressed) box.querySelector('input').focus()
 }
 
