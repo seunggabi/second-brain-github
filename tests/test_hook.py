@@ -1125,6 +1125,143 @@ class CaptureTest(HookTest):
         self.assertLess(time.monotonic() - began, 2)
 
 
+class UnsentTest(HookTest):
+    def setUp(self):
+        super().setUp()
+        self.folder = self.home / ".second-brain-github" / "hooks"
+        self.hooked()
+
+    def hooked(self, event="end"):
+        file = self.home / ".claude" / "settings.json"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps(dict(hooks=f"python hook.py --client claude --event {event}")))
+
+    def kept(self):
+        return sorted(self.folder.glob("*.unsent"))
+
+    def saved(self):
+        return [r for r in store.load().entries.values() if "auto-capture" in r["tags"]]
+
+    def offline(self, session="s1", text=ONE + TWO):
+        path = self.transcript("claude", claude(text), name=f"{session}.jsonl")
+        with patch.object(store, "mutate", side_effect=store.Offline("GitHub did not respond in time.")), \
+                patch.object(hook.subprocess, "Popen") as worker:
+            worker.return_value.stdin.__enter__.return_value.write = self.jobs.append
+            self.call("claude", "end", self.payload("claude", session_id=session, transcript_path=path))
+            self.call("claude", "save", self.jobs.pop())
+
+    def start(self):
+        """Run a start, then its worker in this process. Return whether there was one."""
+        with patch.object(hook.subprocess, "Popen") as worker:
+            self.context()
+        for call in worker.call_args_list:
+            self.assertEqual(call.args[0][-2:], ["--event", "unsent"])
+            self.call("claude", "unsent", b"")
+        return worker.called
+
+    def test_a_session_that_could_not_be_saved_is_saved_at_the_next_start(self):
+        self.offline()
+        [file] = self.kept()
+        self.assertEqual((file.stat().st_mode & 0o777, self.saved()), (0o600, []))
+        self.assertTrue(self.start())
+        [row] = self.saved()
+        self.assertIn(ONE, row["text"])
+        self.assertEqual((row["status"], self.kept(), file.with_suffix(".saved").read_text()), ("draft", [], "saved"))
+        # Nothing waits, so the next start starts no program.
+        self.assertFalse(self.start())
+
+    def test_without_recall_the_next_save_brings_the_earlier_ones(self):
+        self.offline()
+        self.finish("claude", session_id="s2", transcript_path=self.transcript("claude", claude(THREE + TWO)))
+        self.assertEqual((len(self.saved()), self.kept()), (2, []))
+
+    def test_what_may_not_be_saved_any_more_is_removed(self):
+        rules = self.home / ".second-brain-github" / "sources.json"
+        for change in (lambda: self.config(json.dumps(dict(exclude=["acme"]))),
+                       lambda: self.config(json.dumps(dict(exclude=[str(self.project)]))),
+                       lambda: rules.write_text('{"allow": ["codex:*"]}')):
+            self.offline()
+            change()
+            hook.send_unsent()
+            self.assertEqual(self.kept(), [])
+            self.config("{}")
+            rules.unlink(missing_ok=True)
+        self.offline()
+        with patch.object(hook.guard, "find", lambda text: ONE in text):
+            hook.send_unsent()
+        self.assertEqual((self.kept(), self.saved()), ([], []))
+
+    def test_what_must_not_go_now_waits(self):
+        self.offline()
+        self.hooked("start")
+        hook.send_unsent()
+        self.hooked()
+        for name in ("BRAIN_REPO", "BRAIN_GH_USER"):
+            with patch.dict(os.environ, {name: "user/other"}), patch.object(store, "mutate", side_effect=AssertionError):
+                hook.send_unsent()
+        self.config('{"excluded": []}')
+        hook.send_unsent()
+        self.assertEqual((len(self.kept()), self.saved()), (1, []))
+        # Review was turned on since, so the user decides.
+        self.config('{"review": true}')
+        hook.send_unsent()
+        self.assertEqual((self.kept(), self.saved(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
+
+    def test_it_is_saved_once(self):
+        self.offline()
+        [file] = self.kept()
+        text, real = file.read_text(), store.commit
+
+        def lost(*given):
+            real(*given)
+            raise store.Unconfirmed("GitHub did not respond in time.")
+        with patch.object(store, "commit", lost):
+            hook.send_unsent()
+        self.assertEqual((len(self.saved()), len(self.kept())), (1, 1))
+        # Another start is at work, or a worker of this session.
+        with patch.object(hook, "save", side_effect=AssertionError):
+            with store.locked(self.folder / "unsent"):
+                hook.send_unsent()
+            file.with_suffix(".saved").touch()
+            hook.send_unsent()
+        self.assertNotIn("AssertionError", self.log())
+        file.with_suffix(".saved").unlink()
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+        file.write_text(text)
+        brain.forget(self.saved()[0]["id"])
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+
+    def test_the_number_is_limited_and_a_bad_file_stops_nothing(self):
+        with patch.object(hook, "UNSENT", 2):
+            for number in range(3):
+                self.offline(f"s{number}", f"Session {number} " + ONE + TWO)
+                os.utime(max(self.kept(), key=lambda p: p.stat().st_mtime_ns), (number + 1, number + 1))
+        self.assertEqual([json.loads(f.read_text())["text"].count("Session 0") for f in self.kept()], [0, 0])
+        bad = self.folder / "bad.unsent"
+        bad.write_text("{")
+        os.utime(bad, (0, 0))
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (2, [bad]))
+
+    def test_no_connection_costs_one_try(self):
+        for session in ("s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        with patch.object(store, "mutate", side_effect=store.Offline("no")) as tried:
+            hook.send_unsent()
+        self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
+
+    def test_the_recall_does_not_wait_for_it(self):
+        brain.remember("A note", "acme")
+        self.offline()
+        order = []
+        with patch.object(hook, "start", side_effect=lambda *_: order.append("recall")), \
+                patch.object(hook.subprocess, "Popen", side_effect=lambda *_, **way: order.append(way["start_new_session"])):
+            self.context()
+        self.assertEqual(order, ["recall", True])
+
+
 class FailureTest(HookTest):
     def test_bad_input(self):
         for raw in (b"", b"{", b"[]", b"null", b"\xff\xfe", b"[" * 100_000, b"x" * (hook.INPUT_LIMIT + 1),
@@ -1211,6 +1348,26 @@ class ProcessTest(HookTest):
         self.assertIn("[unreviewed draft] Last messages from a Codex session",
                       json.loads(out)["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.log(), "")
+
+    def test_a_start_recalls_and_saves_what_waited(self):
+        file = self.home / ".claude" / "settings.json"
+        file.parent.mkdir()
+        file.write_text("hook.py --client claude --event end")
+        payload = self.payload("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        gh = (self.bin / "gh").read_text()
+        (self.bin / "gh").write_text("#!/bin/sh\nexit 1\n")
+        self.spawn("claude", "end", payload).communicate(timeout=60)
+        kept = self.home / ".second-brain-github" / "hooks"
+        limit = time.monotonic() + 40
+        while "claude save" not in self.log() and time.monotonic() < limit:
+            time.sleep(0.2)
+        self.assertEqual((len(list(kept.glob("*.unsent"))), self.saved()), (1, []))
+        (self.bin / "gh").write_text(gh)
+        for process in [self.spawn("claude", "start", self.payload("claude")) for _ in range(2)]:
+            self.assertEqual(process.communicate(timeout=60)[1], b"")
+        while list(kept.glob("*.unsent")) and time.monotonic() < limit:
+            time.sleep(0.2)
+        self.assertEqual((len(self.saved()), list(kept.glob("*.unsent"))), (1, []), self.log())
 
     def test_nothing_runs_from_the_workspace(self):
         mark = self.home / "planted-code-ran"

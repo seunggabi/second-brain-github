@@ -131,6 +131,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
 - Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
 - Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
+- A session that capture could not save, for example without a connection, stays on this computer and is saved at the next start, after the same checks. At most 20 wait. See [session hooks](docs/hooks.md#when-saving-fails).
+- `set_status` and `forget` name in `still_deprecated` the older note that the retired one had replaced, and say how to bring it back.
+- `save_digest` refuses unknown keys in `sources` by name, and `recall` no longer says `hybrid` when the search model failed and only words were compared.
 
 ### Changed
 
