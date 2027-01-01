@@ -67,7 +67,15 @@ class DigestTest(DigestCase):
             confirms = (lambda: brain.set_status(made, "active"), lambda: brain.set_status(made, "canonical"),
                         lambda: dashboard.accept(dict(id=made, expected=dict(
                             revision=1, text="Summary of the roof work", project=project))))
-            for confirm in confirms:
+            def client(confirm=confirms[0]):
+                token = store.WRITER.set(store.CLIENT)
+                try:
+                    confirm()
+                finally:
+                    store.WRITER.reset(token)
+
+            # An AI client is not sent to a command that would refuse too.
+            for confirm in (*confirms, client):
                 with self.assertRaisesRegex(ValueError, "cannot be confirmed"):
                     confirm()
             brain.set_status(made, "deprecated")

@@ -3426,6 +3426,11 @@ def project_summary(page):
     expect(toast).to_contain_text("Confirmed.")
     expect(box).not_to_contain_text("(a proposal, not confirmed)")
     expect(box.get_by_role("heading", name="Summary")).to_be_focused()
+    brain.append(source, "three packs")
+    reopen()
+    expect(box).to_contain_text("A source changed or is gone, so recall leaves this digest out.")
+    brain.undo(source)
+    reopen()
     asked, agree = [], [False]
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     commits, count = world.github.commits, alive()
