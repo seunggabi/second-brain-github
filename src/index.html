@@ -897,6 +897,9 @@ function covered() {
   return a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right
 }
 
+// A refused undo stays refused, so it offers no retry.
+const refusal = error => ['invalid', 'trashed', 'gone'].includes(error.kind)
+
 /* Undo from the revision the reader saw, so that a newer change is never reversed by accident. */
 async function undo({id, revision:expected}, pressed, revision = 0) {
   if ($('detail').open && open?.note.id === id && !settled()) return
@@ -909,10 +912,8 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
   } catch (error) {
     if (pressed) pressed.disabled = false
-    // A refused undo stays refused, so show the newer version instead of offering a retry.
-    const refused = ['invalid', 'trashed', 'gone'].includes(error.kind)
-    if ((refused || lost(error)) && unchanged && unchanged()) await view(id)
-    say(failed('changed', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
+    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
+    say(failed('changed', error), !refusal(error) && (() => undo({id, revision:expected}, pressed, revision)))
   }
   await load()
   refocus()
@@ -1167,7 +1168,7 @@ async function captured(given) {
       heading().focus()
       if (accepted === undefined) say(message)
       else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
-      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => revert([{id:accepted.id, revision:accepted.revision, to:0}]))
+      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => unsave(accepted.id, accepted.revision))
       load()
     } catch (error) {
       event.target.disabled = false
@@ -1568,7 +1569,7 @@ function listNotes(message = '') {
   const query = $('query').value.trim(), mode = $('mode').value
   const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('in-kind').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
-  const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
+  const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown || 0) : 30
   list.dataset.key = key
   const filtered = query || $('in-project').value || $('in-tag').value || $('in-kind').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
@@ -2403,7 +2404,7 @@ function addTask(state) {
     text.value = ''
     // Words that the new task does not hold would hide it.
     if (!result.created) say('You already saved this text in this project.')
-    else said(result, `Added to ${STATES[state]} in the project ${project}.`, () => revert([{id:result.id, revision:1, to:0}]))
+    else said(result, `Added to ${STATES[state]} in the project ${project}.`, () => unsave(result.id, 1))
     if (result.created) $('task-words').value = ''
     load()
   }}, el('div', {className:'add'}, text, el('button', {className:'primary', aria:{label:'Add to ' + STATES[state]}}, 'Add')), el('p', {className:'error', role:'alert'}))
@@ -2752,26 +2753,27 @@ const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash'
 // Whether the reader opened or closed a group, by the time it began.
 const unfoldedGroups = new Map()
 
-/* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
-async function revert(items, pressed, action = 'undo_changes') {
+/* Write the undo of a group or of one note. The answer says how to take that back in the same way. saved: the items are one note that was just saved. */
+async function revert(items, pressed, action = 'undo_changes', saved = false) {
   if (pressed) pressed.disabled = true
   say('Undoing…')
   try {
     const made = await write(action, {items, apply:true})
     const [first] = made.kept
     if (made.left) say((made.count ? `${notes(made.count)} changed back. ` : '') + `${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`, () => revert(made.left, null, action))
-    else say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
+    else say((!made.count ? 'Nothing was changed back.' : saved ? 'Moved to trash. Git history also keeps it.' : `${notes(made.count)} changed back.`)
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
       made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
     if (pressed) pressed.disabled = false
-    say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
+    say(failed('changed', error), !refusal(error) && (() => revert(items, null, action, saved)), saved && items[0].id)
   }
   await load()
   // Reads only what load() did not.
   overview(false)
   refocus()
 }
+const unsave = (id, revision) => revert([{id, revision, to:0}], null, 'undo_changes', true)
 
 function aiChanges({groups, more}) {
   if (!groups.length) return [el('div', {className:'empty'}, el('h3', {}, 'No changes by AI tools'),
@@ -4215,7 +4217,7 @@ $('capture').onsubmit = async event => {
   clear()
   // The page can choose the project, so the message names it.
   said(result, result.created ? `Saved. Project: ${result.project}.` : 'You already saved this text in this project.',
-    result.created && upgraded() && (() => revert([{id:result.id, revision:1, to:0}])), result.id)
+    result.created && upgraded() && (() => unsave(result.id, 1)), result.id)
   forgetReceipt()
   stored = result.id
   load()

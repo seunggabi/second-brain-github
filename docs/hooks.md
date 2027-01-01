@@ -86,14 +86,14 @@ If that happens, delete the note again. To keep a project out for good, [leave i
 
 ## When a saved session goes on
 
-What is new in a saved session becomes a note of its own that starts with `Later messages`, when the session ends again. This computer keeps a list of hashes of the messages that it took, so this asks nothing and the first note stays as it is. It holds for Claude Code, Codex, Devin and OpenCode.
+What is new in a saved session becomes a note of its own that starts with `Later messages`, when the session ends again. This computer keeps a list of hashes of the messages that it took, so this asks nothing and the first note stays as it is. It holds for Claude Code, Codex, Cursor, Devin and OpenCode.
 
 - A session that was only opened again makes no note. Less than 100 characters wait until there is more. If the session never goes on, they are not saved.
 - What you discarded or deleted for good is on the list too, so it does not come back. A message with the same words as an earlier one of the session counts as taken.
 - **Forks in Claude Code and Codex** leave out what the other session took, if the transcript names that session. We know the field of Codex from its source code. For Claude Code it was not checked with a real fork. If it is not named, the fork can save the last messages once more.
 - **Devin** names no transcript, so a short new message stays in the `.prompts` file until the next end or for a week. When you exclude its project or folder, the file goes at once.
 - **Scripts** that go on with one session again and again, such as with `--resume`, can make a note for each run with a long prompt. That was not tried. Leave such a project [out](#leave-projects-out) if you do not want them.
-- **Cursor:** a saved session is not captured again. After its end nothing shows in which folder later messages were typed.
+- **Cursor** names no folder in its transcript, so the `stop` after each turn has to go on telling it. The [rules for a Cursor conversation](#sessions-that-move-between-projects) hold for the new turns too: after one turn without its event or in an excluded folder, nothing more of the session is captured, and what was saved or waits stays as it is. A session that an earlier version saved is not captured again, because that version removed the count of its messages.
 - **Sessions saved before this version** have no such list. They are treated as in the next part.
 
 ## When a saved session goes on without its record
@@ -211,7 +211,7 @@ A folder that was deleted counts as unknown. If the last folder of the session w
 A Cursor conversation is saved only if `stop` ran after every message and every event was in the same single project. It is **never** saved after one of these:
 
 - An event in an excluded folder, in a workspace with more than one project, in another project or without a full path of a folder.
-- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done.
+- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done. A `stop` that comes again for the same turn counts once, because Cursor names the turn in `generation_id`. This computer keeps only a hash of it. Without that name a repeated `stop` counts for one new message, as in earlier versions.
 - An earlier message that was changed or removed, for example when you go back and edit it.
 - A transcript that is suddenly in another file, or one that is missing, damaged or larger than 4 MB at the end.
 

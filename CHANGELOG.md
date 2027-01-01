@@ -212,6 +212,8 @@ Intended differences from the first four tools:
 - One moment in which nobody could tell whether a folder is excluded, such as a `hooks.json` that was not valid, no longer ends the capture of a whole Cursor or Devin session. The next event asks again, and nothing is sent until it is sure. (#313)
 - A session that waits for your decision and goes on no longer adds an entry to the list at each end. The new part goes into the open question, and your answer counts only for the text that you saw. (#313)
 - An OpenCode session with very long messages, such as a pasted log, no longer loses the other messages too. (#313)
+- When Cursor sends the event of one turn twice, the second one no longer counts a message from a turn that had no event, which could be in an excluded folder. (#352)
+- A Cursor session that goes on after it was saved, discarded or put to you as a question is captured further, as with the other clients: only its new turns, and only once. (#351)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 - An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The same holds when any folder of a Cursor session is excluded, not only the first one. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
 - A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
@@ -234,6 +236,8 @@ Intended differences from the first four tools:
 - Notes and search results start higher on the page: an empty task box takes one line, the small tools below the search share their rows, and on a phone the filters take less room. After a search the page shows the first result, or that there is none, together with the search field.
 - Enter held down on the Save button of a setting asks a question that was cancelled only once, and a newer notice keeps the focus of somebody who reads the older one.
 - The review of a captured session has a second button, "Save and accept", so that what was read there is not reviewed again. "Save as a draft" stays the first one. The window of a draft offers "Accept" too. After a save the notice names the project and offers "Open it" and "Undo". The box below the form comes when it has more to say or to ask, and stays with the library. The question about a date in a note quotes whole words.
+- The first note in an empty library shows in the list right away, not only after the page is opened again.
+- Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
 
 ### Security
 

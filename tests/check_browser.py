@@ -835,6 +835,50 @@ def first_use(page):
     world.delay = 0
     save(page, "The first note")
     expect(page.locator("#status")).to_have_text("1 memory")
+    expect(article(page, "The first note")).to_be_visible()
+    save(page, "The second note")
+    expect(article(page, "The second note")).to_be_visible()
+    expect(page.locator("#list article")).to_have_count(2)
+
+
+def first_of_each(page):
+    """Every list that starts empty shows what comes first, without a new start of the page."""
+    def empty():
+        world.github = FakeGitHub()
+        page.reload()
+        expect(page.locator("#list")).to_contain_text("Your library is empty")
+    refresh = page.get_by_role("button", name="Refresh", exact=True)
+    empty()
+    as_ai(brain.remember, "Told by an AI client", "home")
+    refresh.click()
+    expect(article(page, "Told by an AI client")).to_be_visible()
+    # The last note goes, and the next one comes: on the same page, and after a new start of it.
+    for text, restart in ("Told by an AI client", False), ("After the trash", True):
+        open_note(page, text)
+        page.get_by_role("button", name="Move to trash").click()
+        expect(page.locator("#list")).to_contain_text("Your library is empty")
+        if restart:
+            page.reload()
+            expect(page.locator("#list")).to_contain_text("Your library is empty")
+        save(page, "After the trash")
+        expect(article(page, "After the trash")).to_be_visible()
+    page.click("nav a[href='#trash']")
+    expect(page.locator("#bin article")).to_have_count(2)
+    page.click("nav a[href='#library']")
+    # A search without a result, and then a note that fits it.
+    empty()
+    page.fill("#query", "zebra")
+    page.click("#filters button")
+    save(page, "The zebra lives in the zoo")
+    expect(article(page, "The zebra lives in the zoo")).to_be_visible()
+    empty()
+    brain.remember("Water the roses", "garden", task=True)
+    draft = brain.remember("Perhaps prune them", "garden", tags=["auto-capture"])["id"]
+    brain.set_status(draft, "draft")
+    refresh.click()
+    expect(page.locator("#needs")).to_contain_text("Perhaps prune them")
+    page.click("nav a[href='#tasks']")
+    expect(page.locator(".card").filter(has_text="Water the roses")).to_be_visible()
 
 
 def theme(page):
@@ -1175,7 +1219,7 @@ def accept_captured(page):
     page.locator("#captured li[data-key=three] button.save").nth(1).click()
     expect(toast).to_contain_text("Saved and accepted.")
     toast.get_by_role("button", name="Undo").click()
-    expect(toast).to_contain_text("1 memory changed back.")
+    expect(toast).to_contain_text("Moved to trash.")
     assert note_with("gutter of three").get("deleted_at")
     page.locator("#captured button.save").first.click()
     expect(toast).to_contain_text("Saved as a draft.")
@@ -1238,9 +1282,19 @@ def one_review(page):
     expect(page.locator("#detail")).to_be_hidden()
     save(page, "Zinc pipes do not")
     expect(toast).to_contain_text("Saved. Project: garden.")
+    # A failed Undo can be tried again from the same message.
+    world.offline = True
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("GitHub could not be reached")
+    expect(buttons).to_have_text(["Open it", "Undo", "Dismiss"])
+    world.offline = False
+    assert not note_with("Zinc pipes do not").get("deleted_at")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Moved to trash.")
+    assert note_with("Zinc pipes do not").get("deleted_at")
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("1 memory changed back.")
-    assert note_with("Zinc pipes do not").get("deleted_at")
+    assert not note_with("Zinc pipes do not").get("deleted_at")
     save(page, "Meet the painter on 2099-03-04")
     expect(box).to_contain_text("It names a date, but has no due date.")
     expect(box).not_to_contain_text("garden")
@@ -6729,7 +6783,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               results_in_view=results_in_view, outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
-              first_use=first_use, theme=theme, layout=layout)
+              first_use=first_use, first_of_each=first_of_each, theme=theme, layout=layout)
 
 
 # Only Chromium has a CDP session.
