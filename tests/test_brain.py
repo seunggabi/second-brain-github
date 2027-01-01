@@ -972,6 +972,29 @@ class LifecycleTest(RepositoryTest):
         brain.set_status(gone, "deprecated")
         self.assertNotIn(gone, found("2023-05-01"))
 
+    def test_a_past_day_leaves_out_what_somebody_deprecated(self):
+        names = iter(range(20))
+
+        def replaced(*before, after=()):
+            n = next(names)
+            old = brain.remember(f"The office pass {n}", project="p", valid_until="2024")["id"]
+            new = brain.remember(f"A new pass {n}", project="p")["id"]
+            for step in before:
+                step(old)
+            brain.link(new, old, "supersedes")
+            for step in after:
+                step(old)
+            return old in {r["id"] for r in brain.recall("pass", 20, as_of="2023-05-01")["results"]}
+        wrong = lambda key: brain.set_status(key, "deprecated")
+        edited = lambda key: brain.update(key, tags=["office"])
+        self.assertFalse(replaced(wrong))
+        self.assertFalse(replaced(after=[wrong]))
+        self.assertFalse(replaced(after=[wrong, edited]))
+        self.assertTrue(replaced())
+        self.assertTrue(replaced(after=[edited]))
+        self.assertTrue(replaced(after=[edited, brain.undo]))
+        self.assertTrue(replaced(after=[wrong, brain.undo]))
+
     def test_validity(self):
         brain.remember("lived in Boston", valid_from="2018", valid_until="2020-06")
         find = lambda on: len(brain.recall("boston", as_of=on)["results"])

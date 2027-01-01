@@ -178,6 +178,7 @@ Intended differences from the first four tools:
 - Validation messages are different.
 - An OpenCode session that goes on after it was saved no longer drops what came later: it goes into a second note that starts with `Later messages`.
 - A note that you kept from **Needs a look** or with `keep` stays kept after an undo of a later change, a restore from the trash and more changes than the history holds.
+- `recall` with `as_of` no longer returns a replaced note that you also deprecated.
 
 ### Security
 
