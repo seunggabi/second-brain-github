@@ -262,15 +262,21 @@ def searched(rows, query, project, mode, **more):
         return *brain.search(rows, query, project, "keyword", **more), True
 
 
+# What the list leaves out. A decision with an outcome is no finished task here.
+LEAVES_OUT = dict(no_tasks=lambda r: brain.digests.kind_of(r) == "task",
+                  no_done=lambda r: brain.digests.kind_of(r) == "task" and r["task"] == "done")
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on, kept = store.load(), brain.today(), trash.days()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     # A page that was opened before an update sends no kind.
-    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS)))
+    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS), *LEAVES_OUT))
+    fits = (lambda r: not LEAVES_OUT[kind](r)) if kind in LEAVES_OUT else lambda r: brain.of_kind(r, kind)
     wanted, query, parts, wrong = narrow(
-        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and brain.of_kind(r, kind)], query)
+        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and fits(r)], query)
     # As in organize.find_memories: an archived project shows only when it is named.
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):

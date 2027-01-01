@@ -329,6 +329,30 @@ class NumbersTest(OverviewTest):
         self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": made})
         self.github.commits += 1
 
+    def test_tags_with_many_notes_and_no_digest(self):
+        found = lambda project="": [(t["project"], t["tag"], t["memories"]) for t in overview.statistics(store.load(), project)["without_digest"]]
+        for project in ("a", "b", "shut"):
+            for n in range(overview.MANY):
+                brain.remember(f"{project} {n}", project, tags=["roof", "sync:x", "decision", *(["few"] if n else [])])
+        organize.set_project("shut", archived=True, apply=True)
+        both = [(p, "roof", overview.MANY) for p in ("a", "b")]
+        self.assertEqual((found(), found("a"), found("shut")), (both, both[:1], [("shut", "roof", overview.MANY)]))
+        with patch("hook.project_exclusion", side_effect=lambda name: {name == "b"}):
+            self.assertEqual((found(), found("b")), (both[:1], []))
+        # A digest of the whole project is none of the tag. One that still waits for a yes is.
+        for tag, left in (("", both), ("roof", both[1:])):
+            part = brain.digest("a", tag)
+            brain.save_digest("a", "About " + tag, part["start"], part["end"], [brain.Source(id=s["id"], revision=s["revision"]) for s in part["sources"]], tag)
+            self.assertEqual(found(), left)
+
+    def test_statistics_have_the_figures_of_the_recalled_list(self):
+        old, new = (brain.remember(t, "a")["id"] for t in ("tea old", "tea new"))
+        brain.link(new, old, "supersedes")
+        store.recalls_path().write_text(json.dumps(dict(counts={new: 3})))
+        for project, figures in (("", (3, 1)), ("a", (3, 1)), ("b", (0, 0))):
+            for found in (overview.statistics(store.load(), project), brain.most_recalled(project=project)):
+                self.assertEqual((found["recalls"], found["replaced"]), figures)
+
     def test_notes_by_day_and_source(self):
         for text, days, more in (("typed", 0, {}), ("typed too", 0, {}), ("captured", 1, dict(tags=["auto-capture"])),
                                  ("vault", 1, dict(source="obsidian/x.md")), ("named", 29, dict(source="a book")), ("old", 400, {})):

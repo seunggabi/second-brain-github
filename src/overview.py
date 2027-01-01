@@ -294,6 +294,8 @@ def undo_changes(items, apply=False, reason="", most=NOTES):
 SOURCES = ("Saved directly", "Session capture", "Imported", "Summaries and other sources")
 PERIODS = dict(days=30, weeks=12, months=12)
 TOP, TOP_TAGS = 5, 10
+# So many notes with one tag in one project are worth a digest.
+MANY = 10
 
 
 def source_of(row):
@@ -333,6 +335,24 @@ def bins(period, on):
     return [(start - timedelta(days=step * n)).isoformat() for n in range(count - 1, -2, -1)]
 
 
+def subject(tag):
+    """The tags of a connected source name the source and not a subject."""
+    return not digest.RESERVED.match(organize.fold(tag)) and not tag.startswith("sync:")
+
+
+def without_digest(snapshot, rows, project):
+    """Return the tags with many notes and no digest, the most first. A digest is about the main project of its notes."""
+    closed = set() if project else {name for name, item in brain.about_projects(snapshot).items() if item["archived"]}
+    wanted = {store.composed(project)} if project else {r["project"] for r in rows} - closed
+    counts = Counter((r["project"], t) for r in rows if r["project"] in wanted and r["status"] not in ("draft", "deprecated")
+                     and not digest.is_digest(r) for t in r["tags"] if subject(t))
+    # One that waits for a yes counts too.
+    done = {(r["project"], t) for r in digest.kept(snapshot) if digest.is_digest(r) and r["status"] != "deprecated"
+            and digest.MARK.fullmatch(r["source"])[1] for t in r["tags"]}
+    return [dict(project=p, tag=t, memories=n) for (p, t), n in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+            if n >= MANY and (p, t) not in done][:TOP_TAGS]
+
+
 def statistics(snapshot, project="", period="days"):
     """Count notes by the day they were made and by source, and links by type. Only notes that recall may find count."""
     if period not in PERIODS:
@@ -350,9 +370,10 @@ def statistics(snapshot, project="", period="days"):
     ends = Counter(end for source, target, _ in links for end in (source, target))
     return dict(total=len(notes), before=before, sources=SOURCES, bins=[dict(start=s, counts=c) for s, c in zip(starts, counts)],
                 projects=len({p for r in notes.values() for p in brain.projects_of(r)}), open_tasks=sum(bool(r.get("task")) and r["task"] != "done" for r in notes.values()),
-                # The tags of a connected source name the source and not a subject.
+                **brain.recall_figures(snapshot, notes.values(), activity.recalled(store.recalls_path())),
+                without_digest=without_digest(snapshot, notes.values(), project),
                 tags=[dict(tag=t, memories=n) for t, n in sorted(Counter(
-                    t for r in notes.values() for t in r["tags"] if not digest.RESERVED.match(organize.fold(t)) and not t.startswith("sync:")
+                    t for r in notes.values() for t in r["tags"] if subject(t)
                 ).items(), key=lambda pair: (-pair[1], pair[0]))[:TOP_TAGS]],
                 connected=connected(notes.values()),
                 links=dict(Counter(kind for _, _, kind in links).most_common()), unlinked=len(notes) - len(ends),

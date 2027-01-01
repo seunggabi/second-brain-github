@@ -593,7 +593,7 @@ The history does not know everything:
 .venv/bin/python src/cli.py recalled --on
 ```
 
-Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. `--off` stops counting and deletes the counts.
+Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. The answer also holds `recalls`, the sum for all notes that the list may name, and `replaced`, how many of them a newer note replaced. `--off` stops counting and deletes the counts.
 
 ## Privacy scan
 

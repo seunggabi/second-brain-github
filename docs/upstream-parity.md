@@ -183,7 +183,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/stats/activity` | replaced | `overview.statistics`: new notes by source for 30 days, 12 weeks or 12 months, in the Overview |
 | `/stats/graph` | replaced | `overview.statistics` counts links by type and notes without a link. `organize.check_links` lists broken links |
 | `/stats/night` | partial | `maintenance.py` counts once a day what waits and what is new, if you schedule it. **This week** shows the result. It writes no links, digests or insights |
-| `/stats/recalled` | implemented | `GET /stats/recalled`, `recalled` in `cli.py`, and **Most recalled** in the Overview. Counted on this computer only |
+| `/stats/recalled` | implemented | `GET /stats/recalled`, `recalled` in `cli.py`, and **Most recalled** in the Overview, with the number of all recalls and of replaced notes. Counted on this computer only |
 | `/team/activity` | missing | - |
 | `/team/me` | missing | - |
 | `/team/me/default-share` | missing | - |
@@ -335,7 +335,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | implemented | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot, and an empty slot sets the tags of a new note. The capsule of a project is under **Settings** |
+| `board.js` | implemented | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags, tags without a digest, recalls, replaced notes and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot, and an empty slot sets the tags of a new note. The capsule of a project is under **Settings** |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`). An address ends before the punctuation or the Korean particle behind it and keeps its brackets |

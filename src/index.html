@@ -310,7 +310,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
 <select id="in-tag" aria-label="Tag" data-v2><option value="">All tags</option></select>
 <select id="in-kind" aria-label="Kind" data-v2>
-<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="event">Events</option><option value="fact">Lasting facts</option><option value="note">Other notes</option>
+<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="event">Events</option><option value="fact">Lasting facts</option><option value="note">Other notes</option><option value="no_tasks">All but tasks</option><option value="no_done">All but done tasks</option>
 </select>
 <select id="mode" aria-label="Search by">
 <option value="hybrid">Best match</option><option value="semantic">Meaning</option><option value="keyword">Exact words</option>
@@ -1047,6 +1047,13 @@ function queue() {
     }))))
 }
 
+/* Say why a part of the settings is empty. */
+function unreadable(box, error, again) {
+  const pressed = box.contains(document.activeElement)
+  box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', data ? () => again() : load))
+  if (pressed) box.lastElementChild.focus()
+}
+
 /* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
 async function captured(given) {
   const box = $('captured'), rules = $('capture-settings')
@@ -1056,7 +1063,11 @@ async function captured(given) {
   let found
   // An answer that was asked for before a change must not take the change back.
   const turn = box.turn = (box.turn || 0) + 1
-  try { found = given || await request('captures') } catch { return }
+  try { found = given || await request('captures') } catch (error) {
+    // What was read before stays.
+    if (box.turn === turn && !box.key) unreadable(rules, error, captured)
+    return
+  }
   if (box.turn !== turn) return
   if (typing()) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
@@ -1120,10 +1131,8 @@ async function proposed(given) {
   const turn = box.turn = (box.turn || 0) + 1
   try { found = given || await request('proposals') } catch (error) {
     // What was read before stays.
-    if (box.turn !== turn || box.key) return
-    const pressed = rules.contains(document.activeElement)
-    rules.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', data ? () => proposed() : load))
-    return pressed && rules.lastElementChild.focus()
+    if (box.turn === turn && !box.key) unreadable(rules, error, proposed)
+    return
   }
   if (box.turn !== turn) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
@@ -1333,7 +1342,7 @@ async function load(message = '') {
     keep(() => $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
       data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load))))
     $('status').textContent = data ? 'Not updated.' : 'Your notes are not loaded yet.'
-    if (!data) proposed()
+    if (!data) { proposed(); preferred(); captured() }
   } finally {
     if (mine === turn) $('list').ariaBusy = 'false'
   }
@@ -2394,14 +2403,18 @@ const SETTING_WARNINGS = {
 const agreed = (name, {target}) => target.checked || confirm(SETTING_WARNINGS[name]()) || !(target.checked = true)
 
 async function preferred(given) {
-  const box = $('all-settings')
+  const box = $('all-settings'), drawn = () => box.querySelector('form')
   let found
   // Text that is being typed is not replaced by a refresh.
-  if (!given && box.contains(document.activeElement)) return
-  try { found = given || await request('settings') } catch { return }
+  if (!given && drawn() && box.contains(document.activeElement)) return
+  try { found = given || await request('settings') } catch (error) {
+    if (!drawn()) unreadable(box, error, preferred)
+    return
+  }
   const key = JSON.stringify(found)
   if (box.key === key) return
   box.key = key
+  const pressed = !drawn() && box.contains(document.activeElement)
   box.replaceChildren(...found.map(setting => {
     const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
     const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
@@ -2440,6 +2453,7 @@ async function preferred(given) {
       whole ? el('p', {className:'hint'}, 'An entry holds a comma, so change this list on the command line:', el('code', {}, ` cli.py settings ${name} --add ENTRY --remove ENTRY`))
         : el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
   }))
+  if (pressed) box.querySelector('input').focus()
 }
 
 $('updates').onchange = event => {
@@ -2836,7 +2850,7 @@ const recalled = ({counting, notes: rows}) => [!counting ? el('p', {}, 'Counting
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
-function numbers({total, before, sources, bins, projects, open_tasks, tags, links, unlinked, most_linked, connected}) {
+function numbers({total, before, sources, bins, projects, open_tasks, tags, links, unlinked, most_linked, connected, recalls, replaced, without_digest}) {
   sources = sources.map(worded)
   const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
@@ -2850,7 +2864,7 @@ function numbers({total, before, sources, bins, projects, open_tasks, tags, link
     bins.map(b => el('tr', {}, el('th', {scope:'row'}, day(b)), [...b.counts, sum(b.counts), all += sum(b.counts)].map(n => el('td', {}, String(n))))))))
   const readout = el('small', {}, 'Point at a bar to read it.')
   return [el('dl', {className:'figures'}, figure(total, total === 1 ? 'Memory' : 'Memories'), figure(made, 'New, ' + PERIODS[period].toLowerCase()), figure(projects, projects === 1 ? 'Project' : 'Projects'), figure(open_tasks, open_tasks === 1 ? 'Open task' : 'Open tasks'),
-      figure(sum(Object.values(links)), 'Links')),
+      figure(sum(Object.values(links)), 'Links'), recalls !== null && figure(recalls, 'Recalls on this computer'), figure(replaced, 'Replaced by newer notes')),
     el('h3', {}, 'New memories'), el('div', {className:'fields'}, el('label', {}, 'Period', pick)),
     ...made ? [el('ul', {className:'key', aria:{label:'Colors'}}, used.map(([name, i]) => el('li', {}, draw('svg', {viewBox:'0 0 12 12', 'aria-hidden':'true'}, draw('rect', {width:12, height:12, rx:3, class:'s' + i})), name))),
       bars(bins, b => sum(b.counts), said, readout), readout] : [el('p', {}, 'Nothing new in this period.')],
@@ -2860,6 +2874,8 @@ function numbers({total, before, sources, bins, projects, open_tasks, tags, link
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
     most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item({...n, text:n.text.split('\n')[0]}), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
     el('h3', {}, 'Top tags'), el('p', {}, tags.map(t => `${t.tag}: ${t.memories}`).join(' · ') || 'No tags yet.'),
+    el('h3', {}, 'Many notes and no digest'), without_digest.length ? el('ul', {}, without_digest.map(t => el('li', {}, `#${t.tag} · ${t.project}: ${notes(t.memories)}`)))
+      : el('p', {}, 'No tag in a project has 10 notes or more and no digest.'), without_digest.length > 0 && el('p', {className:'hint'}, 'Ask an AI client for a digest of one of these tags in its project.'),
     el('h3', {}, 'Connected sources'), connected.length ? el('ul', {}, connected.map(c => el('li', {}, `${worded(c.name)}: ${notes(c.memories)}, the newest from ${show(c.last)}`))) : el('p', {}, 'No notes came from another source yet.'),
     el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
 }
@@ -3898,6 +3914,12 @@ function route() {
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
   overview()
   capsule()
+  // The first load asks for these itself. What it could not read is asked for again.
+  if (turn && name === 'settings') {
+    if (!$('all-settings').querySelector('form')) preferred()
+    if (!$('captured').key) captured()
+    if (!$('proposals').key) proposed()
+  }
 }
 
 function emptied() {

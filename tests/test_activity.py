@@ -120,7 +120,7 @@ class RecalledTest(RepositoryTest):
     def test_can_be_turned_off(self):
         brain.remember("tea")
         self.recall()
-        self.assertEqual(cli.run("recalled", dict(limit=5, project="", off=True, on=False), False), dict(counting=False, notes=[]))
+        self.assertEqual(cli.run("recalled", dict(limit=5, project="", off=True, on=False), False), dict(counting=False, recalls=None, replaced=0, notes=[]))
         self.recall()
         self.assertEqual(json.loads(store.recalls_path().read_text()), dict(off=True))
         self.assertTrue(cli.run("recalled", dict(limit=5, project="", off=False, on=True), False)["counting"])
@@ -140,6 +140,25 @@ class RecalledTest(RepositoryTest):
             self.assertEqual(self.counts(), {"tea open": 1})
             self.assertEqual(self.counts(project="shut"), {"tea shut": 1})
         self.assertEqual(len(json.loads(store.recalls_path().read_text())["counts"]), 2)
+
+    def test_figures_count_only_what_the_list_may_name(self):
+        """Recalls and replaced notes are counted for every note that the list may name, also beyond its limit."""
+        figures = lambda **more: [brain.most_recalled(1, **more)[k] for k in ("recalls", "replaced")]
+        for project in ("open", "secret", "shut"):
+            old, new = (brain.remember(f"tea {n} {project}", project)["id"] for n in ("old", "new"))
+            brain.link(new, old, "supersedes")
+        # Replaced by nothing, only out of use.
+        brain.set_status(brain.remember("tea bags", "open")["id"], "deprecated")
+        gone = brain.remember("tea gone", "open")["id"]
+        store.recalls_path().write_text(json.dumps(dict(counts={k: 1 for k in store.load().entries})))
+        brain.forget(gone)
+        self.assertEqual((figures(), figures(project="open")), ([7, 3], [3, 1]))
+        organize.set_project("shut", archived=True, apply=True)
+        with patch("hook.project_exclusion", side_effect=lambda name: {name == "secret"}):
+            self.assertEqual((figures(), figures(project="secret")), ([3, 1], [0, 0]))
+        held = next(r["id"] for r in store.load().entries.values() if r["text"] == "tea old open")
+        with patch.object(brain.digests, "is_held", lambda row: row["id"] == held):
+            self.assertEqual(figures(project="open"), [2, 0])
 
     def test_a_recall_never_fails_because_of_the_count(self):
         brain.remember("tea")
