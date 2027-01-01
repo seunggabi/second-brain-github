@@ -1342,10 +1342,11 @@ class UnsentTest(HookTest):
                     self.offline(way) if way == "end" else self.call("claude", "unsent", b"")
                 self.config("{}")
                 self.assertEqual(len(hook.waiting()), 1)
-                # A kill leaves the claim too, and a copy that waits.
                 [review] = self.folder.glob("*.review")
-                review.with_suffix(".unsent").write_text(json.dumps(dict(
-                    json.loads(review.read_text("utf-8")), folders=[str(self.project)], **hook.destination())))
+                # A kill at the end of a session can leave a copy that waits too.
+                if way == "end":
+                    review.with_suffix(".unsent").write_text(json.dumps(dict(
+                        json.loads(review.read_text("utf-8")), folders=[str(self.project)], **hook.destination())))
                 path = self.transcript("claude", claude(ONE + TWO), name=f"{way}.jsonl")
                 self.finish("claude", session_id=way, transcript_path=path)
                 hook.send_unsent()
