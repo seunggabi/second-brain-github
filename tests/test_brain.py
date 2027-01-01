@@ -112,7 +112,7 @@ class FakeGitHub:
                 return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, defaultBranchRef=dict(name="main"), ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
-                          headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
+                          headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt=p.get("createdAt") or f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
                           changedFiles=sum(self.trees[p["base"]].get(f) != t for f, t in self.trees[self.refs[p["headRefName"]]].items()),
                           **since(p))
                      for p in reversed(self.pulls) if p["state"] == "OPEN"]
@@ -148,7 +148,7 @@ class FakeGitHub:
             number, first = len(self.pulls) + 1, self.refs[data["headRefName"]]
             base = next(oid for oid in reversed(self.trees) if oid.startswith("head"))
             self.pulls.append(dict(id=f"P{number}", number=number, state="OPEN", title=data["title"], body=data["body"],
-                                   headRefName=data["headRefName"], base=base, first=first))
+                                   headRefName=data["headRefName"], base=base, first=first, createdAt=f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"))
             answer = dict(pullRequest=dict(id=f"P{number}", number=number, headRefOid=first))
         elif action == "mergePullRequest":
             tip, base = self.trees[self.refs[pull["headRefName"]]], self.trees[pull["base"]]
