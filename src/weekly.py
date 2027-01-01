@@ -12,7 +12,7 @@ import activity
 import brain
 import dates
 import digest
-import hook
+import excluded
 import links as proposed_links
 import maintenance
 import memo
@@ -132,12 +132,12 @@ def older(snapshot, rows, on):
     rows = [r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
             and not store.from_others(r) and brain.is_current(r, on) and "" < digest.changed_on(r) < before]
     closed, about = {}, brain.about_projects(snapshot)
-    with hook.read_once():
+    with excluded.read_once():
         for row in sorted(rows, key=lambda r: key(monday, r["id"])):
             for name in brain.projects_of(row):
                 if name not in closed:
                     try:
-                        closed[name] = hook.left_out(name, about)
+                        closed[name] = excluded.left_out(name, about)
                     except (RuntimeError, OSError):
                         # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
                         return None

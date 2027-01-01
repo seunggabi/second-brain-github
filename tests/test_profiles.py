@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SHOW = """import json, profiles, store, hook
+SHOW = """import json, profiles, store, hook, excluded
 print(json.dumps([profiles.PROBLEM, *(str(f()) for f in (store.repository, lambda: store.cache_path(store.repository()),
-      hook.home, lambda: sorted(hook.settings()[0])))]))"""
+      hook.home, lambda: sorted(excluded.settings()[0])))]))"""
 SAVE = """import contextlib, os, sys, unittest.mock as mock
 import brain, limits, store
 from tests.test_brain import FakeGitHub
@@ -91,7 +91,7 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
         shared = self.base / "hooks.json"
         shared.write_text('{"exclude": ["both"], "review": true}')
-        change = "import json, hook; hook.configure(exclude='mine'); print(json.dumps(hook.raw_settings()))"
+        change = "import json, hook, excluded; excluded.configure(exclude='mine'); print(json.dumps(excluded.raw_settings()))"
         done = self.run_python("-c", change, BRAIN_PROFILE="work")
         self.assertEqual(json.loads(done.stdout), {"exclude": ["both", "mine"], "review": True}, done.stderr)
         self.assertEqual(json.loads(shared.read_text()), {"exclude": ["both"], "review": True})
@@ -102,38 +102,38 @@ class ProfileTest(unittest.TestCase):
         shared.write_text('{"exclude": ["both"]}')
 
         def run(change="None"):
-            done = self.run_python("-c", f"import json, hook; {change}; print(json.dumps([hook.raw_settings(), sorted(hook.settings()[0])]))", BRAIN_PROFILE="work")
+            done = self.run_python("-c", f"import json, hook, excluded; {change}; print(json.dumps([excluded.raw_settings(), sorted(excluded.settings()[0])]))", BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return json.loads(done.stdout)
         def run_text(code):
             return self.run_python("-c", code, BRAIN_PROFILE="work").stdout.strip()
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         shared.write_text('{"exclude": ["both", "later"]}')
         self.assertEqual(run(), [dict(exclude=["both", "later"], review=True), ["both", "later"]])
         # What the user takes out here stays out, also when the shared list grows again.
-        self.assertEqual(run("hook.configure(include='later')")[1], ["both"])
+        self.assertEqual(run("excluded.configure(include='later')")[1], ["both"])
         shared.write_text('{"exclude": ["both", "later", "last"]}')
-        self.assertEqual(run("hook.configure(exclude='mine')")[1], ["both", "last", "mine"])
+        self.assertEqual(run("excluded.configure(exclude='mine')")[1], ["both", "last", "mine"])
         for broken in ("{", '{"exclude": "last"}'):
             shared.write_text(broken)
-            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import excluded; excluded.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr)
         # A record that is left from a list of the profile which the user deleted does not take anything out.
         shared.write_text('{"exclude": ["both", "last"]}')
         (self.base / "profiles/work/hooks.json").unlink()
         shared.rename(self.base / "away")
-        run("hook.configure(review=False)")
+        run("excluded.configure(review=False)")
         (self.base / "away").rename(shared)
         self.assertEqual(run()[1], ["both", "last"])
-        run("hook.configure(exclude='mine')")
+        run("excluded.configure(exclude='mine')")
         # A shared file that is away during a change does not bring back what was taken out.
         shared.write_text('{"exclude": ["both", "last"]}')
-        run("hook.configure(include='last')")
+        run("excluded.configure(include='last')")
         shared.rename(self.base / "away")
-        run("hook.configure(review=False)")
+        run("excluded.configure(review=False)")
         (self.base / "away").rename(shared)
         self.assertEqual(run()[1], ["both", "mine"])
-        run("hook.configure(exclude='last')")
+        run("excluded.configure(exclude='last')")
         # Another key that is wrong does not stop a profile while the whole list of exclusions can be read.
         shared.write_text('{"exclude": ["both", "last", "new"], "review": "yes", "projects": []}')
         self.assertEqual(run()[1], ["both", "last", "mine", "new"])
@@ -145,7 +145,7 @@ class ProfileTest(unittest.TestCase):
         for unsure in ('{"exclude": ["both"], "exlude": ["secret"]}', '{"exclude": ["both"], "exclude": []}',
                        '{"exclude": ["a*"], "review": 1}', '{"review": 1}'):
             shared.write_text(unsure)
-            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import excluded; excluded.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr, unsure)
         # The command and the page name the shared file, and a session of the client goes on without a recall.
         shared.write_text("{")
@@ -158,14 +158,14 @@ except ValueError as error: print(json.dumps([dashboard.captures()["problem"], s
         self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
         # A wrong entry in the shared list itself closes too, and the file is named.
         shared.write_text('{"exclude": ["a*"]}')
-        done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+        done = self.run_python("-c", "import excluded; excluded.settings()", BRAIN_PROFILE="work")
         self.assertIn(f"The shared file {shared} is not valid", done.stderr)
         # An AI client gets neither the path, which holds the name of the account, nor the profile. The user gets both.
         shared.write_text("{")
-        done = self.run_python("-c", """import json, hook, organize, store
+        done = self.run_python("-c", """import json, hook, organize, store, excluded
 def told():
     found = []
-    for ask in (hook.settings, lambda: organize.excluded({"a"})):
+    for ask in (excluded.settings, lambda: organize.excluded({"a"})):
         try: ask()
         except (RuntimeError, ValueError) as error: found.append(str(error))
     return found
@@ -184,30 +184,30 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         (self.base / "profiles/work/hooks.shared.json").unlink()
         (self.base / "profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
         self.assertEqual(run()[1], ["both", "mine"])
-        self.assertEqual(run("hook.configure(include='both')")[1], ["mine"])
+        self.assertEqual(run("excluded.configure(include='both')")[1], ["mine"])
         self.assertEqual(run()[1], ["mine"])
         # A file that somebody wrote by hand takes nothing out, whatever the record of the file before it says.
         shared.write_text('{"exclude": ["both"]}')
-        run("hook.configure(include='both')")
+        run("excluded.configure(include='both')")
         own, record = self.base / "profiles/work/hooks.json", self.base / "profiles/work/hooks.shared.json"
         own.unlink()
         own.write_text('{"exclude": ["mine"]}')
         self.assertEqual(run()[1], ["both", "mine"])
         # Also not when the shared file is away during the next change.
         shared.rename(self.base / "away")
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         (self.base / "away").rename(shared)
         self.assertEqual(run()[1], ["both", "mine"])
         # The page, the settings, doctor and the log then say why it counts again.
-        told = "import hook; print(hook.shared_note())"
-        run("hook.configure(include='both')")
+        told = "import excluded; print(excluded.shared_note())"
+        run("excluded.configure(include='both')")
         self.assertEqual(run_text(told), "")
         own.write_text('{"exclude": ["mine", "more"]}')
         self.assertIn(f"The shared file {shared} has excluded what you had taken out of the profile work", run_text(told))
-        run("hook.configure(include='both'); hook.configure(include='more')")
+        run("excluded.configure(include='both'); excluded.configure(include='more')")
         self.assertEqual(run_text(told), "")
         # The record of the version before names no file, so it takes nothing out, and that is said.
-        run("hook.configure(include='both')")
+        run("excluded.configure(include='both')")
         record.write_text('["both"]')
         self.assertEqual(run()[1], ["both", "mine"])
         self.assertIn("what you had taken out", run_text(told))
@@ -220,9 +220,9 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         self.assertEqual(run_text(told), "")
         # A damaged list of the profile allows nothing, also when the shared one is fine.
         (self.base / "profiles/work/hooks.json").write_text("{")
-        done = self.run_python("-c", """import json, brain, dashboard, hook, organize
+        done = self.run_python("-c", """import json, brain, dashboard, hook, organize, excluded
 found = [brain.lost_exclusion("a", "b")["exclusion"], dashboard.captures()["problem"]]
-for ask in (hook.settings, lambda: organize.excluded({"a"})):
+for ask in (excluded.settings, lambda: organize.excluded({"a"})):
     try: ask()
     except (RuntimeError, ValueError) as error: found.append(str(error))
 print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
@@ -233,12 +233,12 @@ print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         shared = self.base / "hooks.json"
 
         def run(code):
-            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import json, hook, excluded; " + code, BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout
         # A record is left from a list which the user deleted, and the shared file is away while the next one is written.
         shared.write_text('{"exclude": ["both"]}')
-        run("hook.configure(include='both')")
+        run("excluded.configure(include='both')")
         (self.base / "profiles/work/hooks.json").unlink()
         shared.rename(self.base / "away")
         run("""
@@ -248,10 +248,10 @@ def replace(*given):
     if len(calls) == 2: raise OSError
     real(*given)
 hook.replace = replace
-try: hook.configure(review=True)
+try: excluded.configure(review=True)
 except OSError: pass""")
         (self.base / "away").rename(shared)
-        self.assertEqual(json.loads(run("print(json.dumps(sorted(hook.settings()[0])))")), ["both"])
+        self.assertEqual(json.loads(run("print(json.dumps(sorted(excluded.settings()[0])))")), ["both"])
 
     def test_what_waits_stays_while_an_exclusion_counts_only_in_doubt(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
@@ -259,10 +259,10 @@ except OSError: pass""")
         shared.write_text('{"exclude": ["a"]}')
 
         def run(code):
-            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+            done = self.run_python("-c", "import json, hook, excluded; " + code, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
-        run("hook.configure(include='a')")
+        run("excluded.configure(include='a')")
         # The record of the version before.
         (self.base / "profiles/work/hooks.shared.json").write_text('["a"]')
         kept.mkdir(exist_ok=True)
@@ -273,11 +273,11 @@ except OSError: pass""")
         send = f"import pathlib; file = pathlib.Path({str(unsent)!r}); print(hook.may_send(file, json.loads(file.read_text())))"
         self.assertEqual(run(send), "None")
         # Another change does not turn the doubt into a decision.
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         run("hook.discard_excluded()")
         self.assertEqual((run(send), unsent.exists(), review.exists()), ("None", True, True))
         # The user excludes it in the program.
-        run("hook.configure(exclude='a'); hook.discard_excluded()")
+        run("excluded.configure(exclude='a'); hook.discard_excluded()")
         self.assertEqual((unsent.exists(), review.exists()), (False, False))
 
     def test_a_write_during_a_read_leaves_nothing_out(self):
@@ -286,19 +286,19 @@ except OSError: pass""")
         own = self.base / "profiles/work/hooks.json"
 
         def run(code):
-            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import json, hook, excluded; " + code, BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
         own.write_text('{"exclude": ["mine"]}')
         # Another program writes after this one read hooks.json and before it reads the record.
         self.assertIn("both", run("""
-real = hook.copied_record
+real = excluded.copied_record
 def late():
-    hook.copied_record = real
-    hook.configure(review=True)
+    excluded.copied_record = real
+    excluded.configure(review=True)
     return real()
-hook.copied_record = late
-print(hook.raw_settings()["exclude"])"""))
+excluded.copied_record = late
+print(excluded.raw_settings()["exclude"])"""))
 
     def test_a_damaged_record_leaves_nothing_out(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
@@ -306,11 +306,11 @@ print(hook.raw_settings()["exclude"])"""))
         (self.base / "profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
 
         def run(code):
-            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import json, hook, excluded; " + code, BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
         (self.base / "profiles/work/hooks.shared.json").write_text('{"hooks": "q", "shared": [["a"]], "doubt": [{}]}')
-        self.assertIn("both", run("hook.shared_note(); hook.doubted(); print(hook.raw_settings()['exclude'])"))
+        self.assertIn("both", run("excluded.shared_note(); excluded.doubted(); print(excluded.raw_settings()['exclude'])"))
 
     def test_a_cursor_or_devin_session_in_a_folder_left_out_in_doubt_keeps_what_waits(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
@@ -321,7 +321,7 @@ print(hook.raw_settings()["exclude"])"""))
             done = self.run_python(*arguments, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes", DEVIN_PROJECT_DIR=str(self.home / "a"), **given)
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
-        run("-c", "import hook; hook.configure(include='a')")
+        run("-c", "import excluded; excluded.configure(include='a')")
         for client in ("cursor", "devin"):
             with self.subTest(client):
                 # The record of the version before, so the exclusion counts again only in doubt.
@@ -339,9 +339,9 @@ print(hook.raw_settings()["exclude"])"""))
                     return file.exists()
                 self.assertTrue(end())
                 # Excluded by the user in the program, it goes as before.
-                run("-c", "import hook; hook.configure(exclude='a')")
+                run("-c", "import excluded; excluded.configure(exclude='a')")
                 self.assertFalse(end())
-                run("-c", "import hook; hook.configure(include='a')")
+                run("-c", "import excluded; excluded.configure(include='a')")
 
     def test_the_end_of_a_doubt(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
@@ -350,12 +350,12 @@ print(hook.raw_settings()["exclude"])"""))
         shared.write_text('{"exclude": ["a"]}')
 
         def run(code):
-            done = self.run_python("-c", "import json, pathlib, hook; " + code, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+            done = self.run_python("-c", "import json, pathlib, hook, excluded; " + code, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
 
         def doubt():
-            run("hook.configure(include='a')")
+            run("excluded.configure(include='a')")
             record.write_text('["a"]')
         kept.mkdir(exist_ok=True)
         item = dict(client="claude", text="x", project="a", folder=str(self.home), folders=[str(self.home)], at="2027-01-01T00:00:00")
@@ -369,25 +369,25 @@ print(hook.raw_settings()["exclude"])"""))
         self.assertEqual((unsent.exists(), other.exists()), (True, True))
         # The user allows it between the two reads of the settings.
         self.assertEqual(run(f"""
-real = hook.raw_settings
+real = excluded.raw_settings
 def late():
-    hook.raw_settings = real
+    excluded.raw_settings = real
     data = real()
-    hook.configure(include='a')
+    excluded.configure(include='a')
     return data
-hook.raw_settings = late
-print('a' in hook.sure_settings()[0])"""), "False")
+excluded.raw_settings = late
+print('a' in excluded.sure_settings()[0])"""), "False")
         # Added again on the command line, although the list holds it already.
         doubt()
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         self.assertEqual(self.cli("settings", "excluded", "--add", "a", "--apply", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")[0], 0)
-        self.assertEqual(run("print(sorted(hook.doubted()))"), "[]")
+        self.assertEqual(run("print(sorted(excluded.doubted()))"), "[]")
         self.assertFalse(unsent.exists())
         # Without a list of its own, the profile has taken nothing out.
         doubt()
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         own.unlink()
-        self.assertEqual(run("print(sorted(hook.doubted()))"), "[]")
+        self.assertEqual(run("print(sorted(excluded.doubted()))"), "[]")
         # A broken list says how to repair it.
         own.write_text("{")
         payload = json.dumps(dict(session_id="s", cwd=str(self.home), source="startup"))
@@ -423,27 +423,27 @@ print('a' in hook.sure_settings()[0])"""), "False")
         shared.write_text('{"exclude": ["a"]}')
 
         def run(code):
-            done = self.run_python("-c", "import hook; " + code, BRAIN_PROFILE="work")
+            done = self.run_python("-c", "import hook, excluded; " + code, BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
-        run("hook.configure(include='a')")
+        run("excluded.configure(include='a')")
         (self.base / "profiles/work/hooks.json").write_text("{}")
         shared.rename(self.base / "away")
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         (self.base / "away").rename(shared)
-        self.assertEqual(run("print(sorted(hook.doubted()))"), "['a']")
-        run("hook.configure(review=False)")
+        self.assertEqual(run("print(sorted(excluded.doubted()))"), "['a']")
+        run("excluded.configure(review=False)")
         # Without --apply nothing is settled, and the answer says so.
         code, said = self.cli("settings", "excluded", "--add", "a", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
-        self.assertEqual((code, said["applied"], run("print(sorted(hook.doubted()))")), (0, False, "['a']"))
+        self.assertEqual((code, said["applied"], run("print(sorted(excluded.doubted()))")), (0, False, "['a']"))
         code, said = self.cli("settings", "excluded", "--add", " a ", "--apply", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
-        self.assertEqual((code, said["applied"], run("print(sorted(hook.doubted()))")), (0, True, "[]"))
-        run("hook.configure(include='a')")
+        self.assertEqual((code, said["applied"], run("print(sorted(excluded.doubted()))")), (0, True, "[]"))
+        run("excluded.configure(include='a')")
         (self.base / "profiles/work/hooks.json").write_text("{}")
-        run("hook.configure(review=True)")
+        run("excluded.configure(review=True)")
         # The notice holds also when the shared file lets go of the entry: it does not say that the file still has it.
         shared.write_text('{"exclude": []}')
-        self.assertIn("has excluded what you had taken out", run("print(hook.shared_note())"))
+        self.assertIn("has excluded what you had taken out", run("print(excluded.shared_note())"))
 
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):

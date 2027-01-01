@@ -9,10 +9,12 @@ from unittest.mock import patch
 import brain
 import decisions
 import digest
+import excluded
 import hook
 import organize
 import overview
 import portability
+import profiles
 import projects
 import store
 import trash
@@ -26,7 +28,7 @@ SEEDS = 8
 class ProjectsCase(RepositoryTest):
     def setUp(self):
         super().setUp()
-        hooks = patch.object(hook, "home", lambda: Path(store.activity_path()).parent)
+        hooks = patch.object(profiles, "home", lambda: Path(store.activity_path()).parent)
         hooks.start()
         self.addCleanup(hooks.stop)
 
@@ -352,18 +354,18 @@ class DeleteTest(ProjectsCase):
         plan = projects.delete("a")
         self.assertRegex(plan["refused"], "standing instructions in use.*set_standing_instruction ID stop")
         self.assertEqual([n["title"] for n in plan["blocking"]], ["Be short"])
-        hook.configure(exclude="a")
+        excluded.configure(exclude="a")
         for target in ("b", "default"):
             self.assertRegex(projects.delete("a", target)["refused"], "leave the source project out, but not the target")
             with self.assertRaisesRegex(ValueError, "leave the source project out"):
                 projects.delete("a", target, True, projects.delete("a", target)["seen"])
         # The note of b was left out only because it was in a too.
-        hook.configure(exclude="c")
+        excluded.configure(exclude="c")
         plan = projects.delete("a", "c")
         self.assertRegex(plan["refused"], "they would no longer do so")
         self.assertEqual({n["title"] for n in plan["blocking"]}, {"of b, also in a", "of b, in the trash"})
-        hook.configure(include="a")
-        hook.configure(include="c")
+        excluded.configure(include="a")
+        excluded.configure(include="c")
         organize.set_project("a", archived=True, apply=True)
         self.assertRegex(projects.delete("a", "b")["refused"], "a is archived and b is not")
         self.assertEqual(self.github.commits, commits + 1)
@@ -610,7 +612,7 @@ class DeleteTest(ProjectsCase):
         def commit(*args):
             made = real(*args)
             calls.append(1)
-            hook.configure(exclude="a")
+            excluded.configure(exclude="a")
             return made
         with patch.object(store, "FILES_PER_COMMIT", 3), patch.object(store, "commit", commit):
             done = self.deleted()
@@ -672,15 +674,14 @@ class DeleteTest(ProjectsCase):
         import sync
         for name in ("a", "b"):
             brain.remember("note", name)
-        hook.configure(exclude="A")
-        hook.configure(exclude="b")
-        with patch.object(sources.profiles, "home", lambda: hook.home()):
-            sources.write([("claude", "a"), ("import", "*")])
-            feed.add("reader", ["a"])
-            feed.add("other", ["b"])
-            sync.connect("mail", "a", ["inbox"])
-            Path(feed.state_path("broken")).write_text("{")
-            plan = projects.delete("a", "b")
+        excluded.configure(exclude="A")
+        excluded.configure(exclude="b")
+        sources.write([("claude", "a"), ("import", "*")])
+        feed.add("reader", ["a"])
+        feed.add("other", ["b"])
+        sync.connect("mail", "a", ["inbox"])
+        Path(feed.state_path("broken")).write_text("{")
+        plan = projects.delete("a", "b")
         self.assertEqual((plan["settings"], plan["readers"], "refused" in plan),
                          (dict(excluded=["a"], rules=["claude:a"], feeds=["reader"], services=["mail"]), ["other"], False))
 
@@ -793,17 +794,17 @@ class TakeBackTest(ProjectsCase):
         organize.set_project("a", description="Old", apply=True)
         projects.rename("a", "b", True)
         record = self.only()
-        hook.configure(exclude="b")
+        excluded.configure(exclude="b")
         for apply in (False, True):
             with self.assertRaisesRegex(ValueError, "leave the source project out"):
                 projects.take_back(record, apply)
-        hook.configure(include="b")
+        excluded.configure(include="b")
         new = next(iter(store.load().entries.keys() - {key}))
         brain._save("New", "a", tags=[brain.PROFILE])
         found = projects.take_back(self.only(), True)
         self.assertEqual(([n["why"] for n in found["kept"]], store.load().entries[key]["project"], store.load().entries[new]["project"]), ([projects.DESCRIBED], "a", "b"))
         # Out of a project that the hooks leave out, into which it went from an open one, nothing new shows.
-        hook.configure(exclude="b")
+        excluded.configure(exclude="b")
         projects.rename("a", "b", True)
         self.assertEqual(projects.take_back(projects.records()[0]["key"], True)["kept"], [])
 
@@ -1148,9 +1149,9 @@ class TakeBackTest(ProjectsCase):
     def test_an_exclusion_that_changed_stops_both_ways_of_the_undo(self):
         for name in ("a", "b"):
             brain.remember("note", name)
-            hook.configure(exclude=name)
+            excluded.configure(exclude=name)
         done = self.deleted()
-        hook.configure(include="a")
+        excluded.configure(include="a")
         # What the request says of itself does not count, with or without a record.
         forged = dict(done["undo"], widened=True, archived=False)
         for undo in (lambda: projects.undelete(forged), lambda: projects.take_back(done["undo"]["key"], True), lambda: projects.undelete(dict(forged, key="0" * 32))):
@@ -1158,20 +1159,20 @@ class TakeBackTest(ProjectsCase):
                 undo()
         self.assertEqual({r["project"] for r in store.load().entries.values()}, {"b"})
         # Also between two commits.
-        hook.configure(exclude="a")
+        excluded.configure(exclude="a")
         for text in ("another", "a third"):
             brain.remember(text, "a")
         key = projects.rename("a", "b", True)["undo"]
         real = store.commit
 
         def commit(*args):
-            hook.configure(include="a")
+            excluded.configure(include="a")
             return real(*args)
         with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit), self.assertRaisesRegex(ValueError, "leave the source project out"):
             projects.take_back(key, True)
         self.assertEqual(sorted(r["project"] for r in store.load().entries.values()), ["a", "b", "b", "b"])
         # And the next try goes on when it is allowed again.
-        hook.configure(exclude="a")
+        excluded.configure(exclude="a")
         self.assertEqual((projects.take_back(key, True)["count"], sum(r["project"] == "a" for r in store.load().entries.values())), (1, 2))
 
     def test_the_archive_is_as_before_the_merge_or_the_undo_says_so(self):
@@ -1217,7 +1218,7 @@ class TakeBackTest(ProjectsCase):
         organize.set_project("b", archived=True, description="x", apply=True)
         self.assertEqual((found(), found("b")), (([("c", "d")], 1), ([("a", "b")], 1)))
         # The old name is no project any more, and still counts.
-        hook.configure(exclude="c")
+        excluded.configure(exclude="c")
         self.assertEqual((found(), found("d")), (([], 2), ([], 2)))
 
     def test_only_the_user_takes_a_change_back(self):
@@ -1233,7 +1234,7 @@ class TakeBackTest(ProjectsCase):
     def test_an_undo_moves_no_note_that_was_only_added_to_the_project(self):
         note = brain.remember("of a, also in c", "a", tags=["in-project:c"])["id"]
         brain.remember("of c", "c")
-        hook.configure(exclude="b")
+        excluded.configure(exclude="b")
         key = projects.rename("c", "d", True)["undo"]
         brain.forget(note)
         projects.rename("a", "b", True)
@@ -1245,7 +1246,7 @@ class TakeBackTest(ProjectsCase):
     def test_the_exclusion_is_checked_for_each_note_and_not_only_for_the_two_names(self):
         note = brain.remember("of b", "b")["id"]
         brain.remember("of c", "c")
-        hook.configure(exclude="b")
+        excluded.configure(exclude="b")
         key = projects.rename("c", "d", True)["undo"]
         wrong = lambda snapshot, undo: ({note: dict(snapshot.entries[note], project="a")}, {})
         for apply in (False, True):
@@ -1427,14 +1428,14 @@ class TakeBackTest(ProjectsCase):
         for text in ("one", "two", "three"):
             brain.remember(text, "a")
         organize.set_project("a", description="About a", aliases=["elder"], apply=True)
-        hook.configure(exclude="elder")
+        excluded.configure(exclude="elder")
         real, count = store.commit, []
 
         def commit(*args):
             made, snapshot = real(*args), store.load()
             # The names that a search of the hooks leaves out.
             self.assertEqual({r["project"] for r in snapshot.entries.values()} - organize.left_out(snapshot), set())
-            self.assertEqual([p for p in ("a", "new") if p in {r["project"] for r in snapshot.entries.values()} and not hook.renamed_here(snapshot, p)], [])
+            self.assertEqual([p for p in ("a", "new") if p in {r["project"] for r in snapshot.entries.values()} and not excluded.renamed_here(snapshot, p)], [])
             count.append(1)
             return made
         with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit):

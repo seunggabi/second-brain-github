@@ -28,6 +28,7 @@ from starlette.routing import Route
 import brain
 import dates
 import decisions
+import excluded
 import hook
 import jobs
 import limits
@@ -558,7 +559,7 @@ def annotate(data):
 
 def hidden_by_folders(exclude):
     """Return the renamed projects and earlier names that are left out, for what the page says about an excluded folder."""
-    if not any(map(hook.is_path, exclude)):
+    if not any(map(excluded.is_path, exclude)):
         return []
     try:
         snapshot = store.load()
@@ -587,9 +588,9 @@ def captures(data=None):
     What other names of a project leave out is asked for apart (data: names), because it waits for GitHub.
     """
     try:
-        settings, waiting, names = hook.raw_settings(), hook.waiting(), (data or {}).get("names")
-        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
-                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
+        settings, waiting, names = excluded.raw_settings(), hook.waiting(), (data or {}).get("names")
+        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=excluded.search_limit(),
+                    notice=excluded.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
                     refused=refused_names(waiting) if names and waiting and settings.get("exclude") else {})
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
@@ -600,7 +601,7 @@ def configure(data):
     if captures()["problem"]:
         raise ValueError(captures()["problem"])
     try:
-        hook.configure(**{k: v for k, v in data.items() if k in ("exclude", "include", "review")})
+        excluded.configure(**{k: v for k, v in data.items() if k in ("exclude", "include", "review")})
     except RuntimeError:
         raise ValueError("Enter a project name, or the full path of a folder that starts with / or ~.") from None
     if data.get("exclude"):

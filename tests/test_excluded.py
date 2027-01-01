@@ -20,6 +20,7 @@ from unittest.mock import patch
 import brain
 import dashboard
 import feed
+import excluded
 import hook
 import organize
 import preferences
@@ -49,8 +50,8 @@ class World(test_hook.HookTest):
     """A made-up home folder. The questions go through the functions that the program itself calls."""
 
     def begin(self, row):
-        hook.searched.cache_clear()
-        self.addCleanup(hook.searched.cache_clear)
+        excluded.searched.cache_clear()
+        self.addCleanup(excluded.searched.cache_clear)
         quiet = patch.object(profiles, "_announced", True)
         quiet.start()
         self.addCleanup(quiet.stop)
@@ -544,7 +545,7 @@ PAGE = [
 ENTRIES = {"barn": (False, False), "~/clients": (True, True), "/clients": (True, True), "~": (True, True), " ~/clients": (False, True), "x:name": (True, False)}
 
 
-# What other modules take from hook.py to find out what is excluded, or to change it.
+# What other modules take from hook.py and excluded.py to find out what is excluded, or to change it.
 ASKED = dict(
     SEARCHED_FOR_A_MOVE="brain", Waits="organize", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
     folded="feed projects sources", hidden_projects="brain organize", is_path="brain dashboard", left_out="feed weekly", name_excluded="brain projects",
@@ -623,14 +624,14 @@ console.log(JSON.stringify(out))""" % (parts[0][0], parts[2][0], parts[1][1])
         """Step 2 of #261 makes this list shorter."""
         found = {}
         for file in SRC.glob("*.py"):
-            for node in ast.walk(ast.parse(file.read_text("utf-8"))) if file.name != "hook.py" else ():
-                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "hook" and node.attr in ASKED:
+            for node in ast.walk(ast.parse(file.read_text("utf-8"))) if file.name not in ("hook.py", "excluded.py") else ():
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in ("hook", "excluded") and node.attr in ASKED:
                     found.setdefault(node.attr, set()).add(file.stem)
         self.assertEqual({name: " ".join(sorted(files)) for name, files in found.items()}, ASKED)
 
     def test_what_is_a_folder(self):
         cases = [dict(exclude=[entry], hidden=[], data=dict(projects=[], about={})) for entry in ENTRIES]
-        self.assertEqual({entry: (found[2], hook.is_path(entry)) for entry, found in zip(ENTRIES, self.asked(cases))}, ENTRIES)
+        self.assertEqual({entry: (found[2], excluded.is_path(entry)) for entry, found in zip(ENTRIES, self.asked(cases))}, ENTRIES)
 
 
 if __name__ == "__main__":

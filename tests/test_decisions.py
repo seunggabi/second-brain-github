@@ -214,7 +214,7 @@ class DecisionTest(RepositoryTest):
             decisions.set_standing_instruction(ending, "resume")
 
     def test_general_instructions_come_with_another_project(self):
-        import hook
+        import excluded
 
         # hooks.json is a file in the home folder.
         home = patch.dict(os.environ, HOME=os.environ["BRAIN_CACHE_DIR"])
@@ -244,16 +244,16 @@ class DecisionTest(RepositoryTest):
         decisions.set_standing_instruction(best, "stop")
         decisions.set_standing_instruction(first, "snooze", "2999-01-01")
         self.assertEqual(general(), [second])
-        with patch.object(hook, "project_exclusion", lambda name: {name == "default"}):
+        with patch.object(excluded, "project_exclusion", lambda name: {name == "default"}):
             self.assertEqual(general(), [])
-        with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
+        with patch.object(excluded, "project_exclusion", side_effect=RuntimeError):
             self.assertEqual(general(), [])
         # The real file, as it is read for every client: tool and HTTP.
-        hook.configure(exclude="Default")
+        excluded.configure(exclude="Default")
         with TestClient(__import__("http_api").create_app("t" * 40, "127.0.0.1:8765"), base_url="http://127.0.0.1:8765", headers=dict(authorization="Bearer " + "t" * 40)) as client:
             answer = client.get("/recall", params=dict(query="deploy friday", project="a"))
             self.assertEqual((answer.status_code, "general_instructions" in answer.json()), (200, False))
-            hook.configure(include="Default")
+            excluded.configure(include="Default")
             self.assertEqual([r["id"] for r in client.get("/recall", params=dict(query="deploy friday", project="a")).json()["general_instructions"]], [second])
         self.assertEqual(general(), [second])
         # One that is shown in a project in use too stays out as well.
@@ -263,7 +263,7 @@ class DecisionTest(RepositoryTest):
         self.assertEqual(general(), [])
 
     def test_a_second_instruction_that_fits_comes_beside_the_first(self):
-        import hook
+        import excluded
 
         # hooks.json is a file in the home folder.
         home = patch.dict(os.environ, HOME=os.environ["BRAIN_CACHE_DIR"])
@@ -296,18 +296,18 @@ class DecisionTest(RepositoryTest):
             ask = lambda: client.get("/recall", params=dict(query="deploy friday")).json()
             self.assertEqual([r["id"] for r in ask()["more_instructions"]], [rules["default"][0]])
             # The first one is as before. A project that the hooks leave out adds nothing more, nor one that nobody can tell about.
-            hook.configure(exclude="default")
+            excluded.configure(exclude="default")
             self.assertEqual((ask()["standing_instruction"]["id"], "more_instructions" in ask()), (rules["default"][2], False))
-            with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
+            with patch.object(excluded, "project_exclusion", side_effect=RuntimeError):
                 self.assertNotIn("more_instructions", ask())
-            hook.configure(include="default")
+            excluded.configure(include="default")
         # One that is also in an excluded project does not come as the second one.
         store.mutate(lambda s: (None, {k: store.revise(s.entries[k], "update", tags=[*s.entries[k]["tags"], brain.MEMBER + "other"]) for k in [rules["a"][1]]}))
         decisions.set_standing_instruction(rules["a"][1], "resume")
         self.assertEqual(came("a"), ([rules["a"][2]], [rules["a"][1]]))
-        hook.configure(exclude="other")
+        excluded.configure(exclude="other")
         self.assertEqual(came("a"), ([rules["a"][2]], []))
-        hook.configure(include="other")
+        excluded.configure(include="other")
         brain.organize.set_project("default", "Notes for all", archived=True, apply=True)
         self.assertEqual(came(""), ([], []))
 
@@ -603,7 +603,7 @@ class DecisionTest(RepositoryTest):
         return decisions.calibration(project)["whole"]
 
     def test_the_whole_and_the_tags_that_stand_out(self):
-        import hook
+        import excluded
 
         self.assertEqual(self.whole(), dict(decisions=0, summary="Too few decisions with an outcome to compare: 0 of the 10 that it takes."))
         self.decide("a", ["wrong"] * 9 + ["unknown"] * 5, tags=["travel", "volatility:durable"])
@@ -618,11 +618,11 @@ class DecisionTest(RepositoryTest):
         # An excluded or archived project keeps its place in the numbers, but its tags are not named.
         self.decide("b", ["wrong"] * 6, tags=["secret"])
         self.assertEqual({t["tag"] for t in self.whole()["tags"]}, {"travel", "secret"})
-        hook.configure(exclude="b")
+        excluded.configure(exclude="b")
         self.assertEqual([[t["tag"] for t in self.whole()["tags"]], self.whole()["decisions"]], [["travel"], 30])
-        with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
+        with patch.object(excluded, "project_exclusion", side_effect=RuntimeError):
             self.assertEqual((self.whole()["tags"], self.whole()["decisions"]), ([], 30))
-        hook.configure(include="b")
+        excluded.configure(include="b")
         brain.organize.set_project("b", "Old", archived=True, apply=True)
         self.assertEqual(([t["tag"] for t in self.whole()["tags"]], self.whole("a")["tags"][0]["tag"]), (["travel"], "travel"))
         self.decide("b", ["wrong"] * 6, 80, tags=["secret"])
@@ -631,7 +631,7 @@ class DecisionTest(RepositoryTest):
             decisions.calibration("unknown")
 
     def test_a_tag_that_stands_out_only_after_others_are_left_out_is_looked_up_too(self):
-        import hook
+        import excluded
 
         # Nineteen tags in one project, one of them always wrong. Beside them a gap of 30 points is no surprise, alone it is.
         for n in range(18):
@@ -639,9 +639,9 @@ class DecisionTest(RepositoryTest):
         self.decide("y", ["wrong"] * 6, 90, ["never"])
         self.decide("x", ["right"] * 3 + ["wrong"] * 3, 80, ["secretx"])
         self.assertNotIn("secretx", [t["tag"] for t in self.whole()["tags"]])
-        hook.configure(exclude="y")
+        excluded.configure(exclude="y")
         self.assertEqual([t["tag"] for t in self.whole()["tags"]], ["secretx"])
-        hook.configure(exclude="x")
+        excluded.configure(exclude="x")
         self.assertEqual(self.whole()["tags"], [])
 
     def test_what_counts_as_right_as_often_as_expected(self):
@@ -677,18 +677,18 @@ class DecisionTest(RepositoryTest):
         self.assertEqual([t["tag"] for t in self.whole("many")["tags"]], ["travel"])
 
     def test_only_projects_of_striking_tags_are_looked_up(self):
-        import hook
+        import excluded
 
         self.decide("odd", ["wrong"] * 6, 90, ["travel"])
         for name in "abc":
             self.decide(name, ["right"] * 6, 90, ["home"])
-        with patch.object(hook, "project_exclusion", return_value=set()) as asked:
+        with patch.object(excluded, "project_exclusion", return_value=set()) as asked:
             self.assertEqual([t["tag"] for t in self.whole()["tags"]], ["travel"])
             self.assertEqual({call.args[0] for call in asked.call_args_list}, {"odd"})
             asked.reset_mock()
             self.assertEqual((self.whole("a")["decisions"], asked.call_count), (6, 0))
         self.decide("fine", ["right"] * 9 + ["wrong"], 90, ["calm"])
-        with patch.object(hook, "project_exclusion", side_effect=AssertionError):
+        with patch.object(excluded, "project_exclusion", side_effect=AssertionError):
             self.assertEqual(self.whole("fine")["tags"], [])
 
     def test_tags_of_others_and_of_held_decisions_do_not_count(self):

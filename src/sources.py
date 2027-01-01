@@ -17,12 +17,12 @@ def path():
 
 
 def parsed(rules):
-    import hook
+    import excluded
 
     pairs = []
     for rule in rules:
         provider, colon, project = rule.partition(":")
-        if provider not in PROVIDERS or not colon or not project.strip() or project.strip() != "*" and hook.unusable(project.strip()):
+        if provider not in PROVIDERS or not colon or not project.strip() or project.strip() != "*" and excluded.unusable(project.strip()):
             raise ValueError(f"A rule must look like claude:project-name or import:*. The sources are {', '.join(PROVIDERS)}.")
         pairs.append((provider, project.strip()))
     return list(dict.fromkeys(pairs))
@@ -33,10 +33,10 @@ def rules():
     file = path()
     if not os.path.lexists(file):
         return None
-    import hook
+    import excluded
 
     try:
-        data = json.loads(file.read_text("utf-8"), object_pairs_hook=hook.unique)
+        data = json.loads(file.read_text("utf-8"), object_pairs_hook=excluded.unique)
         # The user set a profile back to the default, which the rules of the base profile must not replace.
         if data == {"allow": None} and file.parent != profiles.base():
             return None
@@ -49,9 +49,9 @@ def rules():
 
 
 def allowed(provider, project, given):
-    import hook
+    import excluded
 
-    return given is None or any(p == provider and (name == "*" or hook.folded(name) == hook.folded(project))
+    return given is None or any(p == provider and (name == "*" or excluded.folded(name) == excluded.folded(project))
                                 for p, name in given)
 
 

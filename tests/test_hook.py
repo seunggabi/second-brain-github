@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import brain
 import feed
+import excluded
 import hook
 import organize
 import projects
@@ -174,8 +175,8 @@ class HookTest(RepositoryTest):
 
 class SettingsLockTest(HookTest):
     def test_a_change_of_the_settings_waits_for_another_writer(self):
-        waits_for_the_lock(self, hook.home() / "hooks.json", lambda: hook.configure(review=True))
-        self.assertTrue(hook.raw_settings()["review"])
+        waits_for_the_lock(self, hook.home() / "hooks.json", lambda: excluded.configure(review=True))
+        self.assertTrue(excluded.raw_settings()["review"])
 
 
 class RecallTest(HookTest):
@@ -232,7 +233,7 @@ class RecallTest(HookTest):
         self.assertEqual(self.context(cwd=str(self.home / "work")), "")
         self.assertEqual(self.context(cwd=None), "")
         self.assertEqual(self.context(cwd="acme"), "")
-        self.assertEqual(hook.locate(self.home)[1], "default")
+        self.assertEqual(excluded.locate(self.home)[1], "default")
 
     def test_a_note_that_is_also_in_an_excluded_project(self):
         brain.remember("Shared plan", "acme", tags=["in-project:client"])
@@ -259,7 +260,7 @@ class RecallTest(HookTest):
 
     def seen(self, name):
         """Return whether the hooks, a move and the lists of the page treat a project as allowed."""
-        hook.searched.cache_clear()
+        excluded.searched.cache_clear()
         try:
             listed = any(name in brain.projects_of(r) for r in organize.permitted(store.load()).values())
         except ValueError:
@@ -299,14 +300,14 @@ class RecallTest(HookTest):
                     self.assertEqual(self.seen(name), [False] * 3)
                     if case == "excluded_with_another_name":
                         # The path of an entry is kept in small letters.
-                        self.assertEqual(hook.project_exclusion(name), {True})
+                        self.assertEqual(excluded.project_exclusion(name), {True})
                     if case in ("link", "target_of_a_link", "directly_inside", "further_down"):
                         # hooks.json does not name the closed folder, so it counts by its name and stops nothing else.
-                        self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
-                        self.assertEqual("cannot be read" in hook.search_limit(), at(work) in config["exclude"])
+                        self.assertEqual((self.seen("other")[1], excluded.project_exclusion("other")), (True, set()))
+                        self.assertEqual("cannot be read" in excluded.search_limit(), at(work) in config["exclude"])
                     else:
                         # Anything can be in a folder that cannot be read, or be the repository that it belongs to.
-                        self.assertRaises(PermissionError, hook.project_exclusion, "other")
+                        self.assertRaises(PermissionError, excluded.project_exclusion, "other")
                 finally:
                     locked.chmod(0o700)
 
@@ -340,7 +341,7 @@ class RecallTest(HookTest):
         feed.add("tool", ["garden"])
         (self.home / "closed").chmod(0)
         self.addCleanup((self.home / "closed").chmod, 0o700)
-        hook.searched.cache_clear()
+        excluded.searched.cache_clear()
         self.assertEqual([store.load().entries[key]["text"] for key in feed.current(["acme"])[0]], ["mine"])
         feed.add("tool", ["acme"])
         key = brain.remember("later", "acme")["id"]
@@ -358,7 +359,7 @@ class RecallTest(HookTest):
         feed.add("tool", ["acme"])
 
         def read():
-            hook.searched.cache_clear()
+            excluded.searched.cache_clear()
             batch = feed.read("tool")
             feed.read("tool", batch["cursor"])
             return [(e["note"], e["type"]) for e in batch["events"]]
@@ -381,32 +382,32 @@ class RecallTest(HookTest):
             (work / f"g{number}" / "deep").mkdir(parents=True)
         self.repository("private/z/client")
         self.config(json.dumps(dict(exclude=["~/private"])))
-        self.assertEqual((self.seen("client"), self.seen("other"), hook.search_limit(), self.log()), ([False] * 3, [True] * 3, "", ""))
-        with patch.object(hook, "SEARCH_SECONDS", -1):
+        self.assertEqual((self.seen("client"), self.seen("other"), excluded.search_limit(), self.log()), ([False] * 3, [True] * 3, "", ""))
+        with patch.object(excluded, "SEARCH_SECONDS", -1):
             self.assertEqual(self.seen("client"), [False] * 3)
-            self.assertIn("not in time", hook.search_limit())
+            self.assertIn("not in time", excluded.search_limit())
         # What is directly inside was read, so a slow disk only cuts off the rest.
         with patch.object(hook.time, "monotonic", side_effect=[0, 0, *[9] * 50]):
-            found, unknown, cut = hook.searched((str(work),), 2_000, "slow")
+            found, unknown, cut = excluded.searched((str(work),), 2_000, "slow")
         self.assertEqual((set(found), unknown, cut), ({f"g{n}" for n in range(30)} | {"z"}, False, True))
-        hook.searched.cache_clear()
+        excluded.searched.cache_clear()
         for limit, value in (("SEARCHED", 5), ("SEARCH_DEPTH", 0)):
-            with self.subTest(limit), patch.object(hook, limit, value), patch.object(hook, "SEARCHED_FOR_A_MOVE", 5), \
-                    patch.object(hook.project_exclusion, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)), \
-                    patch.object(hook.below, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)):
-                hook.searched.cache_clear()
-                self.assertIn("exclude those by their names", hook.search_limit())
+            with self.subTest(limit), patch.object(excluded, limit, value), patch.object(excluded, "SEARCHED_FOR_A_MOVE", 5), \
+                    patch.object(excluded.project_exclusion, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)), \
+                    patch.object(excluded.below, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)):
+                excluded.searched.cache_clear()
+                self.assertIn("exclude those by their names", excluded.search_limit())
                 self.assertIn("exclude the new name first", brain.lost_exclusion("client", "new")["exclusion_limit"])
                 self.context()
                 self.assertIn("exclude those by their names", self.log())
         # A new entry counts at once, although the last look is kept for a while.
-        hook.searched.cache_clear()
-        self.assertEqual(hook.project_exclusion("late"), set())
+        excluded.searched.cache_clear()
+        self.assertEqual(excluded.project_exclusion("late"), set())
         self.repository("other-place/a/late")
-        hook.configure(exclude="~/other-place")
-        self.assertEqual(hook.project_exclusion("late"), {True})
-        hook.configure(exclude="other")
-        self.assertEqual(hook.project_exclusion("other"), {True})
+        excluded.configure(exclude="~/other-place")
+        self.assertEqual(excluded.project_exclusion("late"), {True})
+        excluded.configure(exclude="other")
+        self.assertEqual(excluded.project_exclusion("other"), {True})
 
     def test_an_exclusion_of_the_earlier_name_still_holds_after_a_rename(self):
         brain.remember("A note", "client")
@@ -665,9 +666,9 @@ class CaptureTest(HookTest):
         self.config('{"projects": {"/x/App": "mapped"}, "exclude": ["mapped"]}')
         for platform, name in (("linux", "app"), ("darwin", "mapped"), ("win32", "mapped")):
             with patch.object(hook.sys, "platform", platform):
-                self.assertEqual(hook.describe("/x/app")[1], name)
-                self.assertEqual(hook.describe("/x/App")[1], "mapped")
-                self.assertTrue(hook.excluded("/x/app"))
+                self.assertEqual(excluded.describe("/x/app")[1], name)
+                self.assertEqual(excluded.describe("/x/App")[1], "mapped")
+                self.assertTrue(excluded.folder_excluded("/x/app"))
 
     def test_documented_migration(self):
         self.assertIn(store.MIGRATE, (ROOT / "docs" / "hooks.md").read_text("utf-8"))
@@ -754,23 +755,23 @@ class CaptureTest(HookTest):
         path = self.transcript("claude", claude(ONE), claude(TWO))
         self.finish("claude", transcript_path=path)
         [item] = hook.waiting()
-        hook.configure(exclude=item["folder"])
-        self.assertTrue(hook.excluded(self.project))
+        excluded.configure(exclude=item["folder"])
+        self.assertTrue(excluded.folder_excluded(self.project))
         with self.assertRaisesRegex(ValueError, "excluded"):
             hook.settle(item["key"], "text")
         self.finish("claude", session_id="s2", transcript_path=path)
         self.assertEqual(len(hook.waiting()), 1)
-        before = hook.raw_settings()
+        before = excluded.raw_settings()
         self.assertEqual(before, {"review": True, "projects": {"/x/app": "mapped"}, "exclude": [str(self.project)]})
         for wrong in ("client/", "a*", "/no/such/folder", ""):
             with self.subTest(wrong), self.assertRaises((ValueError, RuntimeError)):
-                hook.configure(exclude=wrong)
-        self.assertEqual(hook.raw_settings(), before)
-        hook.configure(include=str(self.project), review=False)
-        self.assertFalse(hook.excluded(self.project))
+                excluded.configure(exclude=wrong)
+        self.assertEqual(excluded.raw_settings(), before)
+        excluded.configure(include=str(self.project), review=False)
+        self.assertFalse(excluded.folder_excluded(self.project))
         self.config("{broken")
         with self.assertRaises(RuntimeError):
-            hook.configure(exclude="acme")
+            excluded.configure(exclude="acme")
         self.assertEqual((self.home / ".second-brain-github" / "hooks.json").read_text(), "{broken")
 
     def test_failed_save_can_be_retried(self):
@@ -1938,7 +1939,7 @@ class UnsentTest(HookTest):
         self.offline()
         self.renamed()
         self.config('{"exclude": ["acme"]}')
-        with patch.object(hook, "sure_settings", return_value=(set(), [], {}, [])), patch.object(hook, "UNSENT_DAYS", -1):
+        with patch.object(excluded, "sure_settings", return_value=(set(), [], {}, [])), patch.object(hook, "UNSENT_DAYS", -1):
             hook.send_unsent()
             # The first try, right after the session, takes the same way.
             [file] = self.kept()
@@ -1958,14 +1959,14 @@ class UnsentTest(HookTest):
         self.config('{"exclude": ["acme"]}')
         with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"), patch.object(hook, "UNSENT", 3):
             waiting = lambda: len(list((hook.home() / "hooks").glob("*.unsent")))
-            hook.configure(include="acme")
+            excluded.configure(include="acme")
             # The record of the version before, so the exclusion counts again only in doubt.
             (hook.home() / "hooks.shared.json").write_text('["acme"]')
             for number in range(5):
                 self.offline(f"s{number}", f"{ONE} {TWO} {number}")
             self.assertEqual(waiting(), 5)
             # The user decides, and the limit holds again.
-            hook.configure(include="acme")
+            excluded.configure(include="acme")
             self.offline("last", f"{ONE} {TWO} last")
             self.assertEqual(waiting(), 3)
 
@@ -2383,16 +2384,16 @@ class CaptureWithoutTranscriptTest(HookTest):
     def test_what_devin_kept_stays_while_its_place_is_excluded_only_in_doubt(self):
         self.config('{"exclude": ["acme"]}')
         with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"):
-            hook.configure(include="acme")
+            excluded.configure(include="acme")
             self.devin("prompt", prompt="too short")
             (hook.home() / "hooks.shared.json").write_text('["acme"]')
             broken = hook.home() / "hooks" / "broken.prompts"
             broken.write_text("{")
             kept = lambda: len(list((hook.home() / "hooks").glob("*.prompts")))
             hook.discard_excluded()
-            self.assertEqual((hook.doubted(), kept()), ({"acme"}, 2))
+            self.assertEqual((excluded.doubted(), kept()), ({"acme"}, 2))
             # The user decides. A file that cannot be read says nothing about its place and goes after the week.
-            hook.configure(exclude="acme")
+            excluded.configure(exclude="acme")
             hook.discard_excluded()
             self.assertEqual((kept(), broken.exists()), (1, True))
 
