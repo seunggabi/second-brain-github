@@ -977,6 +977,76 @@ class TakeBackTest(ProjectsCase):
                 rows = store.load().entries
                 self.assertEqual([rows[k]["project"] for k in keys], ["a"] * 4 if how == "landed" else ["a", "new"] * 2)
 
+    def test_a_commit_that_lost_against_the_same_move_of_another_leaves_nothing_in_the_record(self):
+        for target, act in (("new", lambda: projects.rename("a", "new", True)), ("b", lambda: self.deleted())):
+            for end in ("moved", "offline"):
+                with self.subTest(end=end):
+                    gone = self.shelf(False)
+                    late, real, load, tries = [], store.commit, store.load, []
+
+                    def commit(*args):
+                        tries.append(1)
+                        if len(tries) == 1:
+                            with patch.object(store, "commit", real):
+                                brain.move_project("a", target, True)
+                                late.append(brain.remember("late", "a")["id"])
+                        return real(*args)
+
+                    def read():
+                        if end == "offline" and late:
+                            raise store.Offline("offline")
+                        return load()
+                    with patch.object(store, "commit", commit), patch.object(store, "load", read), contextlib.suppress(RuntimeError):
+                        act()
+                    record = projects.records()[0]
+                    self.assertEqual({**record["notes"], **record["added"]}.keys(), set(late) if end == "moved" else set())
+                    moved = self.rows()
+                    with contextlib.suppress(ValueError):
+                        projects.take_back(record["key"], True)
+                    self.assertEqual({k: r for k, r in self.rows().items() if k not in late}, {k: r for k, r in moved.items() if k not in late})
+                    self.assertEqual({store.load().entries[k]["project"] for k in late}, {"a"})
+                    self.assertEqual({store.load().entries[k]["project"] for k in gone[:2]}, {target})
+
+    def test_a_conflict_keeps_what_the_commits_before_it_moved(self):
+        self.library()
+        before, real = self.rows(), store.commit
+        for act in (lambda: projects.rename("a", "new", True), lambda: self.deleted()):
+            tries = []
+
+            def commit(*args):
+                tries.append(1)
+                if len(tries) % 3 == 2:
+                    raise store.Conflict("too late")
+                return real(*args)
+            with self.subTest(), patch.object(store, "FILES_PER_COMMIT", 3):
+                with patch.object(store, "commit", commit):
+                    act()
+                    self.assertGreater(len(tries), 4)
+                    self.assertEqual(projects.take_back(self.only(), True)["kept"], [])
+                self.assertEqual(self.rows(), before)
+
+    def test_an_undo_in_two_commits_does_not_forget_that_the_change_arrived(self):
+        for stop in (False, True):
+            with self.subTest(stop=stop), patch.object(store, "versions_kept", lambda: 10):
+                type(self).setUp(self)
+                one = brain.remember("one", "a")["id"]
+                gone = [brain.remember(text, "a")["id"] for text in ("two", "three")]
+                for key in gone:
+                    brain.forget(key)
+                before = self.rows()
+                key = self.cut_off(lambda: projects.rename("a", "new", True), "landed")
+                # The next change of the witness pushes the move out of its history.
+                for n in range(9):
+                    brain.append(one, str(n))
+                plan = projects.take_back(key)
+                with patch.object(store, "FILES_PER_COMMIT", 1):
+                    if stop:
+                        with self.commits("ok", "lost"):
+                            self.assertIn("stopped", projects.take_back(key, True))
+                    done = projects.take_back(key, True)
+                self.assertEqual((plan["count"], plan["kept"], done["count"], done["kept"]), (3, [], 2 if stop else 3, []))
+                self.assertEqual({k: r["project"] for k, r in self.rows().items()}, {k: r["project"] for k, r in before.items()})
+
     def test_a_record_of_the_version_before_still_works(self):
         for stopped in (False, True):
             with self.subTest(stopped=stopped):
@@ -1217,7 +1287,7 @@ class TakeBackTest(ProjectsCase):
         brain.forget(note)
         projects.rename("a", "b", True)
         commits = self.github.commits
-        with patch.object(store, "RETRIES", 1), patch.object(projects, "steps", lambda change, message: [store.mutate(change, message, owns=brain.MOVED) for _ in range(3)] and None):
+        with patch.object(store, "RETRIES", 1), patch.object(projects, "steps", lambda change, message, *_: [store.mutate(change, message, owns=brain.MOVED) for _ in range(3)] and None):
             projects.take_back(key, True)
         self.assertEqual(self.github.commits, commits + 1)
         row = store.load().entries[note]
