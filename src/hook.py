@@ -1307,18 +1307,25 @@ def name_now(item):
     return settings()[2].get(project_key(item["folder"])) or item["project"]
 
 
-def followed(name, snapshot):
+def followed(name, snapshot, at):
     """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
     import brain
 
     about = brain.about_projects(snapshot)
     if "earlier" in about.get(name, {}):
         return name, "unfinished"
+    owners = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
+    # When each note came to the name: a note that was moved here can be older than the project.
+    here = [datetime.fromisoformat((brain.arrived(r) or {}).get("at") or r["created_at"])
+            for r in snapshot.entries.values() if name in brain.projects_of(r)] if owners else []
+    if owners and here and datetime.fromisoformat(at) > min(here):
+        # The session ended after a new project took the name.
+        return name, ""
+    # Nobody can tell which of two projects an earlier one belongs to.
+    if here or len(owners) > 1:
+        return name, "reused"
     if (target := brain.named_project(snapshot, name)) != name:
         return target, ""
-    # A new project took the name after a rename. Nobody can tell which of the two a session belongs to.
-    if any(p != name and name.casefold() in map(str.casefold, item["aliases"]) for p, item in about.items()):
-        return name, "reused"
     # A file that cannot be read may be the one that says where the project went.
     if snapshot.skipped and not any(name in brain.projects_of(r) for r in snapshot.entries.values()):
         return name, "unreadable"
@@ -1495,7 +1502,7 @@ def may_send(file, item):
         except Exception as error:
             error.reading = True
             raise
-        project, doubt = followed(item["project"], snapshot)
+        project, doubt = followed(item["project"], snapshot, item["at"])
         if doubt == "reused" and not item.get("sent"):
             to_review(file)
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because its project was "
@@ -1565,7 +1572,7 @@ def settle(key, text=None):
         import brain
 
         snapshot = store.load()
-        project = followed(item["project"], snapshot)[0]
+        project = followed(item["project"], snapshot, item["at"])[0]
         # save() leaves these out without a word, and the text would be gone.
         if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and left_out(project, brain.about_projects(snapshot)):
             raise ValueError("This project is excluded, so the capture can only be discarded.")

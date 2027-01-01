@@ -11,7 +11,7 @@ import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1655,6 +1655,29 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
         self.assertIn("in use again", self.log())
+
+    def test_a_session_after_the_name_was_taken_again_is_saved_by_itself(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        self.offline()
+        # The time of a session has whole seconds.
+        [file] = self.kept()
+        hook.note(file, at=(datetime.now().astimezone() + timedelta(seconds=2)).isoformat())
+        hook.send_unsent()
+        self.assertEqual((self.captures(), hook.waiting()), ([("acme", 1)], []))
+
+    def test_two_projects_with_the_same_earlier_name_are_for_the_user(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        self.renamed(target="acme-other")
+        hook.send_unsent()
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual((self.captures(), self.kept()), ([("acme", 1)], []))
 
     def test_a_session_waits_while_a_rename_is_half_done_or_files_are_broken(self):
         brain.remember("A note.", "acme")
