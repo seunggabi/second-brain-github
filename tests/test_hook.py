@@ -20,6 +20,7 @@ import hook
 import organize
 import store
 import trash
+import trash
 from tests.test_feedback import waits_for_the_lock
 from tests.test_brain import RepositoryTest
 
@@ -1996,16 +1997,44 @@ class CaptureWithoutTranscriptTest(HookTest):
         for left in ("Other folder", KEY, "added"):
             self.assertNotIn(left, row["text"])
         self.finish("opencode", messages=self.rows(ONE, TWO))
-        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
         self.assertEqual(len(self.saved()), 1)
-        # Another computer knows no claim, and a fork is another session with the same messages.
-        for file in (self.home / ".second-brain-github" / "hooks").glob("*.saved"):
+        # Another computer knows nothing of the session, and a fork is another session with the same messages.
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.[sh]a*"):
             file.unlink()
-        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
+        self.finish("opencode", messages=self.rows(ONE, TWO))
         self.finish("opencode", session_id="fork", messages=self.rows(ONE, TWO))
         self.assertEqual(len(self.saved()), 1)
         self.finish("opencode", session_id="new", messages=self.rows(TWO, ONE))
         self.assertEqual(len(self.saved()), 2)
+
+    def test_an_opencode_session_that_goes_on_after_it_was_saved_keeps_what_came_later(self):
+        later = "The decision that came after it was saved: " + ONE
+        [first] = self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok"))
+        self.assertEqual(len(self.saved()), 1, "too little on its own waits for more")
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later))
+        [second] = [r for r in self.saved() if r["id"] != first["id"]]
+        self.assertTrue(second["text"].startswith("Later messages from an OpenCode session"))
+        self.assertTrue(second["text"].endswith(f"\n- ok\n- {later}"))
+        self.assertNotIn(TWO, second["text"])
+        # One that is deleted for good must not come back with what comes after it.
+        brain.forget(first["id"])
+        trash.purge([brain.Source(id=first["id"], revision=store.load().entries[first["id"]]["revision"])], apply=True)
+        self.assertNotIn(first["id"], store.load().entries)
+        self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later, "Third " + TWO))
+        self.assertEqual(sum(TWO + "\n" in r["text"] for r in self.saved() if not r.get("deleted_at")), 0)
+
+    def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):
+        self.config('{"review": true}')
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, "The decision that came after it was saved: " + ONE))
+        first, second = sorted(hook.waiting(), key=lambda i: i["text"].startswith("Later"))
+        self.assertNotIn("Later", first["text"])
+        self.assertNotIn(TWO, second["text"])
+        hook.settle(first["key"], first["text"])
+        hook.settle(second["key"], second["text"])
+        self.assertEqual(len([r for r in store.load().entries.values() if "auto-capture" in r["tags"]]), 2)
 
     def test_opencode_saves_nothing_from_an_excluded_folder_or_a_wrong_shape(self):
         self.config(json.dumps(dict(exclude=["secret-work"])))

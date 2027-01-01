@@ -176,6 +176,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- An OpenCode session that goes on after it was saved no longer drops what came later: it goes into a second note that starts with `Later messages`.
 
 ### Security
 

@@ -924,15 +924,29 @@ def stop(client, payload, folders):
         json.dump(history(real, texts, project), file)
 
 
-def end(client, payload, folders):
-    key, remembered, claim = session_files(client, payload)
+def digest_of(text):
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def taken(claim):
+    """Tell whether this session was saved, waits for the user or is being saved."""
     if with_user(claim):
-        return
+        return True
     if claim.exists():
         if claim.read_text("utf-8") or time.time() - claim.stat().st_mtime < ABANDONED:
-            return
+            return True
         # The worker was killed. A second save is harmless even if the first one reached GitHub: see save().
         claim.unlink(missing_ok=True)
+    return False
+
+
+def end(client, payload, folders):
+    key, remembered, claim = session_files(client, payload)
+    # A session of OpenCode goes on after a quiet time. .had names the messages that an earlier end took.
+    had = claim.with_suffix(".had")
+    later = client == "opencode" and (had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
+    if not later and taken(claim):
+        return
     project = common_project(folders)
     path = payload.get("transcript_path")
     if client == "cursor":
@@ -959,6 +973,11 @@ def end(client, payload, folders):
     else:
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
+    told = set()
+    if client == "opencode":
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            told = set(json.loads(had.read_text("utf-8")))
+        messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
         return block(client, payload)
@@ -967,7 +986,14 @@ def end(client, payload, folders):
     project = project_for(folders[0])
     if not sources.allowed(client, project, sources.rules()):
         return
-    text = f"Last messages from a {CLIENTS[client]} session on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
+    if later:
+        # Under a key of its own, so that the first note, a review or a file that waits stays as it is.
+        key = digest_of("\n".join([key, *messages]))
+        claim = claim.with_name(f"{key}.saved")
+        if taken(claim):
+            return
+    first = "Later messages from an OpenCode session" if later else f"Last messages from a {CLIENTS[client]} session"
+    text = f"{first} on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
     try:
@@ -979,9 +1005,15 @@ def end(client, payload, folders):
         kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
+        def keep_told():
+            # Without it the next end takes these messages again, which is better than to lose later ones.
+            if client == "opencode":
+                with contextlib.suppress(OSError):
+                    replace(had, json.dumps(sorted(told | {*map(digest_of, messages)})), follow=False)
         if raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
             claim.write_text("waiting", "utf-8")
+            keep_told()
             unsent.unlink(missing_ok=True)
             return
         # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
@@ -992,6 +1024,7 @@ def end(client, payload, folders):
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
+        keep_told()
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
