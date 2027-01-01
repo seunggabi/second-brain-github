@@ -1144,7 +1144,7 @@ def accept_captured(page):
     import hook
     folder, toast = hook.home() / "hooks", page.locator("#toast")
     folder.mkdir(exist_ok=True)
-    for name in ("one", "two"):
+    for name in ("one", "two", "three"):
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The gutter of {name} leaks", project=name, client="claude",
             folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
     page.reload()
@@ -1161,17 +1161,26 @@ def accept_captured(page):
     expect(toast).to_contain_text("Saved and accepted.")
     expect(row).to_have_count(0)
     # The answer to one leaves the text of the other alone.
-    expect(page.locator("#captured textarea")).to_have_value("Two is still being read")
+    expect(page.locator("#captured li[data-key=two] textarea")).to_have_value("Two is still being read")
     note = note_with("at the left corner")
     assert (note["status"], note["revision"], note["project"]) == ("active", 1, "one"), note
     expect(page.locator("#needs")).not_to_contain_text("left corner")
+    # Undo takes nothing away that changed elsewhere, and offers no second try that cannot work.
+    brain.append(note["id"], "since Monday")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Nothing was changed back. One stayed as it is")
+    expect(toast.get_by_role("button")).to_have_text(["Dismiss"])
+    expect(toast).not_to_contain_text("Try again")
+    assert not store.load().entries[note["id"]].get("deleted_at")
+    page.locator("#captured li[data-key=three] button.save").nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("1 memory changed back.")
-    assert store.load().entries[note["id"]].get("deleted_at")
+    assert note_with("gutter of three").get("deleted_at")
     page.locator("#captured button.save").first.click()
     expect(toast).to_contain_text("Saved as a draft.")
     assert note_with("still being read")["status"] == "draft"
-    for file in folder.glob("one.*"), folder.glob("two.*"):
+    for file in folder.glob("one.*"), folder.glob("two.*"), folder.glob("three.*"):
         for one in file:
             one.unlink()
 
@@ -5540,7 +5549,9 @@ def saved_receipt(page):
     for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
         with page.expect_response(asks_receipt):
             save(page, text)
-        expect(page.locator("#toast")).to_contain_text("Saved. Project: ")
+        happens(page, lambda: any(r["text"] == text for r in store.load().entries.values()))
+        expect(page.locator("#toast")).to_contain_text(f"Saved. Project: {note_with(text)['project']}.")
+        expect(page.locator("#toast").get_by_role("button", name="Open it")).to_be_visible()
         page.wait_for_timeout(200)
         expect(box.locator(".dates")).to_have_count(0)
     with page.expect_response(asks_receipt):
