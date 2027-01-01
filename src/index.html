@@ -900,6 +900,13 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
 
+/* A browser brings the line with the caret into sight, not the whole field, and WebKit does so a moment later. */
+addEventListener('focusin', ({target}) => target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
+  // A field that moves under a press would select text.
+  while (hold) await hold
+  if (target === document.activeElement) uncover()
+}, 100))
+
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
@@ -2603,10 +2610,10 @@ async function preferred(given) {
     return form
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
-  // A form stays while somebody is in it or changed it. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
   else found.forEach((setting, i) => {
     const inside = old[i].contains(document.activeElement)
-    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && inside) return
+    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
     old[i].replaceWith(draw(setting))
     if (inside) $('set-' + setting.name).focus()
   })
