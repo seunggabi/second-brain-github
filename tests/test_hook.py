@@ -1958,6 +1958,52 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
 
+    def test_a_session_waits_while_a_folder_of_it_cannot_be_read(self):
+        other, git = self.home / "other", self.home / "other" / ".git"
+        other.mkdir()
+        both = self.payload("cursor", workspace_roots=[str(self.project), str(other)])
+        (self.home / ".cursor").mkdir()
+        (self.home / ".cursor" / "hooks.json").write_text("hook.py --client cursor --event end")
+        waits = hook.session_files("cursor", both)[2].with_suffix(".unsent")
+        item = dict(text="Last messages", project="acme", client="cursor", folder=str(self.project), folders=[str(self.project)], secrets=0,
+                    at="2026-01-01T00:00:00+00:00", **hook.destination())
+
+        def go_on(event="end"):
+            git.write_text("gitdir: ../nowhere")
+            waits.write_text(json.dumps(item))
+            self.call("cursor", event, both)
+            return waits.exists()
+        # Nothing is excluded, so nothing holds it back.
+        for event in ("start", "stop", "end"):
+            self.assertTrue(go_on(event), event)
+        with patch.object(hook, "UNSENT_DAYS", 10_000):
+            hook.send_unsent()
+        self.assertEqual((waits.exists(), len(self.saved())), (False, 1))
+        # It may be excluded: it stays, however old it is, and the log and the page name the folder.
+        self.config('{"exclude": ["client"]}')
+        self.assertTrue(go_on())
+        hook.send_unsent()
+        self.assertTrue(waits.exists())
+        self.assertIn(f"A session waits, because a folder of it cannot be read or its .git is damaged, so nobody can tell whether it is excluded: {other}", self.log())
+        hook.to_review(waits)
+        [shown] = hook.waiting()
+        self.assertEqual((shown["excluded"], shown["unread"]), (False, "~/other"))
+        with self.assertRaisesRegex(ValueError, "nobody can tell whether it is excluded"):
+            hook.settle(shown["key"], "Save it anyway.")
+        hook.settle(shown["key"])
+        self.assertEqual(hook.waiting(), [])
+        for left in hook.home().glob("hooks/*.*"):
+            left.unlink()
+        # It turns out to be the excluded one.
+        self.assertTrue(go_on())
+        git.unlink()
+        self.config('{"exclude": ["other"]}')
+        hook.send_unsent()
+        self.assertEqual((waits.exists(), len(self.saved())), (False, 1))
+        # Another folder is surely excluded.
+        self.config('{"exclude": ["acme"]}')
+        self.assertFalse(go_on())
+
     def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
         # A folder that has nothing to do with either name, so that only the note says where it was.
         self.project = self.home / "work" / "tools"

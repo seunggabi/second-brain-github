@@ -413,6 +413,9 @@ def replace(file, text, follow=True):
 
 def folder_excluded(folder, listed=None):
     names, targets, projects, _ = listed or settings()
+    # What cannot be read is no reason to hold back a session when nothing is left out.
+    if not names and not targets:
+        return False
     given, folder, (root, project) = Path(folder), Path(folder).resolve(), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
@@ -425,8 +428,33 @@ def folder_excluded(folder, listed=None):
 
 
 def leaves_out(folders=(), names=(), listed=None):
-    """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt."""
-    return any(name_excluded(n, listed) for n in names) or any(folder_excluded(f, listed) for f in folders)
+    """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt.
+
+    A folder that cannot be read raises its error only when no other one is left out.
+    """
+    if any(name_excluded(n, listed) for n in names):
+        return True
+    unknown = None
+    for folder in folders:
+        try:
+            if folder_excluded(folder, listed):
+                return True
+        except (RuntimeError, ValueError, OSError) as error:
+            unknown = error
+    if unknown:
+        raise unknown
+    return False
+
+
+def unreadable(folders):
+    """Return the first folder of which nobody can tell now whether an entry leaves it out, whatever is listed, or ""."""
+    for folder in folders:
+        try:
+            # An entry that matches nothing, so that everything is read.
+            folder_excluded(folder, ({"/"}, [], {}, []))
+        except (RuntimeError, ValueError, OSError):
+            return folder
+    return ""
 
 
 def session(folders=(), names=()):

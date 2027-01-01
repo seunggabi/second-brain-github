@@ -4,6 +4,7 @@ Devin also uses prompt, compact and again, see below. start prints notes for the
 transcript. Always exits 0. Failures go to ~/.second-brain-github/hooks.log.
 """
 import os
+import stat
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -162,8 +163,18 @@ def workspaces(client, payload):
     folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
     # A deleted folder no longer shows which repository it was part of, so exclusions could miss it.
     usable = isinstance(folders, list) and all(
-        isinstance(f, str) and os.path.isabs(f) and os.path.isdir(f) for f in folders)
+        isinstance(f, str) and os.path.isabs(f) and is_folder(f) for f in folders)
     return folders if usable else []
+
+
+def is_folder(path):
+    """Like isdir(), but true for what cannot be read. The exclusions then say that nobody knows."""
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return False
+    except OSError:
+        return True
 
 
 def protect_path(folders):
@@ -356,14 +367,21 @@ def blocked(client, payload):
 
 def held(file, folders):
     """Tell whether what waits of this session stays: the folders leave it out only in doubt, as in may_send, or the
-    settings cannot be read. Nothing is sent while they cannot, and may_send asks them again.
+    settings or a folder cannot be read. Nothing is sent while they cannot, and may_send asks them again.
     """
+    def ask(question, *given):
+        try:
+            return question(*given)
+        except (RuntimeError, ValueError, OSError):
+            return "unknown"
+
     try:
         excluded.settings()
     except (RuntimeError, ValueError, OSError):
         return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-        return excluded.session(folders) == "doubt" and left_out(json.loads(file.read_text("utf-8"))) != "out"
+        found, own = ask(excluded.session, folders), ask(left_out, json.loads(file.read_text("utf-8")))
+        return "out" not in (found, own) and bool(found or excluded.unreadable(folders))
     return False
 
 
@@ -372,10 +390,13 @@ def block(client, payload, folders=()):
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
-        file = session_files(client, payload)[2]
+        file = session_files(client, payload)[2].with_suffix(".unsent")
         file.with_suffix(".prompts").unlink(missing_ok=True)
-        if not held(file.with_suffix(".unsent"), folders):
-            file.with_suffix(".unsent").unlink(missing_ok=True)
+        if not held(file, folders):
+            file.unlink(missing_ok=True)
+        elif file.exists():
+            # may_send then asks about these folders too, so that it goes or stays for what they turn out to be.
+            note(file, folders=list(dict.fromkeys([*places(json.loads(file.read_text("utf-8"))), *folders])))
 
 
 def prompts(client, payload):
@@ -1161,7 +1182,13 @@ def may_send(file, item):
     def allowed():
         return sources.allowed(item["client"], item["project"], sources.rules())
     project = name_now(item)
-    found, before = left_out(item, project), allowed()
+    try:
+        found = left_out(item, project)
+    except (RuntimeError, ValueError, OSError):
+        if folder := excluded.unreadable(places(item)):
+            raise RuntimeError(f"A session waits, because a folder of it cannot be read or its .git is damaged, so nobody can tell whether it is excluded: {folder}") from None
+        raise
+    before = allowed()
     # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
     item["project"] = project
     if found or not allowed():
@@ -1262,9 +1289,15 @@ def waiting():
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
+            left = unread = ""
+            try:
+                left = excluded.leaves_out(places(item), (item["project"], name_now(item)))
+            except (RuntimeError, ValueError, OSError):
+                if not (unread := excluded.unreadable(places(item))):
+                    raise
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=excluded.leaves_out(places(item)) or excluded.leaves_out(names=(item["project"], name_now(item)))))
+                              excluded=bool(left), unread=short(unread)))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
@@ -1292,12 +1325,15 @@ def settle(key, text=None):
     claim = home() / "hooks" / f"{key}.saved"
     review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     refusal = dict(excluded="This project is excluded, so the capture can only be discarded.",
+                   unread="A folder of this session cannot be read, so nobody can tell whether it is excluded. Let this program read it first, or discard the capture.",
                    rules="Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
     if text is not None:
         snapshot = store.load()
         project = followed(item["project"], snapshot, item["at"])[0]
         if item["excluded"]:
             raise ValueError(refusal["excluded"])
+        if item["unread"]:
+            raise ValueError(refusal["unread"])
         if why := other_name_out(item, snapshot):
             raise ValueError(why)
         if not sources.allowed(item["client"], project, sources.rules()):
@@ -1393,6 +1429,7 @@ def run(client, event, stream):
             payload = dict(payload, cwd=os.environ.get("DEVIN_PROJECT_DIR"))
         if not any(payload.get(key) for key in ("session_id", "conversation_id", "sessionId")):
             return None
+        folders = ()
         try:
             folders = workspaces(client, payload)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
@@ -1407,7 +1444,7 @@ def run(client, event, stream):
                 return stop(client, payload, folders)
         except BaseException:
             # The conversation can continue in another folder, where a later event would save all of it.
-            block(client, payload)
+            block(client, payload, folders)
             raise
         missing = excluded.settings()[3]
         if missing and event in ("start", "end"):

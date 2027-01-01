@@ -408,7 +408,7 @@ GOES = "deleted: crowd; sent: send; stays: discard turn away review"
 STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
 
-UNKNOWN = "deleted: crowd turn away; not listed: review; stays: send discard"
+UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
 
 
 def short(*answers):
@@ -489,14 +489,18 @@ TABLE = [
     Row("a folder that cannot be read", dict(exclude=["~/locked"]), {
         ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes", ("hidden", "acme"): "unknown", ("hidden", "locked"): "hidden: name feed; unknown: list recall week count", ("waiting", "acme", "work/acme"): GOES,
         ("approve", "acme", "work/acme"): "saved", ("list",): "~/locked", ("move", "acme", "new"): "exclusion, exclusion_spreads", ("delete", "acme"): "not named, refused"}, folders=("locked",), steps=(("close", "locked"),)),
-    # ODD: what waits is deleted although nobody knows whether the folder is excluded, and the page does not list it (#285).
+    # Nobody knows whether the folder is excluded, so what waits is neither sent nor deleted until it can be read again (#285).
+    # When nothing is excluded there is nothing to wait for, and a folder that is surely excluded still deletes at once.
     *(Row(f"a session goes on in a folder that cannot be read, {about}", shared, {
-        ("goes_on", "cursor", "work/tools", "damaged"): "deleted", ("goes_on", "cursor", "work/tools", "locked/in"): "deleted", ("goes_on", "devin", "damaged"): "deleted", ("goes_on", "devin", "locked/in"): "deleted",
-        ("goes_on", "cursor", "damaged", "work/acme"): "deleted", ("goes_on", "cursor", "work/tools"): "waits" if steps else "saved",
-        ("waiting", "tools", "damaged"): UNKNOWN, ("waiting", "tools", "locked/in"): UNKNOWN, ("approve", "tools", "damaged"): "error", ("capture", "damaged"): "error", ("recall", "damaged"): "error"},
+        ("goes_on", "cursor", "work/tools", "damaged"): later, ("goes_on", "cursor", "work/tools", "locked/in"): later, ("goes_on", "devin", "damaged"): later, ("goes_on", "devin", "locked/in"): later,
+        ("goes_on", "cursor", "damaged", "work/acme"): other, ("goes_on", "cursor", "work/tools"): "waits" if steps else "saved",
+        ("waiting", "tools", "damaged"): ways, ("waiting", "tools", "locked/in"): ways, ("approve", "tools", "damaged"): approve, ("capture", "damaged"): "error", ("recall", "damaged"): "error"},
           profile=bool(steps), steps=(*steps, ("damage", "damaged"), ("close", "locked")), repositories=("locked/in",), folders=("locked",))
-      for about, shared, steps in (("nothing is excluded", dict(exclude=[]), ()), ("another name is", dict(exclude=["acme"]), ()), ("another folder is", dict(exclude=["~/work/acme"]), ()),
-                                   ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"]))))),
+      for about, shared, steps, later, other, ways, approve in (
+          ("nothing is excluded", dict(exclude=[]), (), "saved", "saved", GOES, "saved"),
+          ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
+          ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
+          ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
     # ODD: nobody knows where the link leads, and still the folder behind it is not left out (#282).
     Row("an entry is a link that cannot be read", dict(exclude=["~/way"]), {
         ("recall", "clients/zeta"): "yes", ("capture", "clients/zeta"): "yes", ("hidden", "zeta"): "shown", ("list",): "~/way"}, steps=(("blur", "way"),)),
