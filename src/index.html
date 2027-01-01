@@ -1163,7 +1163,14 @@ async function captured(given) {
       load()
     } catch (error) {
       event.target.disabled = false
-      if (told) return told.textContent = failed('saved', error)
+      if (told) {
+        told.textContent = failed('saved', error)
+        // A session that went on shows its new part, and the error stays with it.
+        if (form.dataset.key) await request('captures').then(captured, () => {})
+        const again = !told.isConnected && box.querySelector(`li[data-key="${CSS.escape(form.dataset.key)}"] .error`)
+        if (again) again.textContent = told.textContent
+        return
+      }
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
@@ -1191,19 +1198,20 @@ async function captured(given) {
         : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
-        button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
+        onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        button('Discard', change('settle_capture', {key:c.key, seen:c.seen}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   // The answer to one session must not undo the trimming of another.
-  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value])
+  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value, f.defaultValue])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
-  for (const [of, text] of trimmed) {
+  for (const [of, text, before] of trimmed) {
     const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
-    if (field) field.value = text
+    // What came since was not trimmed yet.
+    if (field) field.value = text + (field.defaultValue.startsWith(before) ? field.defaultValue.slice(before.length) : '')
   }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
