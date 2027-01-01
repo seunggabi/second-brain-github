@@ -73,10 +73,10 @@ nav a{display:flex;align-items:center;padding:0 10px;color:var(--muted);text-dec
 nav a:hover{background:var(--hover)}
 nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);border-radius:8px 8px 0 0}
 
-#capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:14px 20px;margin-top:12px}
+#capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:10px 20px;margin-top:8px}
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
 #capture>label textarea{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;padding:6px 0;font:19px/1.5 var(--serif);field-sizing:content;max-height:min(50vh,100vh - 150px)}
-#capture .row{justify-content:space-between;margin-top:8px}
+#capture .row{justify-content:space-between;margin-top:4px}
 #capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
@@ -91,7 +91,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #update a,#whats-new a,#evidence a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
-#home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 #home section{padding:14px 20px}
 #home section+section{border-left:1px solid var(--line)}
 #home section:first-child{padding-left:0}
@@ -118,9 +118,9 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #chips li{display:flex;margin:0;padding:0;border:0}
 #chips input{width:auto;field-sizing:content;min-width:4em;max-width:60vw;border-radius:8px 0 0 8px}
 #chips button{border-radius:0 8px 8px 0;border-left:0}
-#library-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;margin:20px 0 12px}
-#library-head h1{font-size:38px;margin:0}
-#tools{display:flex;flex-wrap:wrap;gap:0 14px;margin-top:8px}
+#library-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;margin:10px 0 8px}
+#library-head h1{font-size:32px;margin:0}
+#tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;margin:8px 0}
 #week[open],#tools>details[open],#tools>:has(>details[open]),#bulk:not([data-on=no]){flex-basis:100%}
 #searches{display:flex;flex-wrap:wrap;gap:8px}
 #searches details[open]{flex-basis:100%}
@@ -129,7 +129,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #bulk>*+*,#tagbook>div>*+*,#tagbook form>*+*{margin-top:12px}
 #tagbook li+li{margin-top:0;padding-top:4px}
 #bulk .old,#tagbook .old,#backup .old{max-height:320px}
-#status{display:block;padding:18px 0 12px}
+#status{margin-left:auto;padding:4px 0}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
 .note .item span{-webkit-line-clamp:5}
@@ -251,6 +251,12 @@ dialog #toast{left:auto;right:16px;transform:none}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
+/* With a wide font the name of the repository takes two lines, not the whole header. */
+@media(min-width:1100px){header{flex-wrap:nowrap}header>:not(#repo){flex:none}}
+@media(min-width:901px){
+:lang(es) nav{gap:0}:lang(es) nav a{padding:0 6px;min-width:44px;justify-content:center}
+:lang(es) #filters{grid-template-columns:repeat(5,minmax(0,1fr))}:lang(es) #filters input{grid-column:1/5}:lang(es) #filters button{grid-row:1;grid-column:5}
+}
 @media(max-width:900px){
 #board{grid-template-columns:1fr}.column{min-height:0;padding-bottom:12px}
 #filters{grid-template-columns:repeat(5,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-row:1;grid-column:5}
@@ -339,9 +345,9 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="bulk"></div>
 <details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
+<small id="status" role="status">Loading your notes from GitHub…</small>
 </div>
 <div id="search-state" role="status"></div>
-<small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
 </section>
 

@@ -1044,10 +1044,14 @@ def results_in_view(page):
             page.set_viewport_size(dict(width=width, height=height))
             page.reload()
             expect(page.locator("#list article")).to_have_count(5)
-            # The filters of the Spanish page take more rows.
-            if width == 1200 and language != "es":
-                top, left = first.evaluate(sight)
-                assert left > 40, (language, left)
+            if width == 1200:
+                # Also with the wider fonts of other systems.
+                for font in ("", "* { font-family: Verdana !important }"):
+                    page.evaluate("t => { const s = new CSSStyleSheet(); s.replaceSync(t); document.adoptedStyleSheets = [s] }", font)
+                    top, left = first.evaluate(sight)
+                    assert left > 40, (language, font, left)
+                    fits(page)
+                page.evaluate("document.adoptedStyleSheets = []")
             page.select_option("#mode", "keyword")
             for words in ("boiler", "zebra"):
                 page.evaluate("scrollTo(0, 0)")
@@ -3977,9 +3981,10 @@ def steady_settings(page):
     field("versions_kept").press("Enter")
     expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
     expect(field("versions_kept")).to_have_value("40")
-    # The field of a refused value has the focus, also after a click on the button, which loses it.
+    # A refusal after a click on the button loses the focus nowhere. WebKit on Linux leaves it on the button, and there it stays.
     page.locator("#all-settings form").filter(has=field("versions_kept")).get_by_role("button", name="Save").click()
-    expect(field("versions_kept")).to_be_focused()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    becomes(page, "$('set-versions_kept').form.contains(document.activeElement)")
     # Pressing again quickly does not get past the refusal. The page has to be loaded again, as it says.
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
