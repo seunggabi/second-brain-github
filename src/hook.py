@@ -1177,9 +1177,14 @@ def send_unsent():
                 record(client, "save", error)
                 # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
                 # when it refuses the read, they would all fail.
-                own = isinstance(error, ValueError) and not isinstance(error, store.NotFound) or type(error) is RuntimeError and tried
+                whole = isinstance(error, store.NotFound) or any(
+                    f.name in ("load", "repository") for f in traceback.extract_tb(error.__traceback__))
+                own = isinstance(error, ValueError) and not whole or type(error) is RuntimeError and tried
                 if saving and not own:
                     return
+                if not saving:
+                    # Settings that cannot be read are no try, so it stays, however old it is.
+                    continue
             finally:
                 store.SENT.reset(token)
             # Not when GitHub could not be reached: then this was no real try.

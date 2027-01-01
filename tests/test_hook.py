@@ -1482,6 +1482,21 @@ class UnsentTest(HookTest):
             hook.note(file, at=f"{date.today() - timedelta(days)}T10:00:00+09:00")
         self.offline()
         aged(hook.UNSENT_DAYS + 1)
+        # A mistake in the settings or in the repository is no try either.
+        rules = self.home / ".second-brain-github" / "sources.json"
+        rules.write_text("{")
+        hook.send_unsent()
+        rules.unlink()
+        self.config('{"excluded": []}')
+        hook.send_unsent()
+        self.config("{}")
+        with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
+            hook.send_unsent()
+        with patch.dict(os.environ, BRAIN_REPO=""):
+            hook.note(*self.kept(), repo="")
+            hook.send_unsent()
+        hook.note(*self.kept(), repo=os.environ["BRAIN_REPO"])
+        self.assertEqual(len(self.kept()), 1)
         # Without a connection nothing goes, and with one it is saved.
         with patch.object(store, "load", side_effect=store.Offline("no")):
             hook.send_unsent()
