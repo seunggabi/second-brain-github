@@ -977,7 +977,7 @@ class CaptureTest(HookTest):
         with patch.object(hook, "TAIL", 100):
             before = len(store.load().entries)
             self.cursor_session(conversation_id="large")
-        self.assertEqual(len(self.finish("cursor", conversation_id="large")), before)
+            self.assertEqual(len(self.finish("cursor", conversation_id="large")), before)
 
     def test_every_input_must_be_proven(self):
         """See "what may be saved" in hook.py. The cases of each client's messages have their own tests."""
@@ -2944,7 +2944,7 @@ class UnsentTest(HookTest):
         (base / "real" / "t.jsonl").write_text("{}\n")
         (base / "way").symlink_to(base / "real")
         self.addCleanup((base / "real").chmod, 0o700)
-        for transcript, project, stays in (("way/t.jsonl", "acme", True), ("real/t.jsonl", "acme", True), ("way/t.jsonl", "client", False), ("none/t.jsonl", "acme", False)):
+        for transcript, project, stays in (("way/t.jsonl", "acme", True), ("real/t.jsonl", "acme", True), ("way/t.jsonl", "client", False), ("none/t.jsonl", "acme", True)):
             with self.subTest(transcript, project=project):
                 self.config('{"exclude": ["client"]}')
                 both = self.payload("cursor", transcript_path=str(base / transcript))
@@ -2954,8 +2954,8 @@ class UnsentTest(HookTest):
                 (base / "real").chmod(0)
                 self.call("cursor", "stop", both)
                 (base / "real").chmod(0o700)
-                self.assertEqual((file.exists(), file.with_suffix(".blocked").exists()), (stays, True))
-                file.with_suffix(".blocked").unlink()
+                self.assertEqual((file.exists(), file.with_suffix(".blocked").exists()), (stays, False))
+                file.with_suffix(".path").unlink()
 
     def test_sessions_that_nobody_can_judge_are_counted_apart(self):
         broken = self.home / "broken"
@@ -3211,6 +3211,81 @@ class UnsentTest(HookTest):
                 patch.object(hook.subprocess, "Popen", side_effect=lambda *_, **way: order.append(way["start_new_session"])):
             self.context()
         self.assertEqual(order, ["recall", True])
+
+    def turns(self, client, trouble, folders, after=lambda: None):
+        """Type one message in each folder. The second event meets the trouble, and after() runs when it is over. Return the messages."""
+        name = f"{client} {trouble} {len(list(self.folder.glob('*')))}"
+        typed, sound = [], (self.home / ".second-brain-github" / "hooks.json").read_text("utf-8")
+        ask, calls = hook.excluded.leaves_out, []
+
+        def once(*given, **named):
+            # The timer ends an event only once.
+            calls.append(given)
+            if len(calls) == 1:
+                raise hook.Deadline
+            return ask(*given, **named)
+        for number, folder in enumerate(folders):
+            typed.append(f"{name} message {number} " + "x" * 120)
+            given = dict(session_id=name) if client == "devin" else dict(conversation_id=name, workspace_roots=[str(folder)])
+            if client == "cursor":
+                given["transcript_path"] = self.transcript("cursor", *map(cursor, typed), name=f"{name}.jsonl")
+            git = Path(folder) / ".git"
+            with contextlib.ExitStack() as undo:
+                undo.enter_context(patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)))
+                if number == 1:
+                    if trouble == "hooks.json":
+                        self.config("{")
+                        undo.callback(self.config, sound)
+                    elif trouble == ".git":
+                        undo.callback(git.write_text, git.read_text())
+                        git.write_text("gitdir: ../nowhere\n")
+                    elif trouble == "time":
+                        undo.enter_context(patch.object(hook.excluded, "leaves_out", side_effect=once))
+                    else:
+                        undo.enter_context(patch.object(hook, "all_typed", side_effect=OSError("locked")))
+                self.call(client, "prompt" if client == "devin" else "stop", self.payload(client, **given, **dict(prompt=typed[-1]) if client == "devin" else {}))
+            if number == 1:
+                after()
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)), patch.object(hook, "capture_on", return_value=True):
+            self.finish(client, **given)
+            hook.send_unsent()
+        return typed
+
+    def test_unknown_for_a_moment(self):
+        """A folder that nobody could judge at one event is neither excluded nor allowed until a later event can tell."""
+        main, secret = Path(self.repository("main")), Path(self.repository("secret"))
+        self.config(json.dumps(dict(exclude=[str(secret)])))
+        for name, store in (("fine", main), ("hidden", secret), ("lost", main)):
+            self.worktree(self.home / name, name, store / ".git")
+        damage = lambda: (self.home / "lost" / ".git").write_text("gitdir: ../nowhere\n")
+        for client in ("devin", "cursor"):
+            for trouble in ("hooks.json", ".git", "time", *["transcript"] * (client == "cursor")):
+                with self.subTest("allowed", client=client, trouble=trouble):
+                    for other in (main, self.home / "fine") if trouble != ".git" else (self.home / "fine",):
+                        typed = self.turns(client, trouble, (main, other, main))
+                        # Devin shows a message only to the event that could not judge it.
+                        wanted = typed if client == "cursor" else [typed[0], typed[2]]
+                        found = [r["text"] for r in self.saved()] + [i["text"] for i in hook.waiting()]
+                        self.assertEqual([sum(m in text for text in found) for m in typed], [int(m in wanted) for m in typed])
+                with self.subTest("excluded", client=client, trouble=trouble):
+                    typed = self.turns(client, trouble, (main, self.home / "hidden", main))
+                    found = "".join(p.read_text("utf-8") for p in self.folder.iterdir()) + "".join(r["text"] for r in self.saved())
+                    self.assertEqual([m for m in typed if m in found], [])
+                if trouble == "transcript":
+                    continue
+                with self.subTest("unknown to the end", client=client, trouble=trouble):
+                    typed = self.turns(client, trouble, (main, self.home / "lost", main), damage)
+                    self.assertFalse([m for m in typed if m in "".join(r["text"] for r in self.saved())])
+                    wanted = typed if client == "cursor" else [typed[0], typed[2]]
+                    self.assertEqual([[m in file.read_text("utf-8") for m in wanted] for file in self.kept()], [[True] * len(wanted)])
+                    self.assertIn(f"nobody can tell whether it is excluded: {self.home / 'lost'}", (self.folder.parent / "hooks.log").read_text("utf-8").splitlines()[-1])
+                    # Repaired after the end: what it was meanwhile is not known, so the user decides.
+                    (self.home / "lost" / ".git").unlink()
+                    self.worktree(self.home / "lost", f"again{client}{trouble}", main / ".git")
+                    with patch.object(hook, "capture_on", return_value=True):
+                        hook.send_unsent()
+                    self.assertEqual([[m in i["text"] for m in wanted] for i in hook.waiting() if typed[0] in i["text"]], [[True] * len(wanted)])
+                    self.assertFalse([m for m in typed if m in "".join(r["text"] for r in self.saved())])
 
 
 class FailureTest(HookTest):
@@ -4084,7 +4159,7 @@ class CaptureWithoutTranscriptTest(HookTest):
     def test_two_ends_of_an_opencode_session_take_turns(self):
         payload = dict(session_id="s", cwd=str(self.project), messages=self.rows(ONE, TWO))
         with patch.object(hook.subprocess, "Popen"):
-            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)], {}))
+            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)], {}, []))
         self.assertEqual(len([*(hook.home() / "hooks").glob("*.had")]), 1)
 
     def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):
@@ -4128,6 +4203,8 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.config('{"review": true}')
         hook.settle(item["key"], "text")
         self.assertEqual((hook.waiting(), [r["text"] for r in self.saved()]), ([], ["text"]))
+
+
 
 if __name__ == "__main__":
     unittest.main()
