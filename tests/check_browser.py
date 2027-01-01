@@ -4866,6 +4866,18 @@ def change_projects(page):
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
     assert note_with("Morning walks")["project"] == "journal"
+    # Somebody uses the new name between the preview and the click.
+    page.reload()
+    page.click("#projectbook summary")
+    box.locator("select").first.select_option("journal")
+    box.get_by_label("New name").fill("diary")
+    box.get_by_role("button", name="Preview the move").click()
+    expect(box).to_contain_text("Moves 1 memory from journal to diary.")
+    other = brain.remember("Dear diary", "diary")["id"]
+    box.get_by_role("button", name="Apply").click()
+    expect(page.locator("#toast")).to_contain_text("Preview the move again.")
+    assert note_with("Morning walks")["project"] == "journal"
+    brain.forget(other)
     # Another name of the project is excluded, and a merge takes that name along.
     import hook
     import organize

@@ -1663,7 +1663,7 @@ async function projectPlan(box, action, fields, now, told, done) {
   const apply = button('Apply', async () => {
     apply.disabled = true
     say('Saving…')
-    try { done(await write(action, {...fields, apply:true})) } catch (error) {
+    try { done(await write(action, {...fields, apply:true, ...('target_exists' in report && {target_exists:report.target_exists})})) } catch (error) {
       apply.disabled = false
       say((lost(error) ? 'It may have been saved. ' : '') + sentence(error))
     }

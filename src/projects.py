@@ -708,8 +708,11 @@ def dropped(key):
         record_path(key).unlink(missing_ok=True)
 
 
-def rename(source, target, apply=False):
-    """Rename or merge a project as move_project does, and keep what taking it back needs. undo in the result names it."""
+def rename(source, target, apply=False, seen=None):
+    """Rename or merge a project as move_project does, and keep what taking it back needs. undo in the result names it.
+
+    seen: target_exists of the preview. When it is another one now, nothing moves, because a rename is no merge.
+    """
     if not apply:
         return brain.move_project(source, target)
     first, undo = store.load(), None
@@ -719,15 +722,28 @@ def rename(source, target, apply=False):
         exists = any(into in brain.projects_of(r) for r in first.entries.values())
         taken = any(r["project"] == into for r in first.entries.values())
         undo = begun("merge" if exists else "rename", name, into, first)
+        # One that stopped goes on, and its own notes are under the new name.
+        unmoved = not undo["notes"] and not undo["added"]
+        if unmoved:
+            undo["kind"] = "merge" if exists else "rename"
 
     def before(snapshot, rows):
+        nonlocal unmoved
+        if unmoved and seen is not None and seen != any(into in brain.projects_of(r) for r in snapshot.entries.values()):
+            raise ValueError(f"Since the preview, the project {into} was made or removed elsewhere. Nothing was moved. Preview the move again.")
         # The preview showed a new name. Under one that somebody took since then, the project would leave the archive.
         if not taken and any({brain.PROFILE, brain.ARCHIVED} <= {*snapshot.entries[k]["tags"]} and brain.ARCHIVED not in r["tags"] for k, r in rows.items()):
             raise ValueError(f"There is a project {into} already.")
         earlier = deepcopy(undo)
         note(undo, snapshot, rows)
         keep(undo)
-        return taking_out(undo, earlier)
+        first_one, unmoved = unmoved, False
+
+        def refused():
+            nonlocal unmoved
+            unmoved = first_one
+            taking_out(undo, earlier)()
+        return refused
     try:
         with store.checked(before if undo else None):
             made = brain.move_project(source, target, True)
