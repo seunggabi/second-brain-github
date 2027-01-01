@@ -3793,10 +3793,26 @@ def steady_settings(page):
     field("versions_kept").press("Enter")
     expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
     expect(field("versions_kept")).to_have_value("40")
-    assert stored("versions_kept") == 30
-    # Whoever was told so and presses again means it.
+    # Pressing again quickly does not get past the refusal. The page has to be loaded again, as it says.
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    for _ in "1234":
+        field("versions_kept").press("Enter")
+        page.wait_for_timeout(60)
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    assert (stored("versions_kept"), asked) == (30, []), asked
+    page.reload()
+    expect(field("versions_kept")).to_have_value("30")
+    # With nothing typed, what stood there before is no change of the reader.
+    preferences.change("versions_kept", 35, apply=True)
+    kept = page.locator("#all-settings form").filter(has=field("versions_kept"))
+    kept.get_by_role("button", name="Set back to default").click()
+    expect(kept).to_contain_text("changed since it was read")
+    page.evaluate("load()")
+    expect(field("versions_kept")).to_have_value("35")
+    field("versions_kept").press("Enter")
+    answered(page)
+    assert stored("versions_kept") == 35
 
     def save(text):
         field("versions_kept").fill(text)
@@ -3821,6 +3837,29 @@ def steady_settings(page):
     world.delay = 0
     expect(field("search_least_meaning")).to_be_focused()
     assert (stored("search_least_letters"), stored("search_least_meaning")) == (55, 45)
+    # The saved field is drawn by a later answer than the one that the save waits for, and keeps the focus.
+    held = []
+    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "settings" else route.continue_())
+
+    def hold(count):
+        for _ in range(100):
+            if len(held) >= count:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(len(held))
+    field("search_least_meaning").fill("46")
+    field("search_least_meaning").press("Enter")
+    hold(2)
+    page.evaluate("void preferred()")
+    hold(3)
+    for route in held[:2]:
+        route.continue_()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    expect(field("search_least_meaning")).to_be_focused()
+    held[2].continue_()
+    page.unroute("**/api")
+    page.wait_for_timeout(300)
+    expect(field("search_least_meaning")).to_be_focused()
 
 
 def summary_order(page):
