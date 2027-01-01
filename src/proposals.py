@@ -31,7 +31,7 @@ OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestStat
 id visibility viewerPermission defaultBranchRef{name} ref(qualifiedName:$ref){id}
 pullRequests(states:[$state],first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
 id number title createdAt mergeable changedFiles headRefName headRefOid baseRefName isCrossRepository headRef{id target{oid}}
-commits(first:1){totalCount nodes{commit{oid parents(first:1){nodes{oid}}}}}
+commits(first:1){totalCount nodes{commit{oid parents(first:1){totalCount nodes{oid}}}}}
 timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],first:1){nodes{__typename}}}}}}"""
 CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
 RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
@@ -123,8 +123,8 @@ def unaltered(repo, item, seen=""):
     if how:
         # The order of the commits is no proof: a merge can bring an older one in, which then comes first.
         first, last = (tree(repo, oid) for oid in (item["commits"]["nodes"][0]["commit"]["oid"], item["headRefOid"]))
-        notes = sorted(p.rsplit("/", 1)[-1].removesuffix(".json") for p in {*first, *last} - {store.INDEX}
-                       if first.get(p, {}).get("sha") != last.get(p, {}).get("sha"))
+        notes = sorted(p.rsplit("/", 1)[-1].removesuffix(".json") for p in {*first, *last} if p != store.INDEX and store.tracked(p)
+                       and first.get(p, {}).get("sha") != last.get(p, {}).get("sha"))
         raise ValueError(f"The branch of proposal {number} got more commits after it was proposed, so it can hold other changes than "
                          f"the ones you saw. Nothing was changed. Notes that differ on it: {', '.join(notes[:5]) or 'unknown'}. "
                          f"Look at it as it is now, and merge it there if it is right, or close it and ask for the change again: {now}")
@@ -210,18 +210,29 @@ def tree(repo, commit):
     found = store.api(f"repos/{repo}/git/trees/{commit}?recursive=1")
     if found.get("truncated"):
         raise ValueError("The repository has too many files. Nothing was changed.")
-    return {f["path"]: f for f in found["tree"] if f["type"] == "blob" and store.tracked(f["path"])}
+    # Everything in it, because a merge takes the whole commit.
+    return {f["path"]: f for f in found["tree"] if f["type"] != "tree"}
+
+
+def difference(repo, item):
+    """Return every path that the proposed commit changes: {path: (before or None, after or None)}."""
+    commit = item["commits"]["nodes"][0]["commit"]
+    before, after = tree(repo, commit["parents"]["nodes"][0]["oid"]), tree(repo, commit["oid"])
+    same = lambda a, b: a and b and all(a.get(k) == b.get(k) for k in ("type", "mode", "sha"))
+    return {p: (before.get(p), after.get(p)) for p in {**before, **after} if not same(before.get(p), after.get(p))}
 
 
 def touched(repo, item):
-    """Return the files that a proposal changes: {path: (before, after)}.
+    """Return the paths of the notes that a proposal changes."""
+    return {p for p in difference(repo, item) if p != store.INDEX and store.tracked(p)}
 
-    The first commit says which, and only that one was shown to the user. See unaltered for what came later.
-    """
-    commit = item["commits"]["nodes"][0]["commit"]
-    before, first = tree(repo, commit["parents"]["nodes"][0]["oid"]), tree(repo, commit["oid"])
-    return {p: (before.get(p), first[p]) for p in first
-            if p != store.INDEX and first[p]["sha"] != before.get(p, {}).get("sha")}
+
+def shown(path, before, after):
+    """Tell whether the preview can show this change of a file: a note that is new or has another text, and no other file."""
+    if path == store.INDEX:
+        # The first note of a repository brings it.
+        return not before and after["type"] == "blob" and after["sha"] == store.blob_sha(store.dump(dict(format=2)))
+    return bool(store.tracked(path) and after and after["type"] == "blob" and after["mode"] in ("100644", before and before["mode"]))
 
 
 def carried(state, before, after):
@@ -268,7 +279,12 @@ def acceptable(before, after):
 def rows(repo, item, seen=""):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     unaltered(repo, item, seen)
-    files = touched(repo, item)
+    # After a merge commit the difference to one parent says nothing about the other one.
+    files = difference(repo, item) if item["commits"]["nodes"][0]["commit"]["parents"]["totalCount"] == 1 else None
+    if files is None or not all(shown(p, *pair) for p, pair in files.items()):
+        raise ValueError(f"Proposal {item['number']} does more than add or change notes, such as delete a file or take back what is newer, and no "
+                         f"preview shows that. Nothing was changed. Look at it on GitHub: {link(repo, item['number'])}/files")
+    files.pop(store.INDEX, None)
     texts = store.fetch_blobs(repo, {f["sha"]: f.get("size", 0) for pair in files.values() for f in pair if f})
     found = {}
     for path, (before, after) in files.items():
@@ -440,7 +456,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     branch = PREFIX + intent(snapshot, changed, message)
     found, others = opened(repo, branch)
     overlaps = {p["number"]: n for p in others if p["headRefName"] != branch and p["number"] != replaces
-                and (n := len(set(touched(repo, p)) & set(files) - {store.INDEX}))}
+                and (n := len(touched(repo, p) & set(files)))}
 
     def answer(number, existing):
         return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,

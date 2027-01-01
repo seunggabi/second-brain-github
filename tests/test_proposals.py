@@ -743,6 +743,80 @@ class MergeTest(ProposalTest):
                 self.assertIn("not at the commit that you saw, but at pushed", found["error"]["message"])
                 self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
 
+    def alone(self, change, *texts, **fields):
+        """Open a pull request with one commit of somebody else: a good tag for the first note, and what change does to the files."""
+        self.github.refs, self.github.pulls, self.github.modes = {}, [], {}
+        keys = self.notes(*(f"{t} {len(self.github.files)}" for t in (texts or ("one", "two", "three"))))
+        base = self.github.trees[self.github.head] = dict(self.github.files)
+        tree, path, name = dict(base), store.entry_path(keys[0]), proposals.PREFIX + "a" * 20
+        row = store.revise(self.row(keys[0]), "bulk", tags=["nice"])
+        tree[path] = store.dump(dict(row, history=[*row["history"][:-1], dict(row["history"][-1], by="brain")]))
+        change(tree, keys)
+        self.github.trees["alone"], self.github.refs[name] = tree, "alone"
+        self.github.pulls.append(dict(dict(id="P1", number=1, state="OPEN", title="Edit several notes: 1 note", body="", headRefName=name,
+                                           base=self.github.head, first="alone"), **fields))
+        return keys
+
+    def refused(self, words, keys):
+        """Every way refuses the pull request and changes nothing."""
+        before = dict(self.github.files)
+        for way, command in self.ways(keys).items():
+            code, found = self.cli("proposals", *(command if way in ("merge", "again") else ("pick", "1", "--ids", keys[0], *command[6:])))
+            self.assertEqual(code, 1, (way, found))
+            self.assertRegex(found["error"]["message"], words)
+        self.assertEqual((self.github.files, [p["state"] for p in self.github.pulls]), (before, ["OPEN"]))
+
+    def test_a_commit_that_does_more_than_a_preview_shows_is_refused(self):
+        def delete(tree, keys):
+            for key in keys[1:]:
+                del tree[store.entry_path(key)]
+
+        def mode(kind):
+            def change(tree, keys):
+                text = tree[store.entry_path(keys[0])]
+                self.github.modes[text] = kind
+            return change
+        put = lambda path, text: lambda tree, keys: tree.update({path: text})
+        for name, change, fields in (
+                ("notes deleted", delete, {}), ("another file deleted", lambda tree, keys: tree.pop("README.md"), {}),
+                ("no note can be read", put(store.INDEX, "[]"), {}), ("another format", put(store.INDEX, '{"format": 3}'), {}),
+                ("a workflow", put(".github/workflows/x.yml", "on: push"), {}), ("no name of a note", put("entries/aa/x.json", "{}"), {}),
+                ("a link", mode("120000"), {}), ("a program", mode("100755"), {}),
+                ("a merge commit", lambda tree, keys: None, dict(parents=2)), ("no parent", lambda tree, keys: None, dict(parents=0))):
+            with self.subTest(name):
+                self.refused("does more than add or change notes.*Nothing was changed.*/pull/1/files", self.alone(change, **fields))
+
+    def test_a_change_of_a_note_alone_is_accepted(self):
+        keys = self.alone(lambda tree, keys: None)
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+        self.assertEqual(self.row(keys[0])["tags"], ["nice"])
+
+    def test_every_kind_of_real_proposal_is_accepted(self):
+        token = store.WRITER.set(store.CLIENT)
+        try:
+            new = [store.new_entry(f"first {n}", "a") for n in range(2)]
+            self.assertIn("proposal", store.mutate(lambda s: ({}, {r["id"]: r for r in new}), "Import"))
+        finally:
+            store.WRITER.reset(token)
+        self.assertNotIn(store.INDEX, self.github.files)
+        keys = [r["id"] for r in new]
+        accept = lambda n: self.assertEqual(self.cli("proposals", "merge", str(n), *self.at(n)), (0, dict(number=n, merged=True)))
+        accept(1)
+        self.assertEqual({r["text"] for r in store.load().entries.values()}, {"first 0", "first 1"})
+        self.tag(keys)
+        accept(2)
+        self.ai("move_project", source="a", target="b", apply=True)
+        accept(3)
+        token = store.WRITER.set(store.CLIENT)
+        try:
+            store.mutate(lambda s: ({}, {k: store.revise(s.entries[k], "forget", deleted_at=store.now()) for k in keys}), "Move memory to trash")
+        finally:
+            store.WRITER.reset(token)
+        accept(4)
+        self.ai("move_project", source="b", target="c", apply=True)
+        accept(5)
+        self.assertEqual([(self.row(k)["project"], bool(self.row(k)["deleted_at"]), self.row(k)["tags"]) for k in keys], [("c", True, ["new"])] * 2)
+
     def test_no_decision_goes_without_the_commit_that_was_seen(self):
         import dashboard
 

@@ -39,6 +39,8 @@ class FakeGitHub:
 
     def __init__(self):
         self.files, self.commits, self.visibility = {"README.md": "x"}, 0, "PRIVATE"
+        # {text: mode} of a file that is no ordinary one.
+        self.modes = {}
         self.before_commit = None
         self.blob_reads = 0
         # Pull requests. lose names mutations that are done but whose answer is lost, refuse those that are denied.
@@ -56,7 +58,7 @@ class FakeGitHub:
     def api(self, path, payload=None):
         if "/git/trees/" in path:
             files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)
-            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
+            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob", mode=self.modes.get(t, "100644")) for p, t in files.items()])
         if path == "rate_limit":
             return dict(resources=dict(core=dict(reset=int(time.time()))))
         assert path == "graphql", path
@@ -95,7 +97,7 @@ class FakeGitHub:
 
             def since(p):
                 first, head = p["first"], self.refs.get(p["headRefName"], p["first"])
-                return dict(baseRefName=p.get("onto", "main"), commits=dict(totalCount=1 + (first != head), nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]),
+                return dict(baseRefName=p.get("onto", "main"), commits=dict(totalCount=1 + (first != head), nodes=[dict(commit=dict(oid=p["first"], parents=dict(totalCount=p.get("parents", 1), nodes=[dict(oid=p["base"])])))]),
                             timelineItems=dict(nodes=[dict(__typename="HeadRefForcePushedEvent")] * p.get("forced", False)))
             state = values.get("state", "OPEN")
             if state != "OPEN":
@@ -148,6 +150,8 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
             if pull.get("onto", "main") == "main":
                 self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
+                for gone in set(base) - set(tip):
+                    self.files.pop(gone, None)
             self.commits += 1
             pull["headRefOid"] = data["expectedHeadOid"]
             pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True, baseRefName=pull.get("onto", "main")))
