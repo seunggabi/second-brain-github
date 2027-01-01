@@ -187,6 +187,7 @@ Intended differences from the first four tools:
 - `recall` with `as_of` no longer returns a replaced note that you also deprecated.
 - Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
+- A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
 
 ### Security
 
