@@ -1576,6 +1576,14 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual(self.log()[len(before):].count("hooks.json is not valid"), 1)
 
+    def test_a_folder_with_the_name_of_a_temporary_file_does_not_cost_the_recall(self):
+        brain.remember("A note", "acme")
+        folder = self.folder / "tmpabcd1234"
+        folder.mkdir(parents=True)
+        os.utime(folder, (1, 1))
+        self.assertIn("A note", self.context())
+        self.assertTrue(folder.exists())
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

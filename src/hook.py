@@ -848,7 +848,8 @@ def drop_old_files():
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
             days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else None
-            with contextlib.suppress(FileNotFoundError):
+            # Also a folder with such a name. What cannot be removed must not cost the recall.
+            with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
                     os.unlink(old)
 
