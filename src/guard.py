@@ -104,7 +104,7 @@ ID = re.compile(r"(?<!\w)(?:(?=[0-9df]*[abce])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a
 # Words of ordinary names. Words that announce a secret, such as key or password, are left out on purpose.
 NAME_WORDS = frozenset(Path(__file__).with_name("words.txt").read_text("utf-8").split())
 # Words that hold a title together. A passphrase from a generator is a row of words without them.
-JOINING = frozenset("a an and as at before by for from how in is of on or the to what why with your "
+JOINING = frozenset("a all an and are as at be before by for from how in is it of on or the to what why with you your "
                     "con como de del el en la las los para por que un una y".split())
 # Words that programs and people put around the name of a file or a task.
 AROUND = frozenset("copy cropped draft edited feature final fix img pxl rev reviewed scan screenshot signed version vid".split())
