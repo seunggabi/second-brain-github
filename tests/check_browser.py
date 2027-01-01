@@ -2708,8 +2708,8 @@ def compare_versions(page):
     expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
     expect(compared).to_contain_text("2996 equal lines")
     assert compared.locator("b").count() == 0
-    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})", row["created_at"])
-    expect(first.locator("option").nth(2)).to_have_text(f"Version 1, {zone}")
+    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})", row["created_at"])
+    expect(first.locator("option").nth(2)).to_have_text(f"1, {zone}")
     page.keyboard.press("Escape")
     # A note that came from another workspace without its first versions.
     with patch.object(store, "revise", lambda entry, action, **fields: dict(entry, **fields, history=[], revision=9)):
@@ -3850,6 +3850,25 @@ def phone_tabs(page):
     tab("tasks")
     expect(form).to_be_visible()
     expect(line).to_be_hidden()
+
+
+def session_time(page):
+    """The time of a session to review is short in each language: no seconds, no time zone, and one line on a phone."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    (folder / "timed.review").write_text(json.dumps(dict(text="The sill is wet", project="barn", client="claude", folder=str(hook.home()),
+        secrets=0, sent=False, at="2026-12-30T09:00:07+00:00")))
+    page.set_viewport_size(dict(width=360, height=640))
+    for language, locale in ("en", "en-US"), ("ko", "ko-KR"), ("es", "es"):
+        page.evaluate("l => document.cookie = `brain_lang=${l}; Path=/`", language)
+        page.reload()
+        line = page.locator("#captured li p").first
+        expect(line).to_contain_text("barn · ")
+        short = page.evaluate("l => new Date('2026-12-30T09:00:07+00:00').toLocaleString(l, {dateStyle:'medium', timeStyle:'short'})", locale)
+        expect(line).to_have_text("barn · " + short)
+        assert line.evaluate("n => n.getBoundingClientRect().height < 1.9 * parseFloat(getComputedStyle(n).lineHeight)"), (language, short)
 
 
 def typed_late(page):
@@ -5607,12 +5626,11 @@ def spanish(page):
             .map(n => n.outerHTML.slice(0, 120))"""):
             cut[name] = over
         # A select hides what does not fit without getting wider: every choice of a filter, and the chosen one elsewhere.
-        # Not the versions to compare: a date with its time and zone does not fit there in English either.
         if short := page.evaluate("""() => [...document.querySelectorAll('select')].filter(n => n.checkVisibility()).flatMap(n => {
             const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(n)
             c.font = s.font
             const room = n.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => !/\\d:\\d\\d:\\d\\d/.test(o.text)).filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
+            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
             cut[f"{name} select"] = short
     page.reload()
     expect(page.locator("#status")).to_have_text(re.compile(r"\d"))
@@ -6527,7 +6545,7 @@ def damaged_dates(page):
     assert "Invalid" not in page.locator("body").inner_text()
     page.keyboard.press("Escape")
     # The week shows an older note with the same function.
-    assert page.evaluate("[show('x'), minute('x'), moment('x')].every(s => s === 'date unknown')")
+    assert page.evaluate("[show('x'), minute('x')].every(s => s === 'date unknown')")
     page.click("nav a[href='#overview']")
     expect(page.locator("#numbers svg.bars")).to_be_visible()
     assert "Invalid" not in page.locator("body").inner_text()
@@ -7535,7 +7553,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, session_time=session_time, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

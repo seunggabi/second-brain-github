@@ -1041,7 +1041,7 @@ const dropDraft = () => { if ($('sheet').querySelector('[data-editing]')) unkeep
 function offerDrafts() {
   const editing = $('sheet').querySelector('[data-editing]') && open?.note.id
   $('drafts').replaceChildren(...drafts().filter(d => d.id !== editing).map(d => el('div', {className:'notice'},
-    el('p', {}, `This browser kept unsaved changes to a memory from ${moment(d.at)}.`),
+    el('p', {}, `This browser kept unsaved changes to a memory from ${minute(d.at)}.`),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:d.id}, onclick:async event => {
       await view(d.id, event.target)
       if (open?.note.id === d.id) editor()
@@ -1158,7 +1158,7 @@ function queue() {
   box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
     el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
       const out = el('div')
-      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${moment(d.at)}`),
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${minute(d.at)}`),
         el('div', {className:'row'}, button('Review and send', () => review(d, out)),
           button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
     }))))
@@ -1307,7 +1307,7 @@ async function captured(given) {
     text ||= el('textarea', {rows:6, defaultValue:c.text, data:{seen:c.seen}, aria:{label:`Captured from ${c.project}`}})
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
-    around(row, el('p', {}, `${c.project} · ${moment(c.at)}`),
+    around(row, el('p', {}, `${c.project} · ${minute(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
         c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
@@ -1345,7 +1345,7 @@ async function captured(given) {
   const rows = waiting.map(session)
   // Beside the new question, if there is one.
   for (const [row, c] of aside) {
-    around(row, el('p', {}, c.head || `${c.project} · ${moment(c.at)}`), row.querySelector('textarea'),
+    around(row, el('p', {}, c.head || `${c.project} · ${minute(c.at)}`), row.querySelector('textarea'),
       el('p', {}, 'Nothing here can be saved any more: the session was saved or discarded, or it asks again with another text. Copy what you still need before you close this box.'),
       button('Close', () => { aside.delete(row); row.remove(); box.key = null; refocus(); captured() }))
     const at = rows.findIndex(r => r.dataset.key === c.key)
@@ -2326,7 +2326,7 @@ async function week() {
     el('h3', {tabIndex:-1}, `Changes (${total})`),
     total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
       el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
-    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}${others(n)}`)))),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${minute(n.at)}${others(n)}`)))),
     ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
       el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
         el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),
@@ -3872,7 +3872,7 @@ function editor() {
     else {
       // The original format has no revisions, so there the saved text is always shown.
       const newer = draft.revision !== note.revision || !v2
-      latest.append(el('p', {role:'status'}, `Your unsaved changes from ${moment(draft.at)} are back. Cancel discards them.`
+      latest.append(el('p', {role:'status'}, `Your unsaved changes from ${minute(draft.at)} are back. Cancel discards them.`
         + (newer ? ' The memory may have changed since. The version saved now is below.' : '')))
       origin = open.history.find(h => h.revision === draft.revision)?.text ?? note.text
       if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note), ...merge(note) || [])
@@ -4207,7 +4207,6 @@ function mergePanel(field, base, theirs, used) {
   return box
 }
 
-const moment = at => dated(at, {dateStyle:'medium', timeStyle:'long'})
 
 /* Show two versions side by side: words inside changed lines, and long equal parts folded. */
 function compare(a, b) {
@@ -4232,7 +4231,7 @@ function compare(a, b) {
 function comparison(note, history) {
   const versions = [{revision:note.revision, text:note.text, facts:open.facts, saved:note.updated_at || note.created_at}, ...history]
   const pick = (label, at) => el('select', {aria:{label}, onchange:() => draw()}, versions.map((v, i) =>
-    new Option(`Version ${v.revision}${i ? '' : ' (now)'}, ${moment(v.saved)}`, i, false, i === at)))
+    new Option(`${v.revision}${i ? '' : ' (now)'}, ${minute(v.saved)}`, i, false, i === at)))
   const left = pick('First version', 1), right = pick('Second version', 0), out = el('div')
   const draw = () => out.replaceChildren(...compare(versions[left.value], versions[right.value]))
   return el('details', {ontoggle:event => event.target.open && draw()}, el('summary', {}, 'Compare two versions'),
