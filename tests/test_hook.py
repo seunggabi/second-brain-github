@@ -2696,7 +2696,7 @@ class UnsentTest(HookTest):
                 self.assertEqual(([r["text"].count(" old ") for r in saved()], self.kept(), found),
                                  ([0] * (case.startswith("fork") or case.endswith("elsewhere")), [], [] if case.endswith("elsewhere") else [(not case.startswith("no record"), case.startswith("no record"))]))
                 if case.startswith("no record"):
-                    lines = [line for line in self.log().split("\n") if "could not be written, so the dashboard asks" in line]
+                    lines = [line for line in self.log().split("\n") if "could not be noted, so the dashboard asks" in line]
                     self.assertEqual((lines != [], name in str(lines)), (True, False))
                 for item in hook.waiting():
                     self.assertIn(new, item["text"])
@@ -2762,7 +2762,8 @@ class UnsentTest(HookTest):
     def test_every_folder_in_which_something_was_typed_is_known_later(self):
         """Typed in a worktree of an excluded repository, ended in an allowed folder, and another repository takes the place of the worktree."""
         for client in ("claude", "codex", "opencode"):
-            for order in ("tree first", "beta first", "tree first, long ago", "excluded after the end", "many folders"):
+            for order in ("tree first", "beta first", "tree first, long ago", "excluded after the end", "many folders", "gone before the end",
+                          "ends in the excluded one", "ends in a folder that is gone", "the end fails", "settings are damaged"):
                 name = f"{client} {order}".replace(",", "").replace(" ", "-")
                 with self.subTest(client, order=order), patch.object(hook, "capture_on", return_value=True):
                     main, beta, tree = self.repository(f"main-{name}"), self.repository(f"beta-{name}"), self.home / "trees" / name
@@ -2785,14 +2786,20 @@ class UnsentTest(HookTest):
                             given["transcript_path"] = self.transcript(client, *said, name=f"{name}.jsonl")
                         self.finish(client, **given)
                         hook.send_unsent()
-                    end(beta, typed)
+                    if order.startswith("gone"):
+                        tree.rename(self.home / f"old-{name}")
+                    if order.startswith("settings"):
+                        self.config("{")
+                    with patch.object(hook, "extract", side_effect=RuntimeError("no answer")) if order == "the end fails" else contextlib.nullcontext():
+                        end({"ends in the excluded one": main, "ends in a folder that is gone": str(self.home / "nowhere")}.get(order, beta), typed)
                     self.config(exclude)
-                    tree.rename(self.home / f"old-{name}")
+                    if tree.exists():
+                        tree.rename(self.home / f"old-{name}")
                     (tree / ".git").mkdir(parents=True)
                     end(str(tree), typed)
                     self.assertNotIn(secret[0], " ".join(r["text"] for r in self.saved()))
                     # Of too many folders only the last ones are asked about.
-                    many = order.startswith("many")
+                    many = order.startswith(("many", "gone"))
                     self.assertEqual([(i["part"], i["gone"] != "", secret[0] in i["text"]) for i in hook.waiting()], [(not many, many, True)])
                     hook.settle(hook.waiting()[0]["key"])
                     # The allowed folder is not asked about.
