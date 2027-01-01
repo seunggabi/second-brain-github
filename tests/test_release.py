@@ -22,10 +22,10 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(check_package.check_files(files, set(files)), [])
 
     def test_private_extra_and_missing_files_fail(self):
-        files = {**FILES, "memories.json": b"[]", "src/brain.py": b"/Users/someone/brain"}
+        files = {**FILES, "memories.json": b"[]", "src/test_x.py": b"", "src/brain.py": b"/Users/someone/brain"}
         del files["lib/cli.js"]
         problems = "\n".join(check_package.check_files(files, set(FILES) | {"src/store.py"}))
-        for expected in ("unexpected file: memories.json", "not tracked by Git: memories.json",
+        for expected in ("unexpected file: memories.json", "unexpected file: src/test_x.py", "not tracked by Git: memories.json",
                          "src/brain.py contains a home directory path", "missing file: lib/cli.js", "missing file: src/store.py"):
             self.assertIn(expected, problems)
 

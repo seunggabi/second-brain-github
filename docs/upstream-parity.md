@@ -13,7 +13,7 @@ Checked against the code of `main` at 8ee4fc8 on 2027-01-01, by somebody who did
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **86.5 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 82.9. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **87.7 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 77.4. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
