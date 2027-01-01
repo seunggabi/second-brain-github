@@ -1135,10 +1135,8 @@ def drop_unsent():
         unknown += [f for f, doubt in judged if doubt is None]
     if len(unknown) > UNSENT:
         # As for the others: only the notes know the earlier names, and one of them can be in doubt.
-        doubt = True
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, RuntimeError):
-            doubt = excluded.name_in_doubt()
-        unknown = [] if doubt else unknown
+            unknown = [] if excluded.name_in_doubt() else unknown
     unknown.sort(key=lambda f: f.stat().st_mtime_ns)
     for some, which in (files, ""), (unknown, " of which nobody can tell whether they are excluded"):
         for file in some[:-UNSENT]:

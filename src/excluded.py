@@ -486,6 +486,10 @@ def leaves_out(folders=(), names=(), listed=None, was=None):
     A folder that cannot be read raises its error only when no other one is left out. was: {folder: its facts() when the
     session ended}. They count besides what the folder is now, and one that is gone without them raises an error too.
     """
+    if not folders and not names:
+        return False
+    # Once for all of them, because reading it is most of the work.
+    listed = listed or settings()
     if any(name_excluded(n, listed) for n in names):
         return True
     unknown = None
