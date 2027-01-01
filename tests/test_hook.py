@@ -2497,7 +2497,9 @@ class UnsentTest(HookTest):
             self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
             self.config('{"exclude": ["secret"]}')
             hook.send_unsent()
-            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], int(damaged)))
+            # Without .had nobody can tell which messages are new, so the page asks.
+            self.assertEqual((self.saved(), self.kept(), [(i["part"], i["gone"] != "") for i in hook.waiting()]), ([], [], [(not damaged, damaged)]))
+            hook.settle(hook.waiting()[0]["key"])
             side.rename(self.home / f"old-{number}")
             (self.home / "away").rename(side)
 
@@ -2555,7 +2557,11 @@ class UnsentTest(HookTest):
                 self.finish("claude", **given, transcript_path=self.transcript("claude", *rows, name=f"{name}-again.jsonl"))
                 hook.send_unsent()
                 sent = [r["project"] for r in self.saved() if r["project"] == name]
-                self.assertEqual((sent, self.kept(), hook.waiting()), ([name] if case.startswith("nothing") else [], [], []))
+                # No end took these messages, or not in this session, so nobody can tell where they were typed.
+                asked = case.startswith("excluded") or case == "fork"
+                self.assertEqual((sent, self.kept(), [i["part"] for i in hook.waiting()]), ([name] if case.startswith("nothing") else [], [], [True] * asked))
+                for item in hook.waiting():
+                    hook.settle(item["key"])
 
     def test_a_folder_that_is_excluded_right_before_the_commit(self):
         folder, mutate = self.home / "work" / "client", store.mutate
@@ -2630,6 +2636,66 @@ class UnsentTest(HookTest):
                         hook.send_unsent()
                     self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(way.startswith("saved")), [], []))
 
+    def test_messages_of_an_excluded_folder_and_of_the_one_in_its_place(self):
+        """A session in a worktree of an excluded repository, which another repository replaces between two ends."""
+        cases = ("new messages", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "new messages elsewhere")
+        for case in cases:
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                name = case.replace(" ", "-")
+                side, bare, old, new = self.home / "trees" / name, self.home / f"secret-{name}.git", f"{case} old " + "o" * 110, f"{case} new " + "n" * 110
+                if case.startswith("first end"):
+                    bare = Path(self.repository(f"secret-{name}")) / ".git"
+                self.worktree(side, "side", bare)
+                if bare.name != ".git":
+                    (bare / "config").write_text("[core]\n\tbare = true\n")
+                self.config(json.dumps(dict(exclude=[f"secret-{name}"])))
+
+                def end(session, at, *rows):
+                    rows = [dict(claude(text), cwd=str(folder), sessionId=name) for text, folder in rows]
+                    self.finish("claude", session_id=session, cwd=str(at), transcript_path=self.transcript("claude", *rows, name=f"{session}.jsonl"))
+                    hook.send_unsent()
+
+                def saved():
+                    return [r for r in self.saved() if case in r["text"]]
+
+                def write(file, *more, replace=hook.replace, **how):
+                    if case.startswith("no record") and str(file).endswith(".was"):
+                        raise OSError(errno.ENOSPC, "No space left")
+                    return replace(file, *more, **how)
+                with patch.object(hook, "replace", write):
+                    if case.startswith("first end"):
+                        # Saved by nobody: the exclusion comes after this end.
+                        self.config("{}")
+                        with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                            end(name, bare.parent, (old, side))
+                        self.config(json.dumps(dict(exclude=[f"secret-{name}"])))
+                        hook.discard_excluded()
+                        for file in self.folder.glob("*.had"):
+                            # Without it only the record of the folders tells.
+                            file.unlink()
+                    else:
+                        end(name, side, (old, side))
+                    self.assertEqual((saved(), self.kept(), hook.waiting()), ([], [], []))
+                    if case.startswith("fork"):
+                        # The fork ends first in another folder, which the origin never had.
+                        end("twice", self.project, (f"{case} first " + "f" * 110, self.project))
+                        self.assertEqual(len(saved()), 1)
+                    side.rename(self.home / f"old-{name}")
+                    (side / ".git").mkdir(parents=True)
+                    if case.endswith("elsewhere"):
+                        # Surely typed in an allowed folder.
+                        end(name, self.project, (new, self.project))
+                    else:
+                        end("twice" if case.startswith("fork") else name, side, (old, side), (new, side))
+                found = [(i["part"], i["gone"] != "") for i in hook.waiting()]
+                self.assertEqual(([r["text"].count(" old ") for r in saved()], self.kept(), found),
+                                 ([0] * (case.startswith("fork") or case.endswith("elsewhere")), [], [] if case.endswith("elsewhere") else [(not case.startswith("no record"), case.startswith("no record"))]))
+                for item in hook.waiting():
+                    self.assertIn(new, item["text"])
+                    # Only the user can save it, with what is left of it.
+                    hook.settle(item["key"], f"{case} approved")
+                    self.assertIn(f"{case} approved", [r["text"] for r in saved()])
+
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
@@ -2652,7 +2718,10 @@ class UnsentTest(HookTest):
                     (side / ".git").mkdir(parents=True)
                     self.in_devin(side)
                     hook.send_unsent()
-                    self.assertEqual((self.saved(), self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], [], []))
+                    # Edited by hand: nothing drops them, and nobody can tell where they were typed.
+                    self.assertEqual((self.saved(), self.kept(), [i["part"] for i in hook.waiting()]), ([], [], [True] * (not by_page)))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
                     side.rename(self.home / f"new-{by_page}")
                     (self.home / f"old-{by_page}").rename(side)
 

@@ -185,6 +185,7 @@
   "'This project is excluded now, so this can only be discarded until you take the exclusion out.'": "'Este proyecto está excluido ahora, así que, mientras no quites la exclusión, esto solo se puede descartar.'",
   "`It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`": "`Ahora no se puede decidir si esto está excluido, porque no se puede leer esta carpeta o su .git está dañado: ${c.unread}. Para guardar esto, permite que este programa la lea y vuelve a cargar la página.`",
   "`Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`": "`Nadie puede saber si esto está excluido, porque esta carpeta ya no existe o una versión anterior no anotó qué era: ${c.gone}. Guárdalo solo si no pertenece a lo que excluiste.`",
+  "'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.'": "'Una parte puede venir de un lugar que excluiste: una de sus carpetas estaba excluida antes y ahora hay otra en su sitio. Léelo y quita lo que no quieras guardar.'",
   "'Save although nobody can tell'": "'Guardar aunque no se sepa'",
   "'Save as a draft'": "'Guardar como borrador'",
   "'Saved as a draft.'": "'Guardado como borrador.'",

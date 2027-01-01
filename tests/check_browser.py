@@ -3304,6 +3304,13 @@ def captured_sessions(page):
         page.evaluate("captured()")
         expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
         expect(two).not_to_contain_text("Nobody can tell")
+        # The same folder was another one at an earlier end, and that one is excluded.
+        waits.write_text(json.dumps(dict(json.loads(whole), earlier={str(places["two"]): [["/elsewhere"], ["shed"]]})))
+        excluded.configure(exclude="shed")
+        page.evaluate("captured()")
+        expect(two).to_contain_text("Part of this may come from a place that you left out")
+        expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        excluded.configure(include="shed")
         for name in ("one", "two"):
             hook.settle(f"later-{name}")
         excluded.configure(exclude="barn")
