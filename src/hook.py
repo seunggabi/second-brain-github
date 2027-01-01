@@ -1185,6 +1185,7 @@ def end_devin(client, payload, folders):
 
 
 def save(client, job):
+    """Save one capture. Return what left it out, "excluded" or "rules", else None."""
     source = f"{client}-session:{job['key']}"
     if guard.find(source):
         # The digits of a hash can pass for a card number, and then the session would never be saved.
@@ -1219,10 +1220,10 @@ def save(client, job):
             return None, {}
         if renamed_here(snapshot, job["project"]):
             # Left out only in doubt: the session stays until the user decides.
-            return None if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
+            return "excluded" if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
-            return None, {}
+            return "rules", {}
         if sent:
             return "ask", {}
         row = {**store.new_entry(job["text"], job["project"], source=source),
@@ -1237,10 +1238,12 @@ def save(client, job):
         if result == "ask":
             return to_review(unsent)
         if result == "wait":
-            return claim.unlink(missing_ok=True)
+            claim.unlink(missing_ok=True)
+            return "excluded"
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
+        return result
     except BaseException as error:
         try:
             # GitHub surely saved nothing, so the next try needs no decision of the user. If this cannot be written, it does.
@@ -1617,6 +1620,8 @@ def settle(key, text=None):
         raise ValueError("This capture was already saved or discarded.")
     claim = home() / "hooks" / f"{key}.saved"
     review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
+    refusal = dict(excluded="This project is excluded, so the capture can only be discarded.",
+                   rules="Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
     if text is not None:
         import brain
 
@@ -1624,9 +1629,9 @@ def settle(key, text=None):
         project = followed(item["project"], snapshot, item["at"])[0]
         # save() leaves these out without a word, and the text would be gone.
         if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and left_out(project, brain.about_projects(snapshot)):
-            raise ValueError("This project is excluded, so the capture can only be discarded.")
+            raise ValueError(refusal["excluded"])
         if not sources.allowed(item["client"], project, sources.rules()):
-            raise ValueError("Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
+            raise ValueError(refusal["rules"])
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
     try:
@@ -1639,7 +1644,9 @@ def settle(key, text=None):
     claim.with_suffix(".unsent").unlink(missing_ok=True)
     if text is not None:
         try:
-            save(item["client"], dict(text=text.strip(), project=project, key=key))
+            # An exclusion or a rule can arrive after the checks above, and the text must stay.
+            if left := save(item["client"], dict(text=text.strip(), project=project, key=key)):
+                raise ValueError(refusal[left])
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.
             claim.write_text("waiting", "utf-8")

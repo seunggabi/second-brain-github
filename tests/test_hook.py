@@ -1656,6 +1656,23 @@ class UnsentTest(HookTest):
         self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
         self.assertIn("in use again", self.log())
 
+    def test_an_approval_that_is_left_out_while_it_is_saved_stays(self):
+        real = hook.save
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.config('{"review": true}')
+        self.offline()
+        self.renamed()
+        rules = self.home / ".second-brain-github" / "sources.json"
+        for change, said in ((lambda: rules.write_text('{"allow": []}'), "sources.json"),
+                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded")):
+            [item] = hook.waiting()
+            with patch.object(hook, "save", lambda *args: (change(), real(*args))[1]), self.assertRaisesRegex(ValueError, said):
+                hook.settle(item["key"], item["text"])
+            self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+            rules.unlink(missing_ok=True)
+            self.config("{}")
+
     def test_a_session_that_waits_for_a_reason_is_told_once_and_not_dropped(self):
         brain.remember("A note.", "acme")
         organize.set_project("acme", "The work.", apply=True)
@@ -1718,6 +1735,9 @@ class UnsentTest(HookTest):
         self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
 
     def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
+        # A folder that has nothing to do with either name, so that only the note says where it was.
+        self.project = self.home / "work" / "tools"
+        (self.project / ".git").mkdir(parents=True)
         brain.remember("A note.", "acme")
         # Captured under the new name, as on a computer that has not seen the rename yet.
         self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
