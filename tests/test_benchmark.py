@@ -60,6 +60,19 @@ class BenchmarkTest(unittest.TestCase):
             for run in json.loads(untuned.RESULTS.read_text("utf-8")):
                 self.assertEqual(run["set_sha256"], untuned.closed_digest(), run["commit"])
 
+    def test_no_second_run_after_a_change_of_the_closed_questions(self):
+        upstream = dict(commit=compare_upstream.COMMIT, probe=[])
+        runs = [dict(set_sha256="a", src_tree="1", upstream=upstream)]
+        self.assertIsNone(untuned.kept_scores([], "a", "1"))
+        self.assertIs(untuned.kept_scores(runs, "a", "2"), upstream)
+        for digest, tree in (("a", "1"), ("b", "1"), ("b", "2")):
+            with self.assertRaises(AssertionError):
+                untuned.kept_scores(runs, digest, tree)
+
+    def test_an_older_sentence_is_seen_behind_another_number(self):
+        self.assertEqual(untuned.spoken("30일과 12개, 2026년"), "삼십일과 십이개, 2026년")
+        self.assertEqual(untuned.spoken("after 30 days"), "after 30 days")
+
     def test_a_shared_word_is_seen_behind_its_ending(self):
         self.assertTrue(untuned.shared("도서관에서 빌린 책", "도서관은 언제 닫나"))
         self.assertTrue(untuned.shared("The bakeries close early", "a bakery in town"))

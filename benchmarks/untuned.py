@@ -74,20 +74,46 @@ def load(half):
                            haystack=everything) for path, key, _, question in sorted(found, key=lambda row: row[1]) if question]
 
 
+def stems(text):
+    """Return what a text says apart from grammar: word stems, numbers, pairs of Korean letters and Korean words of one letter."""
+    latin = set(re.findall(r"[a-z0-9]+", text.lower().replace("'", " "))) - STOP
+    korean = re.findall(r"[가-힣]+", text)
+    single = {bare for w in korean if len(bare := PARTICLE.sub("", w) or w) == 1}
+    return {re.sub(r"(ings?|ed|es|s|ly|ers?|e)$", "", w) if len(w) > 4 and w.isalpha() else re.sub(r"(?<=..)s$", "", w) for w in latin} \
+        | single - SMALL | {w[i:i + 2] for w in korean for i in range(len(w) - 1)} - GRAMMAR
+
+
 def shared(one, other):
-    """Return what two texts have in common apart from grammar: word stems, numbers and pairs of Korean letters."""
-    def latin(text):
-        words = set(re.findall(r"[a-z0-9]+", text.lower().replace("'", " "))) - STOP
-        return {re.sub(r"(ings?|ed|es|s|ly|ers?|e)$", "", w) if len(w) > 4 and w.isalpha() else re.sub(r"(?<=..)s$", "", w) for w in words}
+    """Return what two texts have in common apart from grammar."""
+    a, b = stems(one), stems(other)
+    return {x for x in a for y in b if x == y or (len(x) > 4 and len(y) > 4 and x[:5] == y[:5])}
 
-    def hangul(text):
-        words = re.findall(r"[가-힣]+", text)
-        single = {bare for w in words if len(bare := PARTICLE.sub("", w) or w) == 1}
-        return single - SMALL | {w[i:i + 2] for w in words for i in range(len(w) - 1)} - GRAMMAR
 
-    a, b = latin(one), latin(other)
-    same = {x for x in a for y in b if x == y or (len(x) > 4 and len(y) > 4 and x[:5] == y[:5])}
-    return same | (hangul(one) & hangul(other))
+def spoken(text):
+    """Write the numbers up to 99 as Korean words, so that 30 and 삼십 are the same."""
+    def word(found):
+        tens, ones = divmod(int(found[0]), 10)
+        return ("" if not tens else "십" if tens == 1 else " 일이삼사오육칠팔구"[tens] + "십") + ("" if tens and not ones else "영일이삼사오육칠팔구"[ones])
+    return re.sub(r"(?<!\d)\d{1,2}(?!\d)", word, text) if re.search("[가-힣]", text) else text
+
+
+def old_lines():
+    """Return every sentence of the older question files with its file, however the file separates them."""
+    return [(name, part.strip()) for name in OLD for line in (ROOT / "benchmarks" / name).read_text("utf-8").splitlines()
+            if not line.startswith(("#", "[")) for part in re.split(r"[|;]", line) if len(part) > 5]
+
+
+def alike():
+    """Return pairs of a new and an old text, the most alike first: (share of the shorter one, stems in common, key, new, file, old)."""
+    new = [(key, text) for path in sorted(FOLDER.glob("*.txt")) for topic in topics(path) for key, *both in topic for text in both if text]
+    old, out = [(name, text, stems(spoken(text))) for name, text in old_lines()], []
+    for key, text in new:
+        mine = stems(spoken(text))
+        for name, there, theirs in old:
+            both = shared(spoken(text), spoken(there)) if mine & theirs else set()
+            if len(both) > 1:
+                out.append((len(both) / min(len(mine), len(theirs)), len(both), key, text, name, there))
+    return sorted(out, reverse=True)
 
 
 def pieces(text):
@@ -115,15 +141,13 @@ def check():
                     out.append(f"{key}: wrong language")
                 if "|" in question:
                     out.append(f"{key}: more than one question")
-    before = [(name, part) for name in OLD for line in (ROOT / "benchmarks" / name).read_text("utf-8").splitlines()
-              if not line.startswith(("#", "[")) for part in re.split(r"[|;]", line) if len(part) > 5]
-    known = [(key, text, pieces(text)) for key, text in before]
+    known = [(key, text, pieces(text)) for key, text in old_lines()]
     for key, text in lines:
         mine = pieces(text)
         out += [f"{key}: nearly the same as {other}: {text} / {there}" for other, there, theirs in known
                 if 2 * len(mine & theirs) >= len(mine | theirs)]
         known.append((key, text, mine))
-    return out
+    return out + [f"{key}: says much of {name}: {text} / {old}" for share, count, key, text, name, old in alike() if share >= 0.6 and count > 2]
 
 
 # The smallest p of three must pass this one (Holm), so the number of questions is calculated with it.
@@ -181,6 +205,13 @@ def closed_digest():
     return hashlib.sha256(b"".join(p.read_bytes() for p in files("closed"))).hexdigest()
 
 
+def kept_scores(runs, digest, src_tree):
+    """Return upstream's scores of an earlier run, or None. Refuse a second run of one version, and any run after the questions changed."""
+    assert all(r["set_sha256"] == digest for r in runs), "The closed questions changed after they were measured."
+    assert src_tree not in [r["src_tree"] for r in runs], "This version was scored already. The closed half is used once."
+    return next((r["upstream"] for r in runs if r["upstream"]["commit"] == compare_upstream.COMMIT), None)
+
+
 def run(checkout):
     assert not git("status", "--porcelain", "--", "src", "benchmarks"), "Commit src/ and benchmarks/ first."
     assert git("rev-parse", "HEAD", at=checkout) == compare_upstream.COMMIT, "Another version of upstream."
@@ -189,13 +220,12 @@ def run(checkout):
     assert not check(), "The questions have mistakes."
     digest = closed_digest()
     runs = json.loads(RESULTS.read_text("utf-8")) if RESULTS.exists() else []
-    mine, known = git("rev-parse", "HEAD:src"), [r for r in runs if r["set_sha256"] == digest]
-    assert mine not in [r["src_tree"] for r in known], "This version was scored already. The closed half is used once."
+    mine = git("rev-parse", "HEAD:src")
+    there = kept_scores(runs, digest, mine)
     row = dict(started=datetime.now(UTC).isoformat(timespec="seconds"), commit=git("rev-parse", "HEAD"), src_tree=mine, set_sha256=digest,
                machine=compare_upstream.machine(), load_before=round(os.getloadavg()[0], 1))
     sessions, questions = load("closed")
     row["here"] = compare_upstream.score_here({s["id"]: s for s in sessions}, questions)
-    there = next((r["upstream"] for r in known if r["upstream"]["commit"] == compare_upstream.COMMIT), None)
     row["upstream"] = there or dict(probe=compare_upstream.ask_upstream(checkout, sessions, questions)["probe"], commit=compare_upstream.COMMIT)
     failed = [r["id"] for r in row["upstream"]["probe"] if r.get("error")]
     assert not failed, f"Upstream's evaluation failed on {failed}."

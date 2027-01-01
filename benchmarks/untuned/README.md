@@ -16,7 +16,7 @@ This project at the commit that is written into the result, and upstream ([Secon
 
 - **Split.** Files with an odd number are closed, files with an even number are open. This rule was set before the first question was written. A file holds whole topics, so no topic is in both halves.
 - **Each half has its own notes.** A question is asked among all notes of its half, in all languages together. So work on the open half never needs a closed file.
-- **The closed half** is scored once for each version of `src/`. The script refuses a second run. Nobody reads single closed questions to improve the search. Work on #163 and #164 uses the open half only.
+- **The closed half** is scored once for each version of `src/`. The script refuses a second run of one version, and every run once the closed questions differ from those of a kept result. Nobody reads single closed questions to improve the search. Work on #163 and #164 uses the open half only.
 
 ## What is measured
 
@@ -24,6 +24,8 @@ This project at the commit that is written into the result, and upstream ([Secon
 - **Test.** The exact two-sided sign test over the questions that only one side finds, for each group. A side is called better only with p < 0.05 after the correction below. Otherwise the result is "no clear difference", which is not proof that both are equal.
 - **Ties.** A question that both find or both miss says nothing about which is better. It is left out of the test, and the number of ties is printed.
 - **Three groups are three tests, so p is corrected (Holm).** The smallest p is multiplied by 3, the next by 2, the largest by 1, and none may be below the one before. So the chance that any group names a side although both searches are equally good stays below 5%. Both values are printed. There is no fourth test over all groups together.
+- **That holds only if the questions are independent of each other.** They are not fully: see "How the questions were made". So the real chance can be a little higher than 5%.
+- **Only the first run is the confirming result.** The correction covers the three groups of one run, not several runs. Scores of later versions are for orientation and name no side as proven better.
 - **The result is published as it is,** also when it is worse for this project. 
 - **A run that dies** for a technical reason before any score was seen may be repeated, with the same questions and the same versions. The reason is written beside the result. The script prints and saves scores only at the end, when both sides have answered every question. Once a score was seen, there is no second run.
 
@@ -56,7 +58,8 @@ Without the correction 125, 125 and 60 closed questions were enough, and so many
 - What that may mean: the sentences are cleaner and more alike than notes of real people. The other words are those that a language model thinks of first, and search models learned from similar text, so both sides may score higher than in daily use. The numbers compare two searches on this set. They do not say how often a search finds a real note.
 - The subjects and the style were chosen on the side of this project. Upstream's authors had no part in it.
 - All of it is made up. No person, company or place of business in it is real.
-- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it. These notes are made to hold many such words, so they sound odd, and they are harder for a search that leans on equal words. Across languages they are in the language of the question.
+- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it. Across languages it is in the language of the question. The right note never shares a word with its question, but this one does, so the set is harder for a search that leans on equal words than for one that leans on meaning. This will stand beside the result too.
+- These notes were written twice. The first form put words of several questions into one odd sentence, which no person would save and which harms only a search that leans on equal words. All were replaced by natural sentences before any run.
 - Questions of one topic are related, so they are not fully independent. The test takes them as independent, which makes p a little too small.
 
 ## What a script checks
@@ -64,10 +67,11 @@ Without the correction 125, 125 and 60 closed questions were enough, and so many
 `python benchmarks/untuned.py check` runs no search. It looks for:
 
 - A word that a question shares with its note. English words are compared without their endings and by their first five letters. In Korean no two letters in a row may be the same, and no word of one letter. Another form of a short Korean verb is not seen. Words and endings that carry no subject are left out; the lists are in the script. Across languages the same check finds shared numbers and Latin letters.
-- A note or question that is there twice, or nearly: half of all groups of three letters the same. The same for every line of `other_words.txt`, `other_words_2.txt`, `probe.txt`, `sentences.txt` and `standing.txt`.
+- A note or question that is there twice, or nearly: half of all groups of three letters the same. The same for every sentence of `other_words.txt`, `other_words_2.txt`, `probe.txt`, `sentences.txt` and `standing.txt`.
+- A sentence that shares three or more word stems with one of those files, if that is 60% or more of the shorter one. Numbers up to 99 count as the same in digits and in Korean words. What is less alike, or the same in another language, was looked for by reading the notes of the three search sets.
 - A question in the wrong language, and a topic without a note that only looks right.
 
-Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer looked for that by reading, also between the languages: some English notes said the same as a Korean one of the same half and were replaced before any search. A second reader, who did not write them, reads all of them before the run. What is repaired after that is in the history.
+Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer looked for that by reading, also between the languages: some English notes said the same as a Korean one of the same half and were replaced before any search. A second reader, also a language model, who did not write them, read all 690 questions before any run. 36 were repaired, and eight more that were close to an older set got another subject or other words.
 
 The script also cannot see words that one language took from the other, such as 모터 and motor. Such pairs exist across languages and are left in, because people write like that.
 
