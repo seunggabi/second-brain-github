@@ -839,7 +839,8 @@ def becomes(page, test):
         if page.evaluate(test):
             return
         page.wait_for_timeout(100)
-    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}")
+    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}"
+                         f" {page.evaluate('[document.activeElement, $(`toast`)].map(n => { const r = n.getBoundingClientRect(); return [r.top, r.bottom] })')}")
 
 
 def fits(page):
@@ -946,14 +947,28 @@ def small_screen(page):
     expect(toast).to_contain_text("Saved.")
     heights = toast.locator("button").evaluate_all("all => all.map(n => n.getBoundingClientRect().height)")
     assert max(heights) < 60, heights
+    # Looked at too early, a field is still where it was before the browser scrolled to it.
+    def settled():
+        page.wait_for_timeout(300)
+        becomes(page, "!covered()")
+
     for _ in range(12):
         page.keyboard.press(TAB)
-        # WebKit scrolls to the focus a moment later.
-        becomes(page, "!covered()")
+        settled()
     texts = page.locator("#captured textarea")
     for text in (texts.first, texts.last):
         text.focus()
-        becomes(page, "!covered()")
+        settled()
+    # With other fonts the buttons of a short message stand in a second row. It still fits in the place that is kept free.
+    page.evaluate("say('Saved. These words need a row of their own', () => {})")
+    assert 100 < toast.bounding_box()["height"] <= 120, toast.bounding_box()
+    page.locator("#capture .primary").focus()
+    for _ in range(12):
+        page.keyboard.press(TAB)
+        settled()
+    for text in (texts.first, texts.last):
+        text.focus()
+        settled()
     page.keyboard.press("Escape")
     expect(toast.locator("button")).to_have_count(0)
     # The message comes when the field has the focus already, and stands at the end of the screen.
@@ -3877,7 +3892,8 @@ def steady_settings(page):
     # With nothing typed, what stood there before is no change of the reader.
     preferences.change("versions_kept", 35, apply=True)
     kept = page.locator("#all-settings form").filter(has=field("versions_kept"))
-    kept.get_by_role("button", name="Set back to default").click()
+    # With the keys the button keeps the focus in WebKit, on Linux also after a click.
+    kept.get_by_role("button", name="Set back to default").press("Enter")
     expect(kept).to_contain_text("changed since it was read")
     page.evaluate("load()")
     expect(field("versions_kept")).to_have_value("35")

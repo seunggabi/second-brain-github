@@ -218,6 +218,7 @@ Intended differences from the first four tools:
 - On a very small screen, or at 400% zoom, the message at the bottom of the dashboard no longer covers the text field that you are in. (#314)
 - When the summary of a project leaves out a digest, **Reject the one left out** moves a proposal to the trash, and the digest shown instead is called an older one. The guide says how to import again only one Obsidian file that you deleted for good. (#303)
 - Small things in the project summary, the settings and the notices: the page names the period of a digest that is left out, finds a usable digest behind any number of those, and rejects none that changed elsewhere since it was shown. A setting that was refused keeps the focus, and a long notice on a low screen scrolls inside instead of covering the field.
+- On a low screen a notice no longer hides the end of a text field that gets the focus, and a settings form whose button has the focus shows a value that changed elsewhere.
 
 ### Security
 
