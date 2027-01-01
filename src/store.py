@@ -60,6 +60,10 @@ class Unconfirmed(RuntimeError):
     """GitHub gave no clear answer to a write, so it may have been saved."""
 
 
+class Denied(RuntimeError):
+    """GitHub refused this account or request, whatever its size, so nothing was saved."""
+
+
 class NotFound(ValueError):
     """GitHub says that this account cannot see the repository."""
 
@@ -201,7 +205,9 @@ def api(path, payload=None):
         refused = (any(e.get("type") in REFUSALS for e in errors)
                    or re.search(rb"HTTP 4(?!08)\d\d", result.stderr or b""))
         away = not result.stdout and UNREACHED.search(result.stderr or b"")
-        raise (RuntimeError if refused else unreached if away else unclear)(
+        denied = (any(e.get("type") in ("FORBIDDEN", "INSUFFICIENT_SCOPES") for e in errors)
+                  or re.search(rb"HTTP 40[134]\b", result.stderr or b""))
+        raise (Denied if denied else RuntimeError if refused else unreached if away else unclear)(
             "GitHub request failed. Check gh authentication, permissions and your connection.")
     try:
         return json.loads(result.stdout)
@@ -337,7 +343,7 @@ def gone(snapshot, keys):
                 raise TypeError
         except (KeyError, TypeError):
             raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
-        except (limits.RateLimited, Offline):
+        except (limits.RateLimited, Offline, Denied):
             # Smaller requests do not help here, and each could wait a minute.
             raise
         except RuntimeError as error:

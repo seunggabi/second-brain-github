@@ -1,6 +1,7 @@
 """An import does not bring back by itself what the user deleted for good."""
 import contextlib
 import io
+import subprocess
 import tempfile
 import time
 import unittest
@@ -18,7 +19,7 @@ import notion
 import obsidian
 import store
 import trash
-from tests.test_brain import RepositoryTest
+from tests.test_brain import REAL_API, RepositoryTest
 from tests.test_calendar_import import day, event, ics
 from tests.test_mail import mbox, message
 
@@ -155,6 +156,26 @@ class PurgedImportTest(RepositoryTest):
             with patch.object(store, "api", answered), self.assertRaisesRegex(RuntimeError, "no history"):
                 obsidian.import_vault(vault, apply=True)
         self.assertEqual((store.load().entries, self.github.commits), ({}, commits))
+
+    def test_a_refused_request_is_not_asked_again_in_smaller_groups(self):
+        vault, fake, asked = self.vault(120), self.github.api, []
+        answers = ((b"gh: Bad credentials (HTTP 401)", b""), (b"gh: Forbidden (HTTP 403)", b""),
+                   (b"gh: Not Found (HTTP 404)", b""), (b"gh: no", b'{"errors":[{"type":"INSUFFICIENT_SCOPES"}]}'))
+        for stderr, body in answers:
+            def run(args, **options):
+                asked.append(1)
+                return subprocess.CompletedProcess(args, 1, b"HTTP/2.0 200 OK\r\n\r\n" + body, stderr)
+
+            def api(path, payload=None):
+                if "history(first:1" not in str(payload):
+                    return fake(path, payload)
+                with patch.object(store.subprocess, "run", run):
+                    return REAL_API(path, payload)
+
+            with patch.object(store, "api", api), self.assertRaises(RuntimeError) as raised:
+                obsidian.import_vault(vault)
+            self.assertNotIn("--include-deleted", str(raised.exception))
+        self.assertEqual(len(asked), len(answers))
 
     def test_a_broken_note_file_is_not_called_deleted_or_overwritten(self):
         vault = self.vault()
