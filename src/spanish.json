@@ -379,6 +379,7 @@
   "'Summaries to confirm'": "'Resúmenes por confirmar'",
   "'No summary waits for your yes.'": "'Ningún resumen espera tu visto bueno.'",
   "'. A source changed or is gone, so it cannot be confirmed.'": "'. Una fuente cambió o ya no está, así que no se puede confirmar.'",
+  "'A source is in the trash or missing, so recall leaves a digest out.'": "'Una fuente está en la papelera o falta, así que recall no muestra un compendio.'",
   "'A source changed or is gone, so recall leaves this digest out.'": "'Una fuente cambió o ya no está, así que recall no muestra este compendio.'",
   "'A source changed or is gone, so it cannot be confirmed.'": "'Una fuente cambió o ya no está, así que no se puede confirmar.'",
   "'Confirm'": "'Confirmar'",
