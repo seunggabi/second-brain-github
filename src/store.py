@@ -201,8 +201,13 @@ def api(path, payload=None):
         refused = (any(e.get("type") in REFUSALS for e in errors)
                    or re.search(rb"HTTP 4(?!08)\d\d", result.stderr or b""))
         away = not result.stdout and UNREACHED.search(result.stderr or b"")
-        raise (RuntimeError if refused else unreached if away else unclear)(
+        denied = (any(e.get("type") in ("FORBIDDEN", "INSUFFICIENT_SCOPES") for e in errors)
+                  or re.search(rb"HTTP 40[134]\b", result.stderr or b""))
+        failure = (RuntimeError if refused else unreached if away else unclear)(
             "GitHub request failed. Check gh authentication, permissions and your connection.")
+        # Refused whatever the size of the request. Not a class of its own, because callers ask for the exact type.
+        failure.denied = bool(denied)
+        raise failure
     try:
         return json.loads(result.stdout)
     except ValueError:
@@ -331,20 +336,25 @@ def gone(snapshot, keys):
         try:
             data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
                            f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)
+            nodes = [data["repository"]["object"][f"h{i}"]["nodes"] for i in range(len(batch))]
+            # Anything but a list says nothing. Read as "no commit", it would bring a deleted note back.
+            if not all(isinstance(n, list) for n in nodes):
+                raise TypeError
+        except (KeyError, TypeError):
+            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
         except (limits.RateLimited, Offline):
             # Smaller requests do not help here, and each could wait a minute.
             raise
         except RuntimeError as error:
+            if getattr(error, "denied", False):
+                raise
             # GitHub ends a request that takes too long, as one for many paths does in a long history.
             if len(batch) == 1:
                 raise RuntimeError(f"{error} The history of deleted notes could not be read, so nothing was imported. "
                                    "Retry, or use --include-deleted to import without this check.") from None
             size = len(batch) // 2
             continue
-        try:
-            found.update(k for i, k in enumerate(batch) if data["repository"]["object"][f"h{i}"]["nodes"])
-        except (KeyError, TypeError):
-            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
+        found.update(k for k, n in zip(batch, nodes) if n)
         start += len(batch)
         # One request is no long step.
         if len(missing) > 50 and sys.stderr.isatty():

@@ -340,7 +340,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, known_notes, unchanged, changed, queued, waiting = [], {}, {}, {}, [], [], set(), set()
+    notes, names, links, known_notes, unchanged, changed, queued, waiting, twins = [], {}, {}, {}, [], [], {}, set(), []
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
@@ -384,9 +384,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         elif (target, note["text"]) in texts:
             unchanged.append(name)
         elif (target, note["text"]) in queued:
-            skipped.append(dict(path=shown(name), reason="same text as another file"))
+            twins.append((name, key, (target, note["text"])))
         else:
-            queued.add((target, note["text"]))
+            queued[target, note["text"]] = key
             names[key] = name
             notes.append(note)
     for key, note in known_notes.items():
@@ -399,13 +399,25 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         same = given <= pairs(row["links"]) and kept <= given and all(
             (row.get(k) or None) == (note.get(k) or None) for k in ("text", *vaults.FIELDS) if k != "created_at")
         (unchanged if same else changed).append(names[key])
-    lost = set() if include_deleted else store.gone(snapshot, [note["id"] for note in notes])
+    lost = set() if include_deleted else store.gone(snapshot, [*(note["id"] for note in notes), *(key for _, key, _ in twins)])
+    # Files with one text are one note here. A purge of any of their IDs is a purge of that text.
+    erased = {pair for pair, key in queued.items() if key in lost} | {pair for _, key, pair in twins if key in lost}
     deleted = [names.pop(note["id"]) for note in notes if note["id"] in lost]
-    notes = [note for note in notes if note["id"] not in lost]
+    # The purged text is not kept, so a file with the text that such a note has now is left out too, and said so.
+    unsure = "same text as a file whose note was deleted for good (--include-deleted saves it)"
+    skipped += [dict(path=shown(names.pop(note["id"])), reason=unsure) for note in notes
+                if note["id"] not in lost and (note["project"], note["text"]) in erased]
+    notes = [note for note in notes if note["id"] not in lost and (note["project"], note["text"]) not in erased]
+    for name, key, pair in twins:
+        if key in lost:
+            deleted.append(name)
+        else:
+            skipped.append(dict(path=shown(name), reason=unsure if pair in erased else "same text as another file"))
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.
-        note["links"] = [e for e in links[note["id"]] if e["target"] in names
+        # A link to a page that was left out stays, as one does after a purge, and works when the page is saved again.
+        note["links"] = [e for e in links[note["id"]] if e["target"] in names or notion and e["target"] in lost
                          or notion and (row := entries.get(e["target"])) and not row.get("deleted_at") and brain.in_project(row, note["project"])]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
@@ -427,7 +439,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
         try:
             # An existing ID, or the same text in this project, was imported from here or elsewhere.
-            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian")
+            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian",
+                                              keep=lost if notion else ())
         except Exception as error:
             # An unconfirmed write may still arrive, so its rollback file has to stay.
             if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
