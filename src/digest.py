@@ -680,8 +680,8 @@ def text_mark(text):
 def kept_as_it_is(row):
     """Tell whether the user said that this text is still true. A guess from its words must not ask again then."""
     # kept_as outlives the history, which an undo, a restore and the limit of versions change. A new text does not match it.
-    if row.get("kept_as"):
-        return row["kept_as"] == text_mark(row["text"])
+    if row.get("kept_as") and row["kept_as"] == text_mark(row["text"]):
+        return True
     last = next((h for h in reversed(row["history"]) if h["action"] in ("keep", "undo")), None)
     return bool(last) and last["action"] == "keep" and last["before"].get("text") == row["text"]
 
