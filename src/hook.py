@@ -254,8 +254,21 @@ def shared_exclusions():
     file = profiles.base() / "hooks.json"
     if home() == profiles.base() or not present(file):
         return None if home() == profiles.base() else []
-    parsed(content(file))
-    return json.loads(file.read_text("utf-8")).get("exclude", [])
+    text = content(file)
+    try:
+        parsed(text)
+    except RuntimeError as broken:
+        # Go on only when the whole list of exclusions is still readable. A key that nobody knows could be a misspelled one.
+        try:
+            data = json.loads(text, object_pairs_hook=unique)
+            entries = data["exclude"]
+            if set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list):
+                raise broken
+            parsed(json.dumps(dict(exclude=entries)))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise broken from None
+        return entries
+    return json.loads(text).get("exclude", [])
 
 
 def copied_file():

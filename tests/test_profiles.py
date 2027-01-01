@@ -116,6 +116,14 @@ class ProfileTest(unittest.TestCase):
             shared.write_text(broken)
             done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr)
+        # Another key that is wrong does not stop a profile while the whole list of exclusions can be read.
+        shared.write_text('{"exclude": ["both", "last", "new"], "review": "yes", "projects": []}')
+        self.assertEqual(run()[1], ["both", "last", "mine", "new"])
+        for unsure in ('{"exclude": ["both"], "exlude": ["secret"]}', '{"exclude": ["both"], "exclude": []}',
+                       '{"exclude": ["a*"], "review": 1}', '{"review": 1}'):
+            shared.write_text(unsure)
+            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            self.assertIn("nothing was recalled or saved", done.stderr, unsure)
         # A list that was written by hand, or by an earlier version, counts together with the shared one.
         shared.write_text('{"exclude": ["both"]}')
         (self.base / "profiles/work/hooks.shared.json").unlink()
