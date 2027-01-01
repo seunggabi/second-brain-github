@@ -835,11 +835,13 @@ function queued(job) {
   return run
 }
 
-/* Submit a form once, keep what was typed on failure and give the focus back. */
-async function submit(form, job) {
-  const controls = [...form.elements].filter(c => !c.disabled), focused = document.activeElement
+/* Submit a form once, keep what was typed on failure and give the focus back. open: the text field of a form in which the reader can type on while it is sent. */
+async function submit(form, job, open) {
+  // The keyboard can send a form whose button is off.
+  if (form.hasAttribute('aria-busy')) return false
+  const all = [...form.elements].filter(c => !c.disabled), focused = document.activeElement, sent = open?.value
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
-  const typed = JSON.stringify(controls.map(c => c.value))
+  const typed = JSON.stringify(all.map(c => c.value)), controls = open ? [send] : all
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
@@ -851,10 +853,30 @@ async function submit(form, job) {
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
-  if (failure) error.textContent = failed('saved', failure)
-  if (form.isConnected && document.activeElement === document.body || form.contains(focused)) focused.focus()
+  if (failure) error.textContent = failed('saved', failure) + (open && parted(open, sent) ? lost(failure)
+    ? ' The first part of this text may already be saved. Look for it before you save it again.' : ' The first part of this text was not saved. What you typed after it was not sent yet.' : '')
+  if (form.isConnected && document.activeElement === document.body || !open && form.contains(focused)) focused.focus()
   return !failure
 }
+
+/* Do something with a field when no input method is composing in it, because that would end it. */
+const uncomposed = (field, job) => composed === field ? field.addEventListener('compositionend', job, {once:true}) : job()
+
+/* Tell whether the reader typed on behind what was sent, and put an empty line between the two. */
+function parted(field, sent) {
+  if (!field.value.startsWith(sent) || !field.value.slice(sent.length).trim()) return false
+  if (composed !== field) field.setRangeText(field.type === 'textarea' ? '\n\n' : ' ', sent.length, field.value.length - field.value.slice(sent.length).trimStart().length, 'preserve')
+  return true
+}
+
+/* Take out of a field what was saved and leave what was typed since. False when the saved part itself was changed, because then all of it stays. */
+function take(field, sent) {
+  if (!field.value.startsWith(sent)) return false
+  uncomposed(field, () => field.value.startsWith(sent)
+    && field.setRangeText('', 0, field.value.length - field.value.slice(sent.length).trimStart().length, 'preserve'))
+  return true
+}
+const CHANGED = ' What you changed in the text meanwhile is still there and is not saved.'
 
 /* Say what a new note got. With a date from its text, Undo takes back only that date. */
 function said(result, text, back, open) {
@@ -2142,11 +2164,12 @@ async function projectSummary(name, box) {
 }
 $('new-project').onsubmit = async event => {
   event.preventDefault()
-  const form = event.target, {project, description} = form.elements, name = project.value.trim()
+  const form = event.target, {project, description} = form.elements, name = project.value.trim(), sent = [project.value, description.value]
   let made
-  if (!await submit(form, async () => { made = await write('set_project', {project:name, description:description.value, aliases:[], archived:false, create:true, apply:true}) })) return
-  form.reset()
-  say(`Created the project ${made.project}.`, () => revert(made.undo))
+  if (!await submit(form, async () => { made = await write('set_project', {project:name, description:description.value, aliases:[], archived:false, create:true, apply:true}) }, project)) return
+  const rest = take(project, sent[0]) ? '' : CHANGED
+  if (description.value === sent[1]) description.value = ''
+  say(`Created the project ${made.project}.` + rest, () => revert(made.undo))
   load()
 }
 $('projectbook').ontoggle = event => event.target.open ? projectbook() : event.target.lastElementChild.replaceChildren()
@@ -2514,13 +2537,13 @@ function addTask(state) {
   const text = el('input', {required:true, placeholder:'New task', data:{newTask:''}, aria:{label:'New task in ' + STATES[state]}})
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    const project = $('task-project').value || 'default', tag = $('task-tag').value
+    const project = $('task-project').value || 'default', tag = $('task-tag').value, sent = text.value
     let result
-    if (!await submit(form, async () => { result = await write('save', {text:text.value, project, tags:tag ? [tag] : [], due:'', task:state}) })) return
-    text.value = ''
+    if (!await submit(form, async () => { result = await write('save', {text:text.value, project, tags:tag ? [tag] : [], due:'', task:state}) }, text)) return
+    const rest = take(text, sent) ? '' : CHANGED
     // Words that the new task does not hold would hide it.
-    if (!result.created) say('You already saved this text in this project.')
-    else said(result, `Added to ${STATES[state]} in the project ${project}.`, () => unsave(result.id, 1))
+    if (!result.created) say('You already saved this text in this project.' + rest)
+    else said(result, `Added to ${STATES[state]} in the project ${project}.` + rest, () => unsave(result.id, 1))
     if (result.created) $('task-words').value = ''
     load()
   }}, el('div', {className:'add'}, text, el('button', {className:'primary', aria:{label:'Add to ' + STATES[state]}}, 'Add')), el('p', {className:'error', role:'alert'}))
@@ -3486,12 +3509,14 @@ async function view(id, from = document.activeElement) {
   const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
   try {
     const fresh = await request('detail', {id})
+    if (again && $('sheet').contains(composed)) await new Promise(done => uncomposed(composed, done))
     // Only the latest request may draw, and only while the dialog is open.
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
+    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd]
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
@@ -3502,6 +3527,11 @@ async function view(id, from = document.activeElement) {
       if (value && (!field.options || [...field.options].some(o => o.value === value))) field.value = value
       if (told) field.form.querySelector('.error').textContent = told
       if ((value || told) && field.closest('details')) field.closest('details').open = true
+    }
+    const field = typing && $('sheet').querySelector(`[data-draft="${typing[0]}"]`)
+    if (field) {
+      field.focus({preventScroll:true})
+      field.setSelectionRange(typing[1], typing[2])
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
@@ -3842,8 +3872,8 @@ function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
   // The saved note if an earlier attempt was saved although its answer was lost and the note still holds it, false if it was
   // not saved, null if unknown. An undo or an edit can have taken it back since then.
-  const landed = async tried => {
-    const found = await request('landed', {id:note.id, try:tried.operation, was:tried.was, text:text.value.trim()})
+  const landed = async (tried, trying) => {
+    const found = await request('landed', {id:note.id, try:tried.operation, was:tried.was, text:trying})
     tried.latest = found.latest
     tried.gone = found.saved && !found.there
     tried.twice = found.saved && found.there === null
@@ -3851,7 +3881,7 @@ function addition(note) {
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    const sent = text.value.trim()
+    const raw = text.value, sent = raw.trim()
     let result, tried = open.added.get(sent), operation, twice = false, already = false
     const forget = () => {
       setTried(triedList().filter(t => t.operation !== operation))
@@ -3864,7 +3894,7 @@ function addition(note) {
       const before = tried?.stored
       operation = tried?.operation || crypto.randomUUID()
       try {
-        if (tried && (result = await landed(tried))) {
+        if (tried && (result = await landed(tried, sent))) {
           // With a later change, the words there can also be the same ones from another update of that day.
           already = tried.stored || !tried.latest
           return
@@ -3886,7 +3916,7 @@ function addition(note) {
         error.unsure = !!tried
         if (!lost(error)) {
           if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
-            text.value = ''
+            take(text, raw)
             form.querySelector('.error').textContent = ''
           })
           if ([...UNREAD, 'failed', 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
@@ -3898,21 +3928,21 @@ function addition(note) {
           setTried([...triedList(), {note:note.id, operation, mark:await markOf(operation, sent), at:Date.now()}])
         }
         // A server that hangs would let this wait as long again.
-        result = error.kind === 'silent' ? null : await landed(tried).catch(() => null)
+        result = error.kind === 'silent' ? null : await landed(tried, sent).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
       }
-    })
+    }, text)
     if (!saved) return
+    const rest = take(text, raw) ? '' : CHANGED
     setTried(triedList().filter(t => t.operation !== operation))
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || tried.latest
-    text.value = ''
     later.replaceChildren()
     open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
     say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
-      : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.', upgraded() && latest && (() => undo(result)))
+      : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.' + rest, upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
@@ -4296,12 +4326,16 @@ function route() {
   }
 }
 
-function emptied() {
-  for (const id of ['text', 'tags', 'due', 'due-time']) put($(id), '')
-  $('task').checked = false
+/* sent: what the fields held when the form was sent. What was changed since belongs to the next note. */
+function emptied(sent) {
+  for (const id of ['tags', 'due', 'due-time']) if (!sent || $(id).value === sent[id]) put($(id), '')
+  if (!sent || $('task').checked === sent.task) $('task').checked = false
+  const all = !sent || take($('text'), sent.text)
+  if (!sent) put($('text'), '')
   $('capture-error').textContent = ''
   $('capture-later').replaceChildren()
   offerTags()
+  return all
 }
 
 /* Offer the #words of the text as tags. The text keeps them, and a number such as #12 is no tag. */
@@ -4322,25 +4356,27 @@ $('text').addEventListener('input', offerTags)
 $('tags').addEventListener('input', offerTags)
 $('capture').onsubmit = async event => {
   event.preventDefault()
+  const was = {...Object.fromEntries(['text', 'project', 'tags', 'due', 'due-time'].map(id => [id, $(id).value])), task:$('task').checked}
+  const typed = JSON.stringify([...$('capture').elements].map(c => c.value))
   let result
   const saved = await submit($('capture'), async () => {
     const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
       tags:split($('tags').value), due:$('due').value, due_time:clock($('due-time').value), task:$('task').checked}
     try { result = await write('save', sent) } catch (error) {
       // An earlier try of this text may still have arrived.
-      error.unsure ||= $('capture').unsure === JSON.stringify([...$('capture').elements].map(c => c.value))
-      offerQueue($('capture-later'), error, sent, emptied)
+      error.unsure ||= $('capture').unsure === typed
+      offerQueue($('capture-later'), error, sent, () => emptied(was))
       throw error
     }
-  })
+  }, $('text'))
   // The answer may be lost after the note was stored, so the list shows what is there.
   if (!saved) return load()
   // The project stays in its field for the next note, so it no longer counts as unsaved typing.
-  $('project').defaultValue = $('project').value
-  emptied()
+  $('project').defaultValue = was.project
+  const all = emptied(was)
   clear()
   // The page can choose the project, so the message names it.
-  said(result, result.created ? `Saved. Project: ${result.project}.` : 'You already saved this text in this project.',
+  said(result, (result.created ? `Saved. Project: ${result.project}.` : 'You already saved this text in this project.') + (all ? '' : CHANGED),
     result.created && upgraded() && (() => unsave(result.id, 1)), result.id)
   forgetReceipt()
   stored = result.id

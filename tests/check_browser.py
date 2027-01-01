@@ -3804,6 +3804,128 @@ def typed_late(page):
     expect(entry).to_be_focused()
 
 
+def typed_on(page):
+    """Who types on while something is saved keeps that text, and only what was sent goes out of the field."""
+    toast, text, words = page.locator("#toast"), page.locator("#text"), "the next thing to keep"
+    count = lambda: len(store.load().entries)
+    page.evaluate("""() => { const real = window.fetch; window.lost = false
+      window.fetch = async (url, init) => { const action = JSON.parse(init?.body || '{}').action, mine = ['save', 'append', 'set_project'].includes(action)
+        const answer = await real(url, init); if (mine) await new Promise(done => setTimeout(done, 700))
+        if (mine && window.lost) throw new TypeError('the answer is lost')
+        return answer } }""")
+    page.on("dialog", lambda d: d.accept())
+
+    def typed(field, sent, press="Enter"):
+        field.fill(sent)
+        field.press(press) if press else field.locator("xpath=ancestor::form").locator("button.primary").click()
+        field.evaluate("n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }")
+        page.keyboard.type(words, delay=45)
+        answered(page)
+        assert field.evaluate("n => [n === document.activeElement, n.value.length - n.selectionStart]") == [True, 0]
+
+    def form(field, gap, press, name, landed=False):
+        error = field.locator("xpath=ancestor::form").locator(".error")
+        typed(field, name + " first", press)
+        expect(field).to_have_value(words)
+        expect(toast).to_contain_text(re.compile("Saved|Added|Created"))
+        world.offline = True
+        typed(field, name + " offline", press)
+        world.offline = False
+        expect(field).to_have_value(name + " offline" + gap + words)
+        expect(error).to_contain_text("The first part of this text was not saved.")
+        typed(field, "password: abcd1234", press)
+        expect(field).to_have_value("password: abcd1234" + gap + words)
+        expect(error).to_contain_text("The first part of this text was not saved.")
+        page.evaluate("window.lost = true")
+        typed(field, name + " lost", press)
+        page.evaluate("window.lost = false")
+        if landed:
+            # The page finds the update in the note by itself.
+            expect(field).to_have_value(words)
+        else:
+            expect(field).to_have_value(name + " lost" + gap + words)
+            expect(error).to_contain_text("The first part of this text may already be saved.")
+        field.fill("")
+
+    form(text, "\n\n", "ControlOrMeta+Enter", "Memory")
+    assert note_with("Memory first")["text"] == "Memory first"
+    # A second press while the first one is on its way sends nothing more.
+    before = count()
+    text.fill("Only once")
+    for more in " and", " no", " more":
+        text.press("ControlOrMeta+Enter")
+        text.press("End")
+        page.keyboard.type(more)
+    answered(page)
+    expect(text).to_have_value("and no more")
+    assert count() == before + 1 and note_with("Only once")["text"] == "Only once"
+    # What is chosen meanwhile is for the next note. What was left alone goes with the one that is saved.
+    page.click("#capture summary")
+    page.fill("#project", "garden")
+    page.fill("#tags", "plants")
+    page.fill("#due", "2099-01-02")
+    page.check("#task")
+    text.fill("Water the roses")
+    text.press("ControlOrMeta+Enter")
+    page.fill("#project", "shed")
+    page.fill("#tags", "tools")
+    answered(page)
+    row = note_with("Water the roses")
+    assert (row["project"], row["tags"], row["due"][:10], bool(row["task"])) == ("garden", ["plants"], "2099-01-02", True), row
+    assert [page.locator(i).input_value() for i in ("#text", "#project", "#tags", "#due")] == ["", "shed", "tools", ""]
+    expect(page.locator("#task")).not_to_be_checked()
+    # When the saved words themselves are changed, nobody knows which part is new, so all of it stays.
+    text.fill("Oil the hinges")
+    text.press("ControlOrMeta+Enter")
+    text.fill("Oil all hinges")
+    expect(toast).to_contain_text("What you changed in the text meanwhile is still there")
+    expect(text).to_have_value("Oil all hinges")
+    # Kept in this browser is only what was sent.
+    world.offline = True
+    typed(text, "Kept for later", "ControlOrMeta+Enter")
+    page.get_by_role("button", name="Keep in this browser and send later").click()
+    expect(text).to_have_value(words)
+    expect(page.locator("#queue")).to_contain_text("Kept for later")
+    expect(page.locator("#queue")).not_to_contain_text(words)
+    world.offline = False
+    text.fill("")
+    page.fill("#tags", "")
+    if page.context.browser.browser_type.name == "chromium":
+        ime = page.context.new_cdp_session(page)
+        text.fill("Before the Korean")
+        text.press("ControlOrMeta+Enter")
+        for part in "ㅎ", "하", "한", "한", "한", "한":
+            ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
+            page.wait_for_timeout(300)
+        expect(toast).to_contain_text("Saved.")
+        ime.send("Input.insertText", dict(text="한"))
+        page.keyboard.type("글")
+        expect(text).to_have_value("한글")
+        # The same while the save fails: nothing is put into the text that would end the composing.
+        world.offline = True
+        text.fill("Before the Korean ")
+        page.evaluate("() => { window.ended = 0; addEventListener('compositionend', () => ended++, true) }")
+        text.press("ControlOrMeta+Enter")
+        for part in "ㅎ", "하", "한", "한", "한", "한":
+            ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
+            page.wait_for_timeout(300)
+        expect(page.locator("#capture-error")).to_contain_text("The first part of this text was not saved.")
+        assert page.evaluate("ended") == 0
+        ime.send("Input.insertText", dict(text="한"))
+        expect(text).to_have_value("Before the Korean 한")
+        world.offline = False
+        text.fill("")
+    open_note(page, "Morning walks")
+    added = page.locator("#sheet [data-draft=add]")
+    form(added, "\n\n", "", "Update", landed=True)
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    page.click("nav a[href='#tasks']")
+    form(page.get_by_label("New task in Blocked"), " ", "Enter", "Task")
+    page.click("nav a[href='#settings']")
+    form(page.locator("#new-project [name=project]"), " ", "Enter", "shed")
+
+
 def capture_off(page):
     """Settings say which client has the hook that captures, and never that it is on when nobody can tell."""
     import hook
@@ -7183,7 +7305,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, typed_on=typed_on, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
