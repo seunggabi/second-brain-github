@@ -485,6 +485,7 @@
   "'draft that nobody checked'": "'borrador que nadie revisó'",
   "`${found.more} more match less well. Ask more precisely to see them.`": "`Hay ${found.more} más que coinciden peor. Pregunta con más precisión para verlas.`",
   "'Looking for evidence…'": "'Buscando pruebas…'",
+  "'Choose a project first. A question searches the notes of one project only.'": "'Elige primero un proyecto. Una pregunta busca solo en las notas de un proyecto.'",
   "'Enter a question.'": "'Escribe una pregunta.'",
   "'Asking GitHub…'": "'Preguntando a GitHub…'",
   "`Version ${version} is available.`": "`La versión ${version} está disponible.`",
