@@ -1325,24 +1325,22 @@ class UnsentTest(HookTest):
             self.github.written.clear()
         self.assertEqual(ids[0], ids[1])
 
-    def test_a_question_about_a_purge_that_fails_holds_up_no_other_session(self):
-        self.offline("first")
-        self.offline("second", THREE + TWO)
-        real, asked = self.github.api, []
-
-        def api(path, payload=None):
-            if "/commits?" in path:
-                asked.append(path)
-                if path.split("&path=")[1] == asked[0].split("&path=")[1]:
-                    raise RuntimeError("GitHub request failed.")
-            return real(path, payload)
-        with patch.object(store, "api", api):
-            hook.send_unsent()
-        [file] = self.kept()
-        self.assertEqual((len(self.saved()), hook.waiting(), hook.was_sent(file)), (1, [], False))
-        self.assertIn("did not say whether the note", self.log())
+    def test_a_session_stays_when_github_does_not_answer_whether_its_note_was_deleted(self):
+        self.offline()
+        # Old enough to go after a try, but this is none.
+        hook.note(*self.kept(), at=f"{date.today() - timedelta(hook.UNSENT_DAYS + 1)}T10:00:00+09:00")
+        real = self.github.api
+        for error in (RuntimeError("GitHub request failed."), store.Offline("away")):
+            def api(path, payload=None):
+                if "/commits?" in path:
+                    raise error
+                return real(path, payload)
+            with self.subTest(type(error).__name__), patch.object(store, "api", api):
+                hook.send_unsent()
+                [file] = self.kept()
+                self.assertEqual((self.saved(), hook.waiting(), hook.was_sent(file), hook.refused_at(file)), ([], [], False, 0))
         hook.send_unsent()
-        self.assertEqual((len(self.saved()), self.kept()), (2, []))
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
 
     def test_a_sent_session_that_did_not_arrive_is_shown_to_the_user(self):
         self.offline()

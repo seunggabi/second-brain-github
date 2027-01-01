@@ -1200,15 +1200,9 @@ def note_id(client, key):
 
 def deleted_for_good(snapshot, client, key):
     """Tell whether the note of this session was in the repository and is gone. Git still lists the commits of its file."""
-    if (own := note_id(client, key)) in snapshot.entries:
-        return False
-    try:
-        return bool(store.api(f"repos/{snapshot.repo}/commits?sha={snapshot.head}&path={store.entry_path(own)}&per_page=1"))
-    except (store.Offline, limits.RateLimited):
-        raise
-    except RuntimeError as error:
-        # The notes could be read, so this is a fault of one session and must not hold up the others: see own_fault.
-        raise ValueError("GitHub did not say whether the note of this session was deleted.") from error
+    own = note_id(client, key)
+    return own not in snapshot.entries and bool(
+        store.api(f"repos/{snapshot.repo}/commits?sha={snapshot.head}&path={store.entry_path(own)}&per_page=1"))
 
 
 def save(client, job):
