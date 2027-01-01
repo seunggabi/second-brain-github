@@ -331,6 +331,12 @@ def gone(snapshot, keys):
         try:
             data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
                            f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)
+            nodes = [data["repository"]["object"][f"h{i}"]["nodes"] for i in range(len(batch))]
+            # Anything but a list says nothing. Read as "no commit", it would bring a deleted note back.
+            if not all(isinstance(n, list) for n in nodes):
+                raise TypeError
+        except (KeyError, TypeError):
+            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
         except (limits.RateLimited, Offline):
             # Smaller requests do not help here, and each could wait a minute.
             raise
@@ -341,10 +347,7 @@ def gone(snapshot, keys):
                                    "Retry, or use --include-deleted to import without this check.") from None
             size = len(batch) // 2
             continue
-        try:
-            found.update(k for i, k in enumerate(batch) if data["repository"]["object"][f"h{i}"]["nodes"])
-        except (KeyError, TypeError):
-            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
+        found.update(k for k, n in zip(batch, nodes) if n)
         start += len(batch)
         # One request is no long step.
         if len(missing) > 50 and sys.stderr.isatty():

@@ -146,11 +146,13 @@ class PurgedImportTest(RepositoryTest):
 
     def test_a_history_without_an_answer_saves_nothing(self):
         vault, real, commits = self.vault(), store.graphql, self.github.commits
-        for answer in (None, dict(h0=None)):
-            def graphql(query, **variables):
-                return dict(repository=dict(object=answer)) if "history(first:1" in query else real(query, **variables)
+        api = self.github.api
+        answers = [dict(data=dict(repository=dict(object=o))) for o in (None, dict(h0=None), dict(h0=dict(nodes=None)))]
+        for answer in (*answers, dict(data=None), dict(errors=[])):
+            def answered(path, payload=None):
+                return answer if "history(first:1" in str(payload) else api(path, payload)
 
-            with patch.object(store, "graphql", graphql), self.assertRaisesRegex(RuntimeError, "no history"):
+            with patch.object(store, "api", answered), self.assertRaisesRegex(RuntimeError, "no history"):
                 obsidian.import_vault(vault, apply=True)
         self.assertEqual((store.load().entries, self.github.commits), ({}, commits))
 
