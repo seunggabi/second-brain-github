@@ -3647,6 +3647,46 @@ class UnsentTest(HookTest):
                     for file in self.folder.glob("*.*"):
                         file.unlink()
 
+    def test_an_accepted_cursor_session_without_its_marks(self):
+        """The question says that some of it may be saved already, and a click saves only what no note holds."""
+        app = self.repository("app")
+        self.config('{"review": true}')
+        for turns in (1, 2):
+            with self.subTest(turns=turns):
+                typed = [f"session {turns} message {n} " + "x" * 120 for n in range(turns)]
+
+                def end(count):
+                    path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{turns}.jsonl")
+                    given = dict(conversation_id=f"c{turns}", workspace_roots=[app], transcript_path=path)
+                    self.call("cursor", "stop", self.payload("cursor", **given))
+                    self.finish("cursor", **given)
+                    return hook.waiting()
+                [first] = end(1)
+                self.assertEqual(first["why"], "review")
+                hook.settle(first["key"], first["text"])
+                [marks] = self.folder.glob("*.had")
+                marks.unlink()
+                before = len(self.saved())
+                [again] = end(turns)
+                self.assertEqual(again["why"], "goes_on")
+                hook.settle(again["key"], again["text"])
+                self.assertEqual((len(self.saved()) - before, [sum(m in r["text"] for r in self.saved()) for m in typed]), (turns - 1, [1] * turns))
+                for file in self.folder.glob("*.*"):
+                    file.unlink()
+
+    def test_the_count_of_a_cursor_session_goes_after_its_time(self):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        # Without a decision the count can name a folder that nobody could judge yet.
+        for name, claim in (("decided", "saved"), ("asked", "waiting"), ("taken", ""), ("open", None)):
+            (self.folder / f"{name}.path").write_text("{}")
+            if claim is not None:
+                (self.folder / f"{name}.saved").write_text(claim)
+        left = lambda: sorted(f.stem for f in self.folder.glob("*.path"))
+        for days, names in ((hook.UNSENT_DAYS - 1, ["asked", "decided", "open", "taken"]), (hook.UNSENT_DAYS + 1, ["open", "taken"])):
+            with patch.object(hook.time, "time", return_value=time.time() + days * 86400):
+                hook.drop_old_files()
+            self.assertEqual(left(), names)
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
