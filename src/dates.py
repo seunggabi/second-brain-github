@@ -34,7 +34,8 @@ PATTERN = re.compile(rf"""(?:(?<![\w./-])(?=[\dadfijmnostw])|(?=[\d오내모다�
 YEARLY = re.compile(r"(?=[abde생기출태매해])(?:\b(?:(?:birthdays?|b-?day|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|bash|cards?|cakes?|dinner|lunch|trip)\b)|born|date\ of\ birth|dob|every\ year|each\ year)\b"
                     r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다)", re.IGNORECASE)
 LATEST = re.compile(r"\b(?:due|by|until|till|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
-REPEATED = re.compile(r"(?:\b(?:every|each|since|last(?:\ year(?:\ on)?)?)|매주|매월|매달|(?:재?작년|지난\ ?(?:주|달|해)?)에?)\s*$", re.IGNORECASE)
+REPEATED = re.compile(r"(?:\b(?:(?:every|each)(?:\ (?:other|second|third|fourth|\d{1,2}))?(?:\ (?:weeks?|months?)\ on)?|since|last(?:\ year(?:\ on)?)?)"
+                      r"|매주|매월|매달|격[주월]로?|\d{1,2}\ ?(?:주|개월|달)(?:마다|에\ ?한\ ?번씩?)|(?:재?작년|지난\ ?(?:주|달|해)?)에?)\s*$", re.IGNORECASE)
 # The same said after the day. "weekly" only at the end, because "the Friday weekly report" names one day.
 REPEATED_AFTER = re.compile(r"(?:\ ?(?:아침|점심|저녁|밤|낮|새벽|오전|오후|\d{1,2}시(?:\ ?\d{1,2}분)?))*(?:에?마다|\ 마다(?![가-힣]))"
                             r"|,?\ (?:(?:every(?:\ other)?|each)\ (?:week|month)\b|weekly(?=\s*(?:[.,;!?)]|$)))", re.IGNORECASE)
