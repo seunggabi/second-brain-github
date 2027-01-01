@@ -783,6 +783,47 @@ class MergeTest(ProposalTest):
         proposals.merge(1)
         self.assertEqual([self.row(k)["project"] for k in keys], ["b", "b"])
 
+    def test_the_state_before_the_trash_can_only_follow_the_move(self):
+        """No preview shows that state, and a restore brings it back."""
+        import decisions
+        for name, change in dict(tags=dict(tags=["slipped"]), source=dict(source="chat:slipped"), project=dict(project="slipped")).items():
+            with self.subTest(name):
+                self.github.refs, self.github.pulls = {}, []
+                keys = self.notes(f"one {name}", f"two {name}", project=name)
+                brain.forget(keys[1])
+                self.ai("move_project", source=name, target="b", apply=True)
+                [branch] = self.github.refs
+                tree, path = self.github.trees[self.github.refs[branch]], store.entry_path(keys[1])
+                whole = tree[path]
+                row = json.loads(whole)
+                last = row["history"][-1]
+                tree[path] = store.dump(dict(row, history=[*row["history"][:-1], dict(last, before=dict(last["before"], **change))]))
+                for call in (lambda: proposals.merge(1), lambda: proposals.again(1), lambda: proposals.pick(1, keys, True)):
+                    with self.assertRaisesRegex(ValueError, "history .* cannot be accepted.*Nothing was changed"):
+                        call()
+                tree[path] = whole
+                proposals.merge(1)
+                brain.undo(keys[1])
+                self.assertEqual((self.row(keys[1])["project"], self.row(keys[1])["tags"]), ("b", []))
+
+    def test_notes_in_the_trash_that_a_move_carries_along_are_accepted(self):
+        """One belongs to another project and was added to this one, one is pinned for it, and one is a digest of its notes."""
+        keys = self.notes("one", "two", project="old")
+        guest = self.notes("guest", project="home", tags=[f"{brain.MEMBER}old", "x"])[0]
+        pinned = self.notes("pinned", project="old", tags=["capsule:project:old"])[0]
+        summary = brain.save_digest("old", "The summary", str(date.today() - timedelta(days=7)), str(date.today() + timedelta(days=1)),
+                                    [brain.Source(id=k, revision=1) for k in keys])["id"]
+        gone = (guest, pinned, summary)
+        for key in gone:
+            brain.forget(key)
+        self.ai("move_project", source="old", target="new", apply=True)
+        proposals.merge(1)
+        for key in gone:
+            brain.undo(key)
+        self.assertEqual([(self.row(k)["project"], self.row(k)["tags"]) for k in gone[:2]],
+                         [("home", [f"{brain.MEMBER}new", "x"]), ("new", ["capsule:project:new"])])
+        self.assertEqual(self.row(summary)["project"], "new")
+
     def test_a_lost_answer_to_a_merge_can_be_asked_for_again(self):
         keys = self.notes("one", "two")
         self.tag(keys)

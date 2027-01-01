@@ -192,20 +192,35 @@ def touched(repo, item):
             if p != store.INDEX and first[p]["sha"] != before.get(p, {}).get("sha")}
 
 
+def carried(state, before, after):
+    """Return what a project move can make of the state to which a note in the trash goes back. brain.carried makes the move."""
+    import brain
+
+    source, target = before["project"], after["project"]
+    found = [store.renamed(state, target) if state["project"] == source != target else state]
+    if source == target:
+        # The note belongs to another project and was added to the one that moved.
+        names = lambda row: brain.tagged(row, brain.MEMBER)
+        found += [dict(state, tags=brain.rejoined(state, old, new)) for old in names(before) for new in (*names(after), target)
+                  if brain.rejoined(before, old, new) == after["tags"]]
+    # The marks of a digest follow its sources. The preview shows the ones of the note itself.
+    return found + [dict(s, source=after["source"]) for s in found if digest.is_digest(after)]
+
+
 def added(before, after):
-    """Return the entries that a proposal adds to the history of a note. An old one that was changed or moved counts as added."""
+    """Return the entries that a proposal adds to the history of a note, or None when it rewrites what was there."""
     # store.load reads an old project name in its composed form, so the proposal holds it that way.
     before = before and store.compose_projects({before["id"]: before})[before["id"]]
     old, new = before["history"] if before else [], after["history"]
     trashed = bool(before and before.get("deleted_at"))
 
-    def core(entry):
-        # A project move rewrites these in the last entry of a note in the trash.
-        return dict(entry, before={k: v for k, v in entry["before"].items() if k not in ("project", "tags", "source")})
-    for start in range(len(old) + 1):
-        # A long history loses its oldest entries.
+    def follows(entry, now):
+        # A project move rewrites the last entry of a note in the trash, and only to what the move makes of it.
+        return now in [dict(entry, before=state) for state in carried(entry["before"], before, after)]
+    for start in range(len(old) or 1):
+        # A long history loses its oldest entries, but never the newest one.
         kept = old[start:]
-        if len(kept) <= len(new) and all(a == b or trashed and a is old[-1] and core(a) == core(b) for a, b in zip(kept, new)):
+        if len(kept) <= len(new) and all(a == b or trashed and a is old[-1] and follows(a, b) for a, b in zip(kept, new)):
             return new[len(kept):]
 
 
@@ -214,7 +229,7 @@ def acceptable(before, after):
     import portability
 
     new = added(before, after)
-    return bool(new or not before or before.get("deleted_at")) and portability.is_history(new) and all(
+    return new is not None and bool(new or not before or before.get("deleted_at")) and portability.is_history(new) and all(
         h.get("by") in (None, "http_api", "brain") and not store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new)
 
 
