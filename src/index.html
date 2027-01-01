@@ -2543,10 +2543,17 @@ async function preferred(given) {
   const pressed = !drawn() && box.contains(document.activeElement), old = [...box.querySelectorAll('form')]
   const draw = setting => {
     const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
-    let seen = value
     const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
-    if (on) input.checked = input.defaultChecked = value === true
-    else input.value = input.defaultValue = Array.isArray(value) ? value.join(', ') : value ?? ''
+    // The value that a change starts from. Questions, refusals and what counts as changed all compare with this one.
+    let seen
+    const take = stored => {
+      seen = stored
+      if (on) input.defaultChecked = stored === true
+      else input.defaultValue = Array.isArray(stored) ? stored.join(', ') : stored ?? ''
+    }
+    const display = () => on ? input.checked = input.defaultChecked : input.value = input.defaultValue
+    take(value)
+    display()
     // An empty list of rules allows nothing, so no rules at all must not look like it.
     if (name === 'source_rules' && value === null && !problem) input.placeholder = 'No rules: every source is allowed'
     // A comma separates the entries here, so a list with one inside would come back cut apart.
@@ -2557,25 +2564,35 @@ async function preferred(given) {
       const typed = input.value, ticked = input.checked
       event.target.disabled = true
       told.textContent = ''
+      box.last = name
       try {
         // Pairs that were dismissed before the server kept them.
         if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
         let done = await write('set_setting', {name, seen, ...fields})
         if (!done.applied) {
-          const warning = SETTING_WARNINGS[name]?.(done.new, value, done) || done.note && worded(done.note)
+          const warning = SETTING_WARNINGS[name]?.(done.new, seen, done) || done.note && worded(done.note)
           if (warning && !confirm(warning)) return
           done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
-        seen = done.value
         form.key = null
-        // What is typed from here on is a new change.
-        on ? input.defaultChecked = ticked : input.defaultValue = typed
+        // What was typed since the press is a new change.
+        const since = on ? input.checked !== ticked : input.value !== typed
+        take(done.value)
+        if (!since) display()
         if (form.contains(document.activeElement)) document.activeElement.blur()
         await load()
         await preferred()
-        if (document.activeElement === document.body) $('set-' + name).focus()
+        // Of two that are saved one after the other, the last one.
+        if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
         say(done.note ? worded(done.note) : 'Saved.')
-      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+      } catch (error) {
+        told.textContent = sentence(error)
+        // The reader knows now that it changed, so the next press counts. What is typed stays.
+        if (error.error?.startsWith('This setting changed')) {
+          const now = await request('settings').then(all => all.find(s => s.name === name), () => null)
+          if (now) take(now.value)
+        }
+      } finally { event.target.disabled = false }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),

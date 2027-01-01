@@ -3757,23 +3757,29 @@ def steady_settings(page):
     world.delay = 0
     answered(page)
     page.keyboard.type("5")
-    for name, value in (("search_least_letters", "50"), ("versions_kept", "40")):
+    for name, value in (("versions_kept", "40"), ("search_least_letters", "50")):
         expect(field(name)).to_have_value(value)
     expect(field("search_least_meaning")).to_have_value("35")
     expect(field("search_least_meaning")).to_be_focused()
     # Somebody who is in a field again before its default is back sees the default.
     letters = page.locator("#all-settings form").filter(has=field("search_least_letters"))
     usual = next(row["default"] for row in page.evaluate("request('settings')") if row["name"] == "search_least_letters")
-    held = []
-    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "load" else route.continue_())
-    letters.get_by_role("button", name="Set back to default").click()
-    for _ in range(100):
-        if held:
-            break
-        page.wait_for_timeout(50)
-    field("search_least_letters").focus()
-    held[0].continue_()
-    page.unroute("**/api")
+    stored = lambda name: next(row["value"] for row in page.evaluate("request('settings')") if row["name"] == name)
+
+    def saving(press, meanwhile):
+        """Do something after a setting was stored and before the page read it again."""
+        held = []
+        page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "load" else route.continue_())
+        press()
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        meanwhile()
+        held[0].continue_()
+        page.unroute("**/api")
+        expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    saving(letters.get_by_role("button", name="Set back to default").click, field("search_least_letters").focus)
     expect(field("search_least_letters")).to_have_value(str(usual))
     expect(field("search_least_letters")).to_be_focused()
     field("search_least_meaning").focus()
@@ -3787,6 +3793,34 @@ def steady_settings(page):
     field("versions_kept").press("Enter")
     expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
     expect(field("versions_kept")).to_have_value("40")
+    assert stored("versions_kept") == 30
+    # Whoever was told so and presses again means it.
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+
+    def save(text):
+        field("versions_kept").fill(text)
+        field("versions_kept").press("Enter")
+        expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    save("40")
+    assert (stored("versions_kept"), asked) == (40, []), asked
+    save("20")
+    assert stored("versions_kept") == 20 and len(asked) == 1, asked
+    # The question compares with what was saved last, also when the next number was typed during the save.
+    field("versions_kept").fill("50")
+    saving(lambda: field("versions_kept").press("Enter"), lambda: field("versions_kept").fill("30"))
+    expect(field("versions_kept")).to_have_value("30")
+    save("30")
+    assert stored("versions_kept") == 30 and len(asked) == 2 and "Keep 30 earlier versions" in asked[1], asked
+    # Of two settings that are saved one after the other, the last one has the focus.
+    world.delay = 0.3
+    for name, value in (("search_least_letters", "55"), ("search_least_meaning", "45")):
+        field(name).fill(value)
+        page.locator("#all-settings form").filter(has=field(name)).get_by_role("button", name="Save").click()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0, timeout=20000)
+    world.delay = 0
+    expect(field("search_least_meaning")).to_be_focused()
+    assert (stored("search_least_letters"), stored("search_least_meaning")) == (55, 45)
 
 
 def summary_order(page):
