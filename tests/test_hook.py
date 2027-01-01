@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import errno
 import io
 import json
@@ -2547,6 +2548,38 @@ class UnsentTest(HookTest):
                 hook.send_unsent()
                 sent = [r["project"] for r in self.saved() if r["project"] == name]
                 self.assertEqual((sent, self.kept(), hook.waiting()), ([name] if case.startswith("nothing") else [], [], []))
+
+    def test_a_folder_that_is_excluded_right_before_the_commit(self):
+        folder, mutate = self.home / "work" / "client", store.mutate
+        self.repository("work/client")
+        for way in ("the worker", "the next start", "the page", "a full disk"):
+            with self.subTest(way), patch.object(hook, "capture_on", return_value=True):
+                self.config('{"review": true}' if way == "the page" else "{}")
+                given = dict(session_id=way, cwd=str(folder), transcript_path=self.transcript("claude", dict(claude(f"{ONE} {TWO} {way}"), cwd=str(folder)), name=f"{way}.jsonl"))
+
+                def late(*given, **more):
+                    # By its path, which no name of the project tells.
+                    self.config(json.dumps(dict(exclude=[str(folder.parent)])))
+                    return mutate(*given, **more)
+
+                def full(file, *more, replace=hook.replace, **how):
+                    if str(file).endswith(".unsent"):
+                        raise OSError(errno.ENOSPC, "No space left")
+                    return replace(file, *more, **how)
+                if way == "the next start":
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish("claude", **given)
+                with patch.object(store, "mutate", late), patch.object(hook, "replace", full) if way == "a full disk" else contextlib.nullcontext():
+                    if way == "the next start":
+                        hook.send_unsent()
+                    else:
+                        self.finish("claude", **given)
+                    if way == "the page":
+                        [item] = hook.waiting()
+                        with self.assertRaisesRegex(ValueError, "is excluded"):
+                            hook.settle(item["key"], item["text"])
+                        hook.settle(item["key"])
+                self.assertEqual((self.saved(), self.kept()), ([], []))
 
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""

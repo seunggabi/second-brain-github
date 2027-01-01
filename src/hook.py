@@ -874,10 +874,21 @@ def save(client, job):
     sent, saving = was_sent(unsent), claim.with_suffix(".saving")
     lost = was_sent(saving)
     # The name that the project had at the end of the session. Another session can be saved under it.
-    names = {job["project"]}
+    names, item = {job["project"]}, job.get("kept")
     for file in map(claim.with_suffix, (".unsent", ".saving")):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            names.add(json.loads(file.read_text("utf-8"))["project"])
+            item = json.loads(file.read_text("utf-8"))
+            names.add(item["project"])
+
+    def excluded_now(names):
+        """Ask for the folders too: one can be excluded since the last check."""
+        try:
+            return excluded.session(places(item) if item else (), names, known(item) if item else ())
+        except RuntimeError:
+            # The user saves it although nobody can tell.
+            if job.get("approved") and item and excluded.lost(places(item), known(item)):
+                return excluded.session(names=names)
+            raise
 
     def sending(*_):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
@@ -916,8 +927,8 @@ def save(client, job):
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
         # Also its own name, which can be excluded since the last check, or an earlier one, when another computer renamed it.
-        # Only names count: a folder elsewhere that has an earlier name can be another project.
-        if found := excluded.session(names=(job["project"], *excluded.other_names(job["project"], brain.about_projects(snapshot)))):
+        # Of an earlier name only the name counts: a folder elsewhere that has it can be another project.
+        if found := excluded_now((job["project"], *excluded.other_names(job["project"], brain.about_projects(snapshot)))):
             # Left out only in doubt: the session stays until the user decides.
             return "excluded" if found == "out" else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
