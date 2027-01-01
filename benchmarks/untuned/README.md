@@ -20,7 +20,7 @@ This project at the commit that is written into the result, and upstream ([Secon
 
 ## What is measured
 
-- **Main measure: recall in the first 5.** Each question has one right note, so a question counts 1 or 0. Recall in the first 10 is printed too, but decides nothing.
+- **Main measure: recall in the first 5.** Each question has one right note, so a question counts 1 or 0. Recall in the first 10 is printed too, without a test. It decides nothing.
 - **Test.** The exact two-sided sign test over the questions that only one side finds, for each group alone. A side is called better only with p < 0.05. Otherwise the result is "no clear difference", which is not proof that both are equal.
 - **Ties.** A question that both find or both miss says nothing about which is better. It is left out of the test, and the number of ties is printed.
 - **Three groups are three tests.** If both searches were equally good, the chance that at least one group names a side would be up to 14%. The p of each group is printed. There is no fourth test over all groups together.
@@ -33,7 +33,7 @@ The smallest difference that should be noticed, with a chance of 80%:
 - 0.15 in one language: 15 more of 100 questions found. Less would hardly be felt in daily use.
 - 0.25 across languages. The probe set showed a much larger one (0.250 and 1.000).
 
-The sign test uses only the questions on which the two differ, so their share matters too. On LongMemEval it was 10 of 50, 20%. The plan takes 30% in one language and 40% across languages, to be careful.
+The sign test uses only the questions on which the two differ, so their share matters too. On LongMemEval it was 10 of 50, 20%. On the probe set it was 3 of 12 in Korean, 1 of 12 in English and 6 of 8 across languages. The plan takes 30% in one language, to be careful, and 40% across languages.
 
 With `n` questions, a share `s` that differs and a difference `g`, the number `d` of questions that differ follows the binomial distribution (n, s). Of these, the better side wins each with the chance `(s + g) / 2s`: for 0.15 and 30% that is 0.75. For each `d` the test passes when the other side wins at most `k`, the largest number with `2 * P(X <= k) < 0.05` for X from the binomial distribution (d, 0.5). The chance to notice the difference is the sum over all `d`. `python benchmarks/untuned.py size` computes the smallest `n` from which it stays at 80% or more:
 
@@ -46,7 +46,7 @@ With `n` questions, a share `s` that differs and a difference `g`, the number `d
 | 0.25 | 30% | 38 |
 | **0.25** | **40%** | **52** |
 
-The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is noticed with a chance of 85%, one of 0.10 only with 65% even if just 20% differ. If more questions differ than assumed, the chance is lower. No questions are added then.
+The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is noticed with a chance of 85%, one of 0.10 only with 65% even if just 20% differ. If more questions differ than assumed, the chance is lower: 73% for 0.15 when 40% differ. Across languages, when 75% differ as on the probe set, 60 questions notice 0.35 with 88%, but 0.25 only with 57%. No questions are added then.
 
 ## How the questions were made
 
@@ -54,14 +54,14 @@ The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is 
 - What that may mean: the sentences are cleaner and more alike than notes of real people. The other words are those that a language model thinks of first, and search models learned from similar text, so both sides may score higher than in daily use. The numbers compare two searches on this set. They do not say how often a search finds a real note.
 - The subjects and the style were chosen on the side of this project. Upstream's authors had no part in it.
 - All of it is made up. No person, company or place of business in it is real.
-- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it.
+- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it. These notes are made to hold many such words, so they sound odd, and they are harder for a search that leans on equal words. Across languages they are in the language of the question.
 - Questions of one topic are related, so they are not fully independent. The test takes them as independent, which makes p a little too small.
 
 ## What a script checks
 
 `python benchmarks/untuned.py check` runs no search. It looks for:
 
-- A word that a question shares with its note. English words are compared without their endings and by their first five letters. In Korean no two letters in a row may be the same. Words and endings that carry no subject are left out; the lists are in the script. Across languages the same check finds shared numbers and Latin letters.
+- A word that a question shares with its note. English words are compared without their endings and by their first five letters. In Korean no two letters in a row may be the same, and no word of one letter. Another form of a short Korean verb is not seen. Words and endings that carry no subject are left out; the lists are in the script. Across languages the same check finds shared numbers and Latin letters.
 - A note or question that is there twice, or nearly: half of all groups of three letters the same. The same for every line of `other_words.txt`, `other_words_2.txt`, `probe.txt`, `sentences.txt` and `standing.txt`.
 - A question in the wrong language, and a topic without a note that only looks right.
 

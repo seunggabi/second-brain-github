@@ -55,11 +55,17 @@ class BenchmarkTest(unittest.TestCase):
             self.assertEqual([q["id"] for q in questions if q["gold"][0] not in q["haystack"]], [])
         self.assertFalse({n["text"] for n in both[0][0]} & {n["text"] for n in both[1][0]})
 
+    def test_the_closed_questions_did_not_change_after_they_were_measured(self):
+        if untuned.RESULTS.exists():
+            for run in json.loads(untuned.RESULTS.read_text("utf-8")):
+                self.assertEqual(run["set_sha256"], untuned.closed_digest(), run["commit"])
+
     def test_a_shared_word_is_seen_behind_its_ending(self):
         self.assertTrue(untuned.shared("도서관에서 빌린 책", "도서관은 언제 닫나"))
         self.assertTrue(untuned.shared("The bakeries close early", "a bakery in town"))
         self.assertTrue(untuned.shared("방 번호는 512", "room 512"))
         self.assertFalse(untuned.shared("The dog sleeps in the hall", "where is the puppy at night"))
+        self.assertTrue(untuned.shared("약을 먹는다", "무슨 약이 필요한가"))
         self.assertFalse(untuned.shared("고양이는 상자에서 잔다", "집에서 기르는 동물"))
 
     def test_the_number_of_untuned_questions_is_enough_for_the_difference_in_the_plan(self):

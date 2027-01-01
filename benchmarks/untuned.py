@@ -40,6 +40,10 @@ GRAMMAR = set("""에서 에게 에는 에도 으로 로는 까지 부터 마다 
     있는 있다 있어 있을 있나 있던 없는 없다 없이 없어 않는 않는다 않게 않고 않다 지않 어디 언제 무엇 무슨 누가 누구 어떤 어떻 떻게 얼마 마나 우리 그때 이번 지난
     에만 때는 때마 것은 것을 것이 는다 을때 들은 들이 들을 들에 에겐 라고 다고 어도 아도""".split())
 
+PARTICLE = re.compile("(은|는|이|가|을|를|에|의|도|만|와|과|로|으로|에서|에는|까지|부터|보다|마다)$")
+# Korean words of one letter that count, point or ask.
+SMALL = set("한 두 세 네 몇 안 못 더 덜 다 잘 꼭 왜 것 게 걸 데 때 날 달 해 수 등 뒤 앞 위 밑 속 쪽 번 개 살 명 분 시 년 주 일 내 나 그 이 저 전 후 중 둘 새 첫 큰 는 은".split())
+
 
 def topics(path):
     """Return [[(ID, note, question or "")]], one list for each topic of a file."""
@@ -66,7 +70,7 @@ def load(half):
     found.sort(key=lambda row: hashlib.sha256(row[1].encode()).hexdigest())
     sessions = [dict(id=key, text=note, createdAt=1_767_225_600_000 + i * 60_000) for i, (_, key, note, _) in enumerate(found)]
     everything = [s["id"] for s in sessions]
-    return sessions, [dict(id=key, kind=KINDS[path.stem[:-2]], category="single-session-user", text=question, gold=[key],
+    return sessions, [dict(id=f"q-{key}", kind=KINDS[path.stem[:-2]], category="single-session-user", text=question, gold=[key],
                            haystack=everything) for path, key, _, question in sorted(found, key=lambda row: row[1]) if question]
 
 
@@ -77,7 +81,9 @@ def shared(one, other):
         return {re.sub(r"(ings?|ed|es|s|ly|ers?|e)$", "", w) if len(w) > 4 and w.isalpha() else re.sub(r"(?<=..)s$", "", w) for w in words}
 
     def hangul(text):
-        return {w[i:i + 2] for w in re.findall(r"[가-힣]+", text) for i in range(len(w) - 1)} - GRAMMAR
+        words = re.findall(r"[가-힣]+", text)
+        single = {bare for w in words if len(bare := PARTICLE.sub("", w) or w) == 1}
+        return single - SMALL | {w[i:i + 2] for w in words for i in range(len(w) - 1)} - GRAMMAR
 
     a, b = latin(one), latin(other)
     same = {x for x in a for y in b if x == y or (len(x) > 4 and len(y) > 4 and x[:5] == y[:5])}
@@ -143,14 +149,20 @@ def summary(ours, theirs):
         for key in ("recall5", "recall10"):
             pairs = [(r[key], there[r["id"]][key]) for r in ours if r["kind"] == kind]
             wins, losses, p = compare_upstream.sign_test([a - b for a, b in pairs])
+            # Only the main measure names a side.
+            named = f", p = {p:.4f}: {compare_upstream.better([a - b for a, b in pairs])}" if key == "recall5" else ""
             out.append(f"{name} ({len(pairs)}), first {key[6:]}: upstream {sum(b for _, b in pairs) / len(pairs):.3f}, here "
                        f"{sum(a for a, _ in pairs) / len(pairs):.3f}, only upstream {losses}, only here {wins}, ties "
-                       f"{len(pairs) - wins - losses}, p = {p:.4f}: {compare_upstream.better([a - b for a, b in pairs])}")
+                       f"{len(pairs) - wins - losses}{named}")
     return out
 
 
 def git(*arguments, at=ROOT):
     return subprocess.run(["git", "-C", at, *arguments], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def closed_digest():
+    return hashlib.sha256(b"".join(p.read_bytes() for p in files("closed"))).hexdigest()
 
 
 def run(checkout):
@@ -159,18 +171,18 @@ def run(checkout):
     # Upstream's code would download missing weights.
     assert all((checkout / ".eval-cache/models" / name).is_dir() for name in MODELS), "The model weights of upstream are missing."
     assert not check(), "The questions have mistakes."
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in files("closed"))).hexdigest()
+    digest = closed_digest()
     runs = json.loads(RESULTS.read_text("utf-8")) if RESULTS.exists() else []
     mine, known = git("rev-parse", "HEAD:src"), [r for r in runs if r["set_sha256"] == digest]
     assert mine not in [r["src_tree"] for r in known], "This version was scored already. The closed half is used once."
     row = dict(started=datetime.now(UTC).isoformat(timespec="seconds"), commit=git("rev-parse", "HEAD"), src_tree=mine, set_sha256=digest,
                machine=compare_upstream.machine(), load_before=round(os.getloadavg()[0], 1))
     sessions, questions = load("closed")
+    row["here"] = compare_upstream.score_here({s["id"]: s for s in sessions}, questions)
     there = next((r["upstream"] for r in known if r["upstream"]["commit"] == compare_upstream.COMMIT), None)
     row["upstream"] = there or dict(probe=compare_upstream.ask_upstream(checkout, sessions, questions)["probe"], commit=compare_upstream.COMMIT)
     failed = [r["id"] for r in row["upstream"]["probe"] if r.get("error")]
     assert not failed, f"Upstream's evaluation failed on {failed}."
-    row["here"] = compare_upstream.score_here({s["id"]: s for s in sessions}, questions)
     row["ended"] = datetime.now(UTC).isoformat(timespec="seconds")
     RESULTS.write_text(json.dumps([*runs, row], ensure_ascii=False, separators=(",", ":")).replace('},{"id"', '},\n{"id"') + "\n", "utf-8")
     print(*summary(row["here"], row["upstream"]["probe"]), sep="\n")

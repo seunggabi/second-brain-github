@@ -1,10 +1,10 @@
 [medical visits]
 Doctor visits for the kids are free until they turn eighteen|when do we start paying for the paediatrician
 The hearing test was fine, the ringing comes from stress|cause of the noise in my ears
-Ask for the morning slot, the waiting room fills up by ten|avoiding crowds at the clinic
+Ask for the morning slot, the waiting room fills up by ten|hour with few other patients
 My blood type is on the back of the donor card|where to read which transfusion I can receive
 The dermatologist wants to see the mole again in spring|skin spot follow-up
-The clinic paints a spot for morning crowds in the card game
+Patients with a parasite on the skin spot are in the card game
 
 [first aid]
 Splinters come out after soaking the finger in warm water|tiny piece of wood stuck in the skin
