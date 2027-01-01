@@ -331,3 +331,69 @@ Her role at play time is the goalkeeper
 출산 예정일 계산법
 계획 중심으로 일하는 방법
 면접이 있으면 정장을 입는다
+
+# After the review of #213, written and frozen before the rules were changed.
+[later yes en]
+Felix works for Daimler
+I work for a bakery in Ulm
+My cousin works for the port authority
+She is employed at a law firm
+I'm still employed by the museum
+I have a job at the harbour office
+My position at Acme is warehouse lead
+We are planning to adopt a dog
+My father plans to sell his boat
+I have a vet appointment coming up
+I have an interview with the panel next week
+Our meeting with the accountant is next Tuesday
+Marta lives in Valencia
+Marta works at Inditex
+[later yes ko]
+지금 현대차에서 근무하고 있어
+남편은 대학에서 일한다
+나는 올해 이직할 계획이다
+이번 주 금요일에 치과 예약이 있다
+내일 집주인과 약속이 있어
+여동생은 광주에 산다
+[later no en]
+The bakery works for weekend orders only
+Grafana lives in the monitoring namespace
+Sunday works for the whole group
+The parser is employed by two services
+A job at rest keeps its last state
+Each role at the gate has a badge colour
+The position at which the cable bends matters
+Plans to print are in the blue folder
+The release train plans to STDOUT
+We have a meeting etiquette page
+I have an appointment card template
+Our deadline reminders go out by mail
+The meeting with the vendor is this kind of call we record
+Interview tips for the panel
+Call with timeout set to thirty seconds
+A job at Mercedes would be nice
+The recipe plans to serve six
+Tom's role at Initech was tester
+She has a job at hand to finish first
+I have a position at the back of the queue marked in the app
+We have an appointment book at reception
+The team has a deadline tracker
+The standup is our daily meeting
+This year works for the audit schedule
+My favourite film: he works for the mob
+He lives in a fantasy
+The warranty plan covers water damage
+Floor plans to the north wing are attached
+[later no ko]
+회의록 양식은 드라이브에 있다
+면접 후기 모음
+약속 장소를 정하는 방법
+계획 수립 체크리스트
+예정된 작업은 달력에서 본다
+직장인 점심 메뉴 추천
+근무 시간 계산기
+재직 기간은 입사일부터 센다
+일하는 방식에 대한 책
+상담 예약 절차 안내
+마감 임박 표시는 빨간색이다
+회사원이 지켜야 할 예절
