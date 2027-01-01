@@ -1174,6 +1174,7 @@
   "These notes were written by a newer version. Upgrade second-brain-github.": "Estas notas las escribió una versión más nueva. Actualiza second-brain-github.",
   "This capture is being saved or discarded in another window.": "Esta captura se está guardando o descartando en otra ventana.",
   "This capture was already saved or discarded.": "Esta captura ya se guardó o descartó.",
+  "A session has to wait, but it could not be written to this computer, so it is not kept. Free some space on the disk. The session is tried again when it ends another time.": "Una sesión tiene que esperar, pero no se pudo escribir en este equipo, así que no se conserva. Libera espacio en el disco. Se intentará de nuevo cuando la sesión termine otra vez.",
   "This digest is not confirmed, so it cannot replace a memory. Confirm it first.": "Este compendio no está confirmado, así que no puede sustituir a un recuerdo. Confírmalo antes.",
   "This export has an unknown version. Upgrade second-brain-github.": "Esta exportación tiene una versión desconocida. Actualiza second-brain-github.",
   "This file is not a second-brain-github export.": "Este archivo no es una exportación de second-brain-github.",
