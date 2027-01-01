@@ -7,7 +7,7 @@ dependencies = [
     "mcp>=1.30.0,<2",
     "model2vec-rs==0.6.1",
     "starlette>=0.40",
-    "tokenizers>=0.23,<1",
+    "tokenizers>=1.0.1,<2",
     "uvicorn>=0.30",
 ]
 
