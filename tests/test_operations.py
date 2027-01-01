@@ -283,6 +283,8 @@ class OperationTest(RepositoryTest):
                 answer = web.post("/append", json=dict(id=key, addition="web"), headers={"Idempotency-Key": "k"})
                 self.assertEqual(answer.status_code, 400)
                 self.assertIn("cannot be read", answer.text)
+            # A tool that only reads has nothing to stop for.
+            self.assertFalse(self.call("r", "search_memories", query="walk")[0])
             # Without an ID nobody asked for the record.
             self.assertFalse(self.call(None, "append", id=key, addition="plain")[0])
         self.assertEqual(self.call("a", "append", id=key, addition="once"), first)
@@ -290,6 +292,30 @@ class OperationTest(RepositoryTest):
         with unreadable(operations.spare()):
             self.assertFalse(self.call("c", "append", id=key, addition="more")[0])
         self.assertEqual([brain.get(key)["text"].count(w) for w in ("once", "other", "web", "plain", "more")], [1, 0, 0, 1, 1])
+
+    def test_a_read_error_does_not_drop_the_other_records(self):
+        key = brain.remember("walk", "p")["id"]
+        first = self.call("a", "append", id=key, addition="once")
+        with unreadable(operations.path()):
+            self.call("b", "append", id=key, addition="other")
+        self.assertEqual(self.call("a", "append", id=key, addition="once"), first)
+        self.assertEqual(brain.get(key)["text"].count("once"), 1)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "the file can be read without a permission")
+    def test_a_file_without_a_permission_stops_a_request_with_an_id(self):
+        key = brain.remember("walk", "p")["id"]
+        self.call("a", "append", id=key, addition="once")
+        self.addCleanup(operations.path().chmod, 0o600)
+        operations.path().chmod(0o000)
+        self.assertIn("cannot be read", self.call("a", "append", id=key, addition="once")[1])
+        self.assertEqual(brain.get(key)["text"].count("once"), 1)
+
+    def test_a_broken_file_of_records_is_written_anew(self):
+        # Nothing can be read from it any more, so keeping it would only stop every later change.
+        self.call("a", "save_memory", text="The zebra", project="p")
+        operations.path().write_bytes(b"{")
+        self.assertFalse(self.call("b", "save_memory", text="The roof", project="p")[0])
+        self.assertEqual(list(json.loads(operations.path().read_text())), [operations.Operation("b").key])
 
     def test_no_caller_chooses_the_account(self):
         given = dict(text="new", project="p")

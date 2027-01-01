@@ -156,9 +156,6 @@ class Operation:
         # A file that was not read may hold the record, or a newer one.
         if self.again and self.unread:
             raise Repeated(NO_RECORD)
-        # A request that asked for the guarantee writes its record in the cache only.
-        if not self.optional and path() in self.unread:
-            raise ValueError(UNREAD.format(path()))
         if not known:
             return None
         if known["request"] != self.request:
@@ -185,6 +182,9 @@ class Operation:
         self.head = snapshot.head
         # An earlier run can still be saved while this one is on its way.
         self.tries = {k: [*self.tried.get(k, []), version(r, snapshot.format)] for k, r in list(rows.items())[:10]}
+        # Here, so that a tool that only reads still answers. A request with the guarantee writes its record in the cache only.
+        if not self.optional and path() in self.unread:
+            raise ValueError(UNREAD.format(path()))
         self.write(None)
 
     def finish(self, result):
