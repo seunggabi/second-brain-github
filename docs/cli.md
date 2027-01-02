@@ -678,7 +678,7 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
 
-`quality` lists each note that is stale, has the same words as another note of its project, or has a broken link, once, with its reasons. It keeps the counts of each day on which it ran in a private file on this computer, without note text. A day without a row was not checked.
+`quality` lists each note that is stale, says nearly the same as another note of its project (as `suggest_merges` finds by words, in the first 500 notes), or has a broken link, once, with its reasons. It keeps the counts of each day on which it ran in a private file on this computer, without note text. A day without a row was not checked.
 
 `topics` compares months by project and tag: new, imported, revised and confirmed notes, and what is open now. Each answer holds the definitions. Recalls have no dates, so it gives only how many notes were ever recalled, and it says where the record is too short.
 

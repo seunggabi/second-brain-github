@@ -2,6 +2,8 @@ import unittest
 from unittest.mock import patch
 
 import brain
+import digest
+import excluded
 import organize
 import reports
 import store
@@ -17,6 +19,9 @@ class CompareTest(RepositoryTest):
             if ref not in self.github.trees:
                 raise store.NotFound("gh: Not Found (HTTP 404)")
             return dict(status="ahead", base_commit=dict(sha=ref))
+        if "&until=" in path:
+            self.asked = path
+            return [dict(sha=A)]
         return self.github.api(path, payload)
 
     def setUp(self):
@@ -59,6 +64,21 @@ class CompareTest(RepositoryTest):
         self.assertEqual(found["edited"][0]["before"]["text"], "one")
         self.assertNotRegex(str(found), f"PURGED|TRASHED|{gone}|{trashed}|{same}")
         self.assertEqual(self.github.files, before)
+
+    def test_a_time_names_a_commit_and_what_is_held_or_was_excluded_stays_out(self):
+        held, moved = self.save("HELD words"), self.save("SECRET words", "secret")
+        self.at(A)
+        row = store.load().entries[held]
+        # Only the program sets the mark of a hold, so the file is written as it is.
+        self.github.files[store.entry_path(held)] = store.dump(dict(row, tags=[f"{digest.HELD}order"], text="HELD now"))
+        self.github.commits += 1
+        store.mutate(lambda s: (None, {moved: dict(s.entries[moved], project="p", text="open now")}))
+        self.at(B)
+        with patch.object(excluded, "project_exclusion", lambda name, *a: (name == "secret",)):
+            found = reports.compare("p", "2026-01-31T12:00:00+09:00", B)
+        self.assertIn("until=2026-01-31T03:00:00Z", self.asked)
+        self.assertEqual(found["first"], A)
+        self.assertEqual([found[k] for k in ("added", "edited", "moved", "removed")], [[], [], [], []])
 
     def test_old_text_keeps_its_marks_and_orders_stay_out(self):
         theirs, order = self.save("from a friend"), self.save("two")
@@ -161,6 +181,19 @@ class NowTest(RepositoryTest):
         self.assertFalse(reports.closeout("p", found["seen"])["changed_since_seen"])
         brain.update(task, content="fix the whole roof")
         self.assertTrue(reports.closeout("p", found["seen"])["changed_since_seen"])
+
+    def test_closeout_takes_a_shared_note_and_a_reopened_project_keeps_its_history(self):
+        shared = self.save("shared task", "q")
+        self.change(shared, task="open", tags=[f"{brain.MEMBER}p"])
+        self.assertEqual([x["id"] for x in reports.closeout("p")["open_tasks"]], [shared])
+        key = self.save("one")
+        brain.update(key, content="one corrected")
+        history = store.load().entries[key]["history"]
+        organize.set_project("p", "About it", apply=True)
+        for archived in (True, False):
+            organize.set_project("p", archived=archived, apply=True)
+        reports.closeout("p")
+        self.assertEqual(store.load().entries[key]["history"], history)
 
 
 if __name__ == "__main__":

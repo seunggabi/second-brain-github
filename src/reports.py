@@ -3,7 +3,8 @@ import hashlib
 import json
 import re
 from collections import Counter
-from datetime import datetime, time
+from dataclasses import replace
+from datetime import datetime, time, timezone
 
 import activity
 import brain
@@ -38,7 +39,7 @@ def commit_of(snapshot, asked):
         raise ValueError("Write a commit ID, a date like 2026-01-31 or a time like 2026-01-31T12:00:00.") from None
     if len(asked) == 10:
         at = datetime.combine(at.date(), time(23, 59, 59))
-    at = at.astimezone().strftime("%Y-%m-%dT%H:%M:%S%z").replace("+", "%2B")
+    at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     found = store.api(f"repos/{snapshot.repo}/commits?sha={snapshot.head}&until={at}&per_page=1")
     return found[0]["sha"] if found else None
 
@@ -57,10 +58,10 @@ def tree_of(snapshot, commit, paths):
     return {path: files[path] for path in paths if path in files}
 
 
-def then(row):
-    """Show the text that a note had, with its marks. Text that reads like orders stays out."""
+def then(row, now):
+    """Show the text that a note had, with the marks of then and now. Text that reads like orders stays out."""
     return dict(project=row["project"], status=row["status"],
-                text=digest.NOT_SHOWN if digest.waits(row["text"]) else row["text"][:500], **store.mark(row))
+                text=digest.NOT_SHOWN if digest.waits(row["text"]) else row["text"][:500], **{**store.mark(now), **store.mark(row)})
 
 
 def compare(project, first, second):
@@ -102,11 +103,14 @@ def compare(project, first, second):
     for path, _ in wanted:
         pair = [store.note_in(path, texts[t[path][0]]) if path in t else None for t in trees]
         broken = broken or any(path in t and row is None for t, row in zip(trees, pair))
+        if any(path in t and row is None for t, row in zip(trees, pair)):
+            # A file that cannot be read must not make its note look added or removed.
+            continue
         pair = [None if row is None else store.compose_projects({row["id"]: row})[row["id"]] for row in pair]
-        rows.append((paths[path], pair, broken))
+        rows.append((paths[path], pair))
     # A project that a note was in then may be left out now.
-    closed = organize.excluded({p for _, pair, _ in rows for r in pair if r for p in brain.projects_of(r)}, snapshot)
-    for key, pair, _ in rows:
+    closed = organize.excluded({p for _, pair in rows for r in pair if r for p in brain.projects_of(r)}, snapshot)
+    for key, pair in rows:
         if any(r and (digest.is_held(r) or digest.is_digest(r) or closed & set(brain.projects_of(r))) for r in pair):
             continue
         old, new = (None if r is None or r.get("deleted_at") else r for r in pair)
@@ -115,14 +119,14 @@ def compare(project, first, second):
         if not any(member):
             continue
         if not old:
-            result["added"].append(dict(id=key, after=then(new)))
+            result["added"].append(dict(id=key, after=then(new, notes[key])))
         elif not new:
-            result["removed"].append(dict(id=key, before=then(old)))
+            result["removed"].append(dict(id=key, before=then(old, notes[key])))
         else:
             # A rename of the project moves no note.
             moved = old["project"] != new["project"] and not {old["project"], new["project"]} <= names
             if moved or old["text"] != new["text"] or old["status"] != new["status"]:
-                result["moved" if moved else "edited"].append(dict(id=key, before=then(old), after=then(new)))
+                result["moved" if moved else "edited"].append(dict(id=key, before=then(old, notes[key]), after=then(new, notes[key])))
     why = [*(["Too many notes differ, so only a part was read."] if cut else []),
            *(["Some old note files could not be read."] if broken else [])]
     return dict(result, complete=not why, why=" ".join(why))
@@ -148,13 +152,13 @@ def findings(snapshot, rows, notes, on):
     found = {}
     for row, reasons in digest.stale(snapshot, "", on, among=rows):
         found.setdefault(row["id"], {})["stale"] = reasons
-    same = {}
-    for row in rows:
-        if not digest.is_digest(row) and (words := frozenset(digest.words(row["text"]))):
-            same.setdefault(words, []).append(row["id"])
-    for ids in same.values():
-        for key in ids if len(ids) > 1 else ():
-            found.setdefault(key, {})["possible_duplicate"] = [i for i in ids if i != key]
+    # The finder of suggest_merges, by words, so that no model is needed.
+    own = replace(snapshot, entries={r["id"]: r for r in rows})
+    for name in {r["project"] for r in rows}:
+        for pair in digest.suggest(own, name, LISTED * 10, lowest=(0.85, 0.6))[0]:
+            one, two = pair["source"]["id"], pair["target"]["id"]
+            for key, other in ((one, two), (two, one)):
+                found.setdefault(key, {}).setdefault("possible_duplicate", []).append(other)
     for row in rows:
         if lost := [e["target"] for e in row["links"] if e["target"] not in notes]:
             found.setdefault(row["id"], {})["broken_link"] = lost
@@ -207,7 +211,8 @@ def quality(project=""):
                              possible_duplicate="read both with cli.py get ID, then cli.py forget ID",
                              broken_link="cli.py check_links --project NAME, then link or unlink"),
                 note="Counts are kept on this computer for each day on which this report ran. A day without a row was not checked, "
-                     "which is not zero findings. possible_duplicate means notes of a project with the same words.")
+                     "which is not zero findings. possible_duplicate is what suggest_merges finds by words, "
+                     f"in the first {digest.SUGGEST_NOTES} notes of a project, without drafts.")
 
 
 # ---- topics over time ----
