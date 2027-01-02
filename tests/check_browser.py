@@ -384,6 +384,8 @@ def trash_for_good(page):
 
 def trash(page):
     open_note(page, "Morning walks")
+    # "Use one commit" links to it, so the page asks first.
+    page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Move to trash").click()
     expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
     expect(article(page, "Morning walks")).to_have_count(0)
@@ -398,6 +400,49 @@ def trash(page):
     page.click("nav a[href='#library']")
     expect(page.locator("#library")).to_be_visible()
     expect(article(page, "old grocery")).to_have_count(1)
+
+
+def dependents(page):
+    """A delete names what depends on the note and does nothing until the reader agrees. Undo brings the links back."""
+    walks = note_with("Morning walks")
+    brain.link(note_with("Renew the library card")["id"], walks["id"])
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    open_note(page, "Morning walks")
+    move = page.get_by_role("button", name="Move to trash")
+    move.click()
+    answered(page)
+    expect(move).to_be_focused()
+    assert "Memories whose link breaks: 2" in asked[0] and "Renew the library card" in asked[0], asked
+    assert "“Morning walks help me think.”" in asked[0], asked
+    # The second one is seeded: it was drawn from this note, but it is no digest, so only its link breaks.
+    assert not note_with("Morning walks").get("deleted_at"), "deleted without a yes"
+    page.once("dialog", lambda d: d.accept())
+    move.click()
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back.")
+    # On a card the row goes away before the question, so a no brings the focus back to it.
+    draft = brain.remember("Captured aside", "home", ["auto-capture"])["id"]
+    brain.set_status(draft, "draft")
+    brain.link(walks["id"], draft)
+    page.reload()
+    card = page.locator("#needs [data-row]").filter(has_text="Captured aside")
+    page.once("dialog", lambda d: d.dismiss())
+    card.get_by_role("button", name="Delete").click()
+    answered(page)
+    expect(card.locator(".item")).to_be_focused()
+    assert not store.load().entries[draft].get("deleted_at"), "deleted without a yes"
+    # What depended on it is gone when the yes arrives, so the note goes without a second question.
+    again = []
+    def unlinked_then_yes(dialog):
+        again.append(dialog.message)
+        brain.unlink(walks["id"], draft)
+        dialog.accept()
+    page.on("dialog", unlinked_then_yes)
+    card.get_by_role("button", name="Delete").click()
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    assert len(again) == 1 and store.load().entries[draft].get("deleted_at"), again
 
 
 def board(page):
@@ -1715,6 +1760,8 @@ def refused(page):
 
 def double_click(page):
     open_note(page, "Morning walks")
+    # "Use one commit" links to it, so the page asks first.
+    page.once("dialog", lambda d: d.accept())
     world.delay = 0.2
     page.get_by_role("button", name="Move to trash").dblclick()
     expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
@@ -4796,7 +4843,7 @@ def project_summary(page):
         shown = move_all.element_handle()
         press("Move all notes to the trash")
         expect(toast).to_contain_text(f"{count + 1} memories moved to the trash.")
-    assert asked[-1].startswith(f"Nothing was moved, because the project has other notes now. Move {count + 1} memories"), asked
+    assert asked[-1].startswith(f"Nothing was moved, because the project or what depends on it changed. Move {count + 1} memories"), asked
     # Each change ends with a new summary.
     shown.wait_for_element_state("hidden")
     shown = move_all.element_handle()
@@ -9056,7 +9103,7 @@ def push_delivered(page):
     assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
 
 
-CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

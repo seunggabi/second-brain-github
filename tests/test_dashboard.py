@@ -1006,7 +1006,7 @@ class ActionTest(RepositoryTest):
             if text.endswith(" confirmed"):
                 brain.set_status(key, "active")
                 self.assertIn(key, [n["id"] for n in self.call("ask", question="roof", project="a")["evidence"]])
-        self.call("forget", id=source)
+        self.call("forget", id=source, agreed=self.call("forget", id=source)["seen"])
         found = self.call("ask", question=" roof ", project="a")
         self.assertEqual(([n["id"] for n in found["evidence"]], found["mode"], found["more"]), ([roof], "keyword", 0))
         self.assertEqual((found["evidence"][0]["snippet"], found["evidence"][0]["reason"]), ("The roof was repaired in May", "words as typed"))
