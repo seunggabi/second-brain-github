@@ -509,6 +509,22 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+### Watch what others wait for
+
+```sh
+.venv/bin/python src/cli.py watch add NEEDED_ID
+.venv/bin/python src/cli.py watch
+.venv/bin/python src/cli.py watch review NEEDED_ID:REVISION
+.venv/bin/python src/cli.py watch remove NEEDED_ID
+```
+
+`watch` lists each watched task that was reopened, or got another due date while it is open, with the open tasks that wait for it, directly or through others. Other edits, such as a new text or tag, are not listed.
+
+- An entry stays until you review it, and is `new` only the first time. `review` takes the task as it is now. If it changed since the list, look again. No command here changes a task.
+- If you [scheduled reminders](reminders.md), they also show one notification for a new entry. It holds only a number.
+- `some_unavailable` means that a watched task is in the trash, waits for review or belongs to an excluded project. It is not named.
+- The choice is kept on this computer, without text of your notes. A repeating task cannot be watched.
+
 ## One AI client at a time on a task
 
 ```sh
