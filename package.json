@@ -16,6 +16,7 @@
     "bin/",
     "lib/",
     "src/activity.py",
+    "src/backup_lines.py",
     "src/brain.py",
     "src/feed.py",
     "src/care.py",

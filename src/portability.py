@@ -171,13 +171,24 @@ def parse(text):
     return json.loads(text)
 
 
+WRONG_COUNT = "The note count does not match. The file is incomplete or was changed."
+WRONG_SUM = "The checksum does not match. The file is damaged or was changed."
+
+
 def read(path, compose=True):
     """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
 
     path: a file, or its bytes.
     """
+    import backup_lines
+
+    checksum = None
     try:
-        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
+        if document := backup_lines.header(path):
+            document["notes"] = []
+            checksum = backup_lines.summed(path, document["notes"])[1]
+        else:
+            document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -186,13 +197,13 @@ def read(path, compose=True):
         raise ValueError("This export has an unknown version. Upgrade second-brain-github.")
     rows = document.get("notes")
     if not isinstance(rows, list) or document.get("count") != len(rows):
-        raise ValueError("The note count does not match. The file is incomplete or was changed.")
+        raise ValueError(WRONG_COUNT)
     try:
-        intact = document.get("sha256") == hashlib.sha256(canonical(rows)).hexdigest()
+        intact = document.get("sha256") == (checksum or hashlib.sha256(canonical(rows)).hexdigest())
     except RecursionError:
         intact = False
     if not intact:
-        raise ValueError("The checksum does not match. The file is damaged or was changed.")
+        raise ValueError(WRONG_SUM)
     found, notes, refused = {}, {}, {}
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import get_args
 
 import activity
+import backup_lines
 import brain
 import portability
 import store
@@ -145,17 +146,23 @@ def newer(given):
 
 def check_backup(path):
     """Say whether this version can restore an export file. It reads the file, and nothing else."""
-    raw = Path(path).read_bytes()
-
     def report(result, advice, **more):
         return dict(result=result, advice=advice, **more)
 
     def damaged(why, **more):
         return report("damaged", f"{why} Use another backup. Nothing was changed.", **more)
 
+    streamed = backup_lines.header(path)
+    raw = b"" if streamed else Path(path).read_bytes()
     try:
-        text = raw.decode("utf-8-sig")
-        document = portability.parse(text)
+        if streamed:
+            document = streamed
+            count, checksum = backup_lines.summed(path)
+        else:
+            text = raw.decode("utf-8-sig")
+            document = portability.parse(text)
+    except backup_lines.Broken as error:
+        return damaged("The file is not valid JSON. It is cut off or was changed." if error.text else "The file is no readable text.", line=error.line)
     except UnicodeDecodeError as error:
         return damaged("The file is no readable text.", line=raw.count(b"\n", 0, error.start) + 1)
     except (ValueError, RecursionError):
@@ -170,22 +177,33 @@ def check_backup(path):
         return damaged("The header of the file has no valid version.", line=1)
     if number > portability.VERSION:
         return report("needs a newer version", newer(given), unsupported=["the format of the file"])
-    try:
-        notes, refused = portability.read(raw, compose=False)
-    except ValueError as error:
-        return damaged(str(error))
-    rows = document["notes"]
-    lines, known, later, wrong, filtered = lines_of(text, len(rows)), supported(), [], [], []
-    for position, row in enumerate(rows, 1):
-        key = row.get("id") if isinstance(row, dict) else None
-        place = dict(line=lines[position - 1]) if lines else dict(note=position)
-        reason = refused.get(f"note {position}")
-        if not reason and key in refused:
-            place, reason = dict(place, id=key), refused[key]
+    if streamed and document.get("count") != count:
+        return damaged(portability.WRONG_COUNT)
+    if streamed and checksum and document.get("sha256") != checksum:
+        return damaged(portability.WRONG_SUM)
+    if streamed and checksum:
+        numbered = backup_lines.rows(path)
+    else:
+        try:
+            portability.read(path if streamed else raw, compose=False)
+        except ValueError as error:
+            return damaged(str(error))
+        if streamed:
+            count, numbered = document["count"], backup_lines.rows(path)
+        else:
+            count = len(document["notes"])
+            numbered = zip(lines_of(text, count) or [None] * count, document["notes"])
+    known, later, wrong, filtered, whole, aside = supported(), [], [], [], 0, {}
+    for line, position, row, key, reason, only_filter in backup_lines.judged(numbered):
+        set_aside(row, aside)
+        whole += only_filter and not reason
+        place = dict(line=line) if line else dict(note=position)
+        if reason and key:
+            place["id"] = key
         unknown = needs(row) - known if isinstance(row, dict) else set()
         if not reason:
             continue
-        if key in notes:
+        if only_filter:
             filtered.append(dict(place, reason=reason))
         elif unknown and "id" in place and not broken(row):
             later.append(dict(place, unsupported=sorted({plain(n) for n in unknown})[:MOST]))
@@ -198,9 +216,9 @@ def check_backup(path):
     unsupported = sorted({plain(n) for n in extra} | (set() if about else {"the description of the reader in the header"}) | {name for item in later for name in item["unsupported"]})
     if len(unsupported) > MOST:
         unsupported = [*unsupported[:MOST], f"{len(unsupported) - MOST} more"]
-    found = dict(notes=len(rows), can_restore=len(notes) - len(filtered), **(dict(unsupported=unsupported) if unsupported else {}),
+    found = dict(notes=count, can_restore=whole, **(dict(unsupported=unsupported) if unsupported else {}),
                  **(dict(newer_notes=later) if later else {}), **(dict(damaged_notes=wrong) if wrong else {}),
-                 **(dict(refused=filtered) if filtered else {}), **set_aside(rows))
+                 **(dict(refused=filtered) if filtered else {}), **{why: aside[why] for why in ASIDE.values() if why in aside})
     if wrong:
         return damaged("The file is whole, but the named notes in it are broken." + (f" Other notes need more: {newer(given)}" if unsupported else ""), **found)
     if unsupported:
@@ -231,10 +249,11 @@ def broken(row):
     return False
 
 
-def set_aside(rows):
+ASIDE = dict(approved="instructions_to_confirm_again", shared="marks_of_sharing_left_out")
+
+
+def set_aside(row, found):
     """Count what an import leaves out on purpose, so that nobody finds it missing later."""
-    found = {}
-    for name, why in (("approved", "instructions_to_confirm_again"), ("shared", "marks_of_sharing_left_out")):
-        if count := sum(isinstance(r, dict) and name in r for r in rows):
-            found[why] = count
-    return found
+    for name, why in ASIDE.items():
+        if isinstance(row, dict) and name in row:
+            found[why] = found.get(why, 0) + 1
