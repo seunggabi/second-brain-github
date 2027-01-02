@@ -158,6 +158,16 @@ class NowTest(RepositoryTest):
         brain.set_status(empty, "deprecated")
         self.assertEqual((reports.quality("empty")["notes"], reports.quality("empty")["to_review"]), (0, 0))
 
+    def test_quality_forgets_a_project_that_was_left_out_since(self):
+        self.save("one")
+        self.save("two", "hush")
+        self.assertIn("hush", reports.quality()["trend"])
+        path = reports.history_file(store.load().repo)
+        with patch.object(excluded, "project_exclusion", lambda name, *a: (name == "hush",)):
+            for found in (reports.quality("hush"), reports.quality()):
+                self.assertNotIn("hush", str(found))
+                self.assertNotIn("hush", path.read_text("utf-8"))
+
     def test_topics_count_shared_notes_once_and_follow_a_renamed_tag(self):
         a = self.save("one")
         brain.update(a, tags=["roof"])

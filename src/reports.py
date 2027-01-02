@@ -192,7 +192,13 @@ def quality(project=""):
     name, notes = scope(snapshot, project)
     on, path = brain.today(), history_file(snapshot.repo)
     today, items = [], {}
+    past, about = counted(path), brain.about_projects(snapshot)
+    # A project that was left out since an earlier run loses its counts, also under the names that it had before.
+    closed = organize.excluded({name, *about, *(r["project"] for r in past)} - {""}, snapshot)
+    closed |= {other for p in closed for key in ("aliases", "earlier") for other in about.get(p, {}).get(key, ())}
     for p, rows in projects_in(snapshot, name, notes).items():
+        if p in closed:
+            continue
         found = findings(snapshot, rows, notes, on)
         today.append(dict(day=on, project=p, notes=sum(r["status"] != "deprecated" for r in rows), to_review=len(found),
                           **{c: sum(c in reasons for reasons in found.values()) for c in CHECKS}))
@@ -200,7 +206,7 @@ def quality(project=""):
             items[key] = dict(id=key, revision=notes[key]["revision"], project=notes[key]["project"],
                               title=organize.title(notes[key]), reasons=reasons, **store.mark(notes[key]))
     names = {r["project"] for r in today}
-    past = [r for r in counted(path) if (r["day"], r["project"]) not in {(on, p) for p in names}]
+    past = [r for r in past if r["project"] not in closed and (r["day"], r["project"]) not in {(on, p) for p in names}]
     days = sorted({r["day"] for r in past} | {on})[-KEPT_DAYS:]
     rows = [r for r in past + today if r["day"] in days]
     with store.locked(path):
