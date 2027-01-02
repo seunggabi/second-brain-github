@@ -59,9 +59,10 @@ def tree_of(snapshot, commit, paths):
 
 
 def then(row, now):
-    """Show the text that a note had, with the marks of then and now. Text that reads like orders stays out."""
-    return dict(project=row["project"], status=row["status"],
-                text=digest.NOT_SHOWN if digest.waits(row["text"]) else row["text"][:500], **{**store.mark(now), **store.mark(row)})
+    """Show the text that a note had, with the marks of then and now. Text that reads like orders stays out, and a secret that was removed since is masked."""
+    text = dict(text=digest.NOT_SHOWN) if digest.waits(row["text"]) else digest.excerpt(row["text"], 500)
+    return dict(project=digest.excerpt(row["project"], 200)["text"], status=row["status"], **text,
+                **{**store.mark(now), **store.mark(row)})
 
 
 def compare(project, first, second):

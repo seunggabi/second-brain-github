@@ -80,6 +80,21 @@ class CompareTest(RepositoryTest):
         self.assertEqual(found["first"], A)
         self.assertEqual([found[k] for k in ("added", "edited", "moved", "removed")], [[], [], [], []])
 
+    def test_a_secret_that_was_removed_since_is_not_shown_again(self):
+        token = "ghp_" + "a1B2" * 9
+        keys = [self.save("one"), self.save("two")]
+        # The second one stands across the 500th character.
+        for key, text in zip(keys, (f"token {token}", "x " * 245 + token)):
+            # Saving refuses a secret, so the old file is written as it is.
+            self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], text=text))
+            self.github.commits += 1
+        self.at(A)
+        store.mutate(lambda s: (None, {k: dict(s.entries[k], text=f"{k} now") for k in keys}))
+        self.at(B)
+        found = reports.compare("p", A, B)
+        self.assertEqual(self.ids(found, "edited"), set(keys))
+        self.assertNotIn("ghp_", str(found))
+
     def test_old_text_keeps_its_marks_and_orders_stay_out(self):
         theirs, order = self.save("from a friend"), self.save("two")
         row = store.load().entries[theirs]
