@@ -234,6 +234,12 @@ class ActionTest(RepositoryTest):
             for words in (text, f"{name} {text}", f"{name}\n{text}"):
                 with self.subTest(words):
                     self.assertNotIn("offer", self.call("save", 400, text=words, project="a", tags=[], due="", task=False, not_secret=offered))
+        # find says only "random token" for these, but they have a known format behind letters or with another dash.
+        for text in ("my_ghp_" + "a1B2" * 9, "sk\u2011" + "a1B2" * 9, "My_glpat-" + "a1B2" * 4 + "\n" + "c3D4" * 9):
+            with self.subTest(text):
+                refused = self.call("save", 400, text=text, project="a", tags=[], due="", task=False)
+                self.assertIn("random token", refused["error"])
+                self.assertNotIn("offer", refused)
         for more in (dict(tags=[name]), dict(project=name), dict(tags=["password: abcd1234"])):
             with self.subTest(more):
                 self.assertNotIn("offer", self.call("save", 400, **{**dict(text=name, project="a", tags=[], due="", task=False), **more}))

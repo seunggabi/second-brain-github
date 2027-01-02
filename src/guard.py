@@ -143,7 +143,7 @@ def _numbers(text):
             yield match.span()
 
 
-def _spans(name, text):
+def _spans(name, text, patterns=COMPILED):
     """Yield where one kind of secret appears. find and redact both use this, so they cannot disagree."""
     if name == "card or resident number":
         ids = [m.span() for m in ID.finditer(text)]
@@ -154,7 +154,7 @@ def _spans(name, text):
                 yield start, end
         return
     covered = 0
-    for match in COMPILED[name].finditer(text):
+    for match in patterns[name].finditer(text):
         end = match.end()
         # Already hidden. Looking again would read the rest of a long line once per match.
         if end <= covered:
@@ -244,6 +244,22 @@ def find(text):
 def random_tokens(text):
     """Return the parts that were taken for a random token, for the user who wrote the text and nobody else."""
     return list(dict.fromkeys(v[start:end] for v in _views(text) for start, end in _spans(RANDOM, v)))
+
+
+# The same patterns, but a _ or - may stand before the start, as in my_ghp_. find takes that for a random token.
+_START = re.compile(r"\\b(?=\(\?:sk-|bearer|pwd|curl|\(\?:mysql)|\(\?<!\[\\w(/\+)?-\]\)")
+JOINED = {name: re.compile(p if name == RANDOM else _START.sub(lambda m: rf"(?<![a-zA-Z0-9{m[1] or ''}])", p), COMPILED[name].flags)
+          for name, p in PATTERNS.items()}
+# Signs that look like a dash and do not count as one in Unicode.
+DASHES = "\u02d7\u2043\u2212"
+
+
+def name_only(text):
+    """Tell whether an ordinary long name may be all that was found: no token of a known format, also not one behind letters or with other dashes."""
+    if find(text) != [RANDOM]:
+        return False
+    plain = "".join("-" if c in DASHES or unicodedata.category(c) == "Pd" else c for c in text)
+    return not any(next(_spans(name, view, JOINED), None) for view in _views(plain) for name in KINDS if name != RANDOM)
 
 
 def redact(text):

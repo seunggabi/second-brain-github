@@ -664,7 +664,7 @@ def said_no_secret(row, previous):
     Only what an ordinary long name can look like may pass, only in the text, and only when nothing else was found.
     """
     hand, text = HAND.get(), row["text"]
-    if hand is None or WRITER.get() != USER or text == previous.get("text") or guard.find(text) != [guard.RANDOM]:
+    if hand is None or WRITER.get() != USER or text == previous.get("text") or not guard.name_only(text):
         return False
     if any(map(guard.find, written_text(dict(row, text=previous.get("text")), previous))):
         return False
