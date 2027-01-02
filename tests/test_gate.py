@@ -181,7 +181,8 @@ class GateCase(test_digest.DigestCase):
             set_project=dict(project="p", description="new", apply=True), list_tags={}, rename_tag=dict(source="mine", target="new", apply=True),
             check_links={}, set_repeat=dict(id=job, every="weekly", timezone="Asia/Seoul"),
             finish_occurrence=dict(id=k["task"], occurrence=on, action="edit", note="new"), blocked_tasks={},
-            claim_task=dict(id=k["shelf"], action="progress", key="k" * 16, expected_revision=self.revision(k["shelf"]), note="new"))
+            claim_task=dict(id=k["shelf"], action="progress", key="k" * 16, expected_revision=self.revision(k["shelf"]), note="new"),
+            issue_work=dict(repo="a/b", number=5))
 
     def client(self, name, arguments):
         """Call a tool as an AI client does. Return (result, None) or (None, error)."""

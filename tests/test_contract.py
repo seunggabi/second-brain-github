@@ -295,6 +295,8 @@ def normalised(log):
     text = re.sub(r'AI client \\*"mcp\\*"|Program over HTTP', "<program>", text)
     text = re.sub(r'(client\\*": \\*")(mcp|AI client)\b', r"\1<client>", text)
     text = re.sub(r"claim:\w+:[a-z]{16}:(mcp|AI client)\b", "<claim>", text)
+    # A list cuts a long line, and then also the end of the tag.
+    text = re.sub(r"claim:\d{8}T\d{6}Z", "claim:<time>", text)
     text = re.sub(rf'({re.escape(brain.NOTHING_FOUND)})[^"\\]*', r"\1<model>", text)
     return json.loads(text)
 
@@ -707,6 +709,7 @@ class ScenarioTest(TransportContract):
             await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
             shelf = (await server.call("remember", content="Build a shelf", project="ops", task=True))["id"]
             await ok(server, dict(claimed=True, changed=True), "claim_task", id=shelf, action="claim", key="k" * 16, expected_revision=1)
+            await ok(server, dict(tag="issue:acme/shop#12", last_verified=None), "issue_work", repo="Acme/Shop", number=12)
 
             await ok(server, dict(project="ops", applied=True, before={}, after=dict(description="Our servers", aliases=["infra"],
                                                                                      archived=False)),

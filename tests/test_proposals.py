@@ -366,7 +366,7 @@ class EveryToolTest(ProposalTest):
             search_memories={}, recall=dict(query="new"), get=dict(id=new), list_recent={}, history=dict(id=new), list_projects={},
             connections=dict(id=new), brief={}, get_prompt_capsule=dict(kind="core"), digest=dict(project="a"), review_stale={},
             suggest_links=dict(project="a"), suggest_merges=dict(project="a"), review_held={}, identity={}, find_memories=dict(query="new"),
-            list_tags={}, check_links={}, blocked_tasks={}, list_decisions={}, calibration={}, explore_memory={},
+            list_tags={}, check_links={}, blocked_tasks={}, issue_work=dict(repo="a/b", number=5), list_decisions={}, calibration={}, explore_memory={},
             standing_instructions=dict(project="a"))
         self.assertEqual({t.name for t in asyncio.run(brain.server.list_tools())}, set(calls))
         files, proposed, wrote = dict(self.github.files), set(), set()

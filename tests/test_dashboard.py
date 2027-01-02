@@ -53,7 +53,7 @@ NO_PAGE_FIXED = {
                      "brain.review_stale", "brain.search_memories", "brain.suggest_links", "brain.suggest_merges",
                      "decisions.add_standing_instruction", "decisions.approve", "decisions.record_decision",
                      "decisions.set_standing_instruction", "explorer", "organize.check_links", "organize.find_memories",
-                     "tasks.set_repeat", "claims"), "a tool of an AI client"),
+                     "tasks.set_repeat", "claims", "issue_work"), "a tool of an AI client"),
 }
 # Errors of these kinds are caught, and another text is said.
 CAUGHT = {"PermissionError", "Repeated", "broken"}

@@ -2409,6 +2409,7 @@ import decisions  # noqa: E402,F401  registers the decision and standing instruc
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
 import claims  # noqa: E402  registers the claim tool
+import issue_work  # noqa: E402,F401  registers the view of an issue
 
 if __name__ == "__main__":
     import phone

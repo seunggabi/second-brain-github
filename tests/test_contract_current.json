@@ -577,6 +577,24 @@
   },
   "output": null
  },
+ "issue_work": {
+  "input": {
+   "properties": {
+    "number": {
+     "type": "integer"
+    },
+    "repo": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "repo",
+    "number"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "keep": {
   "input": {
    "properties": {

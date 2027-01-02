@@ -179,6 +179,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 - `claim_task` lets one AI client hold a task while it works on it. The claim ends by itself, and another client can then take the task over. An older version keeps the claim as a tag and does not enforce it. (#464)
 - `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
+- `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
 
 ### Changed
 

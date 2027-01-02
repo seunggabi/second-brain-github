@@ -515,7 +515,7 @@ class HiddenEverywhereTest(DigestCase):
             get=[[key], [key, "--revision", "1"]], history=[[key]], list_recent=[[]], list_page=[[]],
             recall=[["zebra"], ["source", "--hops", "2"]], search_memories=[["--query", "zebra"], []],
             explore_memory=[["--query", "zebra"], [], ["--id", key]], connections=[[source]], list_projects=[[]],
-            blocked_tasks=[[]], check_notes=[[]], check_links=[[]], list_tags=[[]], rename_tag=[["capsules", "b"]],
+            blocked_tasks=[[]], issue_work=[["a/b", "5"]], check_notes=[[]], check_links=[[]], list_tags=[[]], rename_tag=[["capsules", "b"]],
             find_memories=[["zebra"], ["status:draft"]],
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]], proposed_links=[["a"]],

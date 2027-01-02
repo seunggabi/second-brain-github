@@ -847,6 +847,22 @@ When comments are left out, the answer says how many and which were copied, unde
 
  Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
+## Your work on an issue
+
+```sh
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification --apply
+.venv/bin/python src/cli.py issue_work OWNER/NAME 123
+```
+
+Attach tasks, decisions and other notes to an issue or pull request with the tag `issue:owner/name#123`. `issue_work` then shows them in every client and on every branch: the last verified step, blockers, open tasks, decisions and the rest.
+
+- The last verified step is your newest note with the tag `verification` that is no draft. It never comes from text by others.
+- A copy made with `github_capture` needs no tag and stands apart under `imported`. Updating the copy, also after the issue was closed or reopened, leaves your own notes as they are.
+- The command asks GitHub nothing about the issue and writes nothing there. It also works when you can no longer open the issue, or when `gh` uses an account that cannot.
+- The same number in another repository is another issue. After a repository was renamed, use `rename_tag`.
+- An older version keeps the tag, and `list_recent --tag` finds the notes with it.
+
 ## Web pages
 
 Save a part of a page that you select in the browser. Make a bookmark with this address:
