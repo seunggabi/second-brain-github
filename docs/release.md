@@ -120,6 +120,52 @@ The commands in the documents name `@latest`, so what counts is which version `l
 | A wrong registry entry | `mcp-publisher status --status deleted --message "REASON" io.github.seunggabi/second-brain-github VERSION` |
 | A user needs the earlier version | `npx second-brain-github@OLD_VERSION` sets the clients back to it. Check the changelog for storage format changes first. |
 
+## Unsigned test archives
+
+**These are not releases.** They let somebody try the program on macOS or Windows with a double-click. Never attach them to a GitHub release. The file names, the start file and its window title say UNSIGNED TEST.
+
+```sh
+node scripts/build_test_archives.js
+cd dist
+shasum -a 256 -c SHA256SUMS
+```
+
+On Windows, compare the output of `Get-FileHash FILE.zip` in PowerShell with `SHA256SUMS`.
+
+- `dist/` gets one ZIP for macOS, one for Windows and `SHA256SUMS`. Git ignores the folder. Two builds on one computer gave the same bytes. Other systems and versions of npm were not compared.
+- Each ZIP holds the files of `npm pack`, a `README.txt` and a start file. The start file checks Node.js and uv, names what is missing, and runs the setup of the package. It downloads nothing by itself. Setup then lets uv download Python and the server packages.
+- macOS and Windows warn about these files, because nobody signed them. That is right. Do not tell people to turn the warning off.
+- `node tests/check_archives.js` unpacks the archive of this system and tries install, upgrade, a failed update, rollback and uninstall in a new home folder, with fakes of GitHub CLI and uv. The older and the newer version in it are the same program with another number. CI runs it on macOS and Windows.
+- On Windows, setup finds only programs that are an `.exe`. Claude Code or Codex installed by npm is not found there, and Claude Desktop is not connected. Recall and capture were not tried.
+
+## Signing and notarization
+
+**Only the owner does this, by hand, and never for the test archives.** It needs paid certificates, and no workflow holds one. None of these steps has been tried for this project.
+
+A ZIP with a start script cannot carry a ticket of Apple, and SignTool is made for programs, installers and some scripts. So a signed release first needs a disk image (`.dmg`) for macOS and an installer (`.msi` or `.exe`) for Windows. This repository builds neither yet.
+
+On macOS, with a **Developer ID Application** certificate of the [Apple Developer Program](https://developer.apple.com/developer-id/):
+
+```sh
+codesign --sign "Developer ID Application: NAME (TEAM_ID)" --timestamp FILE.dmg
+xcrun notarytool store-credentials PROFILE
+xcrun notarytool submit FILE.dmg --keychain-profile PROFILE --wait
+xcrun stapler staple FILE.dmg
+```
+
+Sign every program inside first, with `--options runtime`. Apple describes this in [Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and [Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+
+On Windows, with a code signing certificate and the Windows SDK:
+
+```bat
+signtool sign /a /fd SHA256 /tr TIMESTAMP_SERVER /td SHA256 FILE.msi
+signtool verify /pa FILE.msi
+```
+
+Microsoft describes this in [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool). A signed file can still get a warning from [SmartScreen](https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) while few people have downloaded it.
+
+Write the checksums after signing and stapling, because both change the file.
+
 ## The uv installer
 
 Setup runs the uv installer only if its SHA-256 is the one in `lib/cli.js`. For a new uv version, compare the checksum of the downloaded file with the one that GitHub shows for the release file, and check that Astral's release workflow built it:

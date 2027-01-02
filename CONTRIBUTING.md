@@ -19,7 +19,7 @@ The tests that call `npm pack` may fail with an npm from a version manager that 
 | `src/` | The Python program and its pages. Setup copies these files next to each other, without `src/` |
 | `bin/`, `lib/` | The setup command, in JavaScript |
 | `tests/` | All tests and their recorded data |
-| `benchmarks/`, `scripts/` | Measurements and the check against a real GitHub repository |
+| `benchmarks/`, `scripts/` | Measurements, the check against a real GitHub repository and the unsigned test archives |
 | `docs/` | The guides |
 
 A new file in `src/` also goes into `files` in `package.json`. A test fails without it.
@@ -35,6 +35,6 @@ The job summary of each CI run lists the exact versions.
 | System | Python | What runs |
 | --- | --- | --- |
 | Ubuntu and macOS | 3.11, 3.14 and the default of uv | All tests |
-| Windows Server 2025 | 3.11 and 3.14 | `test_compat`: installed folder, stdio start, create, read, update and delete. Setup is not tested, and Windows is not supported |
+| Windows Server 2025 | 3.11 and 3.14 | `test_compat`: installed folder, stdio start, create, read, update and delete. `check_archives.js`: setup, upgrade, rollback and uninstall with fakes and Cursor only. Windows is not supported |
 
 Completion is tried in bash, zsh, fish and PowerShell where the shell is installed.
