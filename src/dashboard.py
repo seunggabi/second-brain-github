@@ -471,17 +471,96 @@ def graph(data):
         more, edge = more or len(found) > room, found[:room]
         steps.update((k, step) for k in edge)
 
-    def added(source, target, type):
-        change = brain.made(rows[source], target, type)
-        return change["at"] if change else None
     pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
     near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
     for pair in near:
         for end in ("source", "target"):
             steps.setdefault(pair[end]["id"], 1)
     return dict(notes=[dict(id=k, project=rows[k]["project"], step=step, **brain.glimpse(rows[k])) for k, step in steps.items()],
-                links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
                 suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
+
+
+# Notes that one search for a path reaches at most.
+PATH_NOTES = 500
+
+
+def walkable(snapshot):
+    """Return {ID: note} of the notes that a path may pass: those that recall may show, outside excluded projects."""
+    live = brain.live(snapshot)
+    closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
+    return {r["id"]: r for r in live if closed.isdisjoint(brain.projects_of(r))}
+
+
+def path_ends(data):
+    """Return the notes with these words that can be the other end of a path from a note, in any of its projects."""
+    snapshot, start = store.load(), data["id"]
+    brain.pick(snapshot, start)
+    rows = walkable(snapshot)
+    found = dict.fromkeys(r["id"] for project in (brain.projects_of(rows[start]) if start in rows else ())
+                          for r in load(dict(query=data["query"], mode="keyword", project=project, tag=""))["rows"])
+    return dict(rows=[dict(id=k, **brain.glimpse(rows[k])) for k in found if k in rows and k != start])
+
+
+def path(data):
+    """Return a shortest path of links between two notes inside a project that both are in. Links are walked in both directions.
+
+    Only notes that recall may show are walked, so nothing tells of a way through another one. Of equally short paths,
+    the one through the older notes wins, decided from the older end on, so both ends get the same path.
+    """
+    snapshot, start, end = store.load(), data["id"], data["to"]
+    if start == end:
+        raise ValueError("Choose two different memories.")
+    brain.pick(snapshot, start)
+    rows = walkable(snapshot)
+    shared = set(brain.projects_of(rows[start])) & set(brain.projects_of(rows[end])) if start in rows and end in rows else set()
+    if not shared:
+        raise ValueError("Both memories must be in the same project and visible to recall.")
+    age = lambda k: (rows[k]["created_at"], k)
+    # Searched from the older end, whichever was chosen first.
+    first, last = sorted((start, end), key=age)
+    ways = [way_between({k: r for k, r in rows.items() if brain.in_project(r, project)}, first, last, age) for project in sorted(shared)]
+    found = [way for way in ways if way]
+    if not found:
+        return dict(status="limit", limit=PATH_NOTES) if None in ways else dict(status="none")
+    way = min(found, key=lambda way: (len(way), [age(k) for k in way]))
+    if way[0] != start:
+        way.reverse()
+    steps = [{a, b} for a, b in zip(way, way[1:])]
+    links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
+    return dict(status="found",
+                notes=[dict(id=k, project=rows[k]["project"], **brain.glimpse(rows[k])) for k in way],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in links])
+
+
+def way_between(rows, first, last, age):
+    """Return the IDs from first to last, [] when no links join them, or None when the limit stopped the search."""
+    beside = {}
+    for key, row in rows.items():
+        for e in row["links"]:
+            if e["target"] in rows and e["target"] != key:
+                beside.setdefault(key, set()).add(e["target"])
+                beside.setdefault(e["target"], set()).add(key)
+    came, queue = {first: None}, [first]
+    for key in queue:
+        for other in sorted(beside.get(key, ()), key=age):
+            if other in came:
+                continue
+            if other != last and len(came) >= PATH_NOTES:
+                return None
+            came[other] = key
+            if other == last:
+                way = [last]
+                while came[way[-1]]:
+                    way.append(came[way[-1]])
+                return way[::-1]
+            queue.append(other)
+    return []
+
+
+def linked_on(row, target, type):
+    change = brain.made(row, target, type)
+    return change["at"] if change else None
 
 
 def seen(row, expected):
@@ -845,6 +924,8 @@ ACTIONS = dict(
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
+    path=path,
+    path_ends=path_ends,
     save=by_hand(save),
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,

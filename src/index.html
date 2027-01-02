@@ -206,6 +206,9 @@ dialog[open]{animation:enter .22s ease-out}
 .graph .here circle{stroke-width:5}
 .graph text{font-size:18px;text-anchor:middle}
 .graph .node:not(.here){cursor:pointer}
+.graph .saved.on-path,.graph .on-path circle{stroke:var(--green);stroke-width:6}
+.path{list-style:decimal;padding-left:32px}
+.path .item{display:inline;width:auto}
 [data-hint]{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;margin:10px 0;padding:2px 6px 2px 14px;border-left:3px solid var(--green);font-size:15px;color:var(--ink)}
 [data-hint] button{flex:none}
 .map{display:block;width:100%}
@@ -4304,42 +4307,97 @@ const draw = (tag, attributes, ...children) => {
 function graph(note) {
   const depth = el('select', {data:{draft:'graph-steps'}}, options({1:'1 step', 2:'2 steps', 3:'3 steps'}, '2'))
   const own = el('input', {type:'checkbox', value:'on', data:{draft:'graph-own'}}), out = el('div', {role:'status'})
-  let mine
+  let mine, shown, way
+  const draw = () => shown && out.replaceChildren(...connected(note, shown, way))
   const load = async () => {
     if (!box.open) return
     const now = mine = {}
+    shown = null
     out.replaceChildren(el('small', {}, 'Loading…'))
     try {
       const found = await request('graph', {id:note.id, depth:+depth.value, project:own.checked})
-      if (mine === now) out.replaceChildren(...connected(note, found))
+      if (mine === now) { shown = found; draw() }
     } catch (error) { if (mine === now) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', load)) }
   }
   const box = el('details', {data:{fold:'graph'}, ontoggle:load}, el('summary', {}, 'Graph of connections'),
-    el('div', {className:'fields'}, el('label', {}, 'How far', depth), el('label', {className:'check'}, own, 'Only this project')), out)
+    el('div', {className:'fields'}, el('label', {}, 'How far', depth), el('label', {className:'check'}, own, 'Only this project')), out,
+    pathTo(note, found => { if (way !== found) { way = found; draw() } }))
   depth.onchange = own.onchange = load
   return box
 }
 
-function connected(note, {notes, links, suggested, more}) {
+/* A shortest path from this memory to another one of its project. The ordered list stands without the picture. */
+function pathTo(note, mark) {
+  const words = el('input', {type:'search', required:true, data:{draft:'path-words'}}), found = el('ul'), state = el('small', {role:'status'}), out = el('div', {role:'status'})
+  let sought, walked
+  const walk = async to => {
+    const now = walked = {}
+    mark()
+    out.replaceChildren(el('small', {}, 'Looking for a path…'))
+    try {
+      const path = await request('path', {id:note.id, to})
+      if (walked !== now) return
+      out.replaceChildren(...path.status === 'found' ? steps(path) : [el('p', {}, path.status === 'limit'
+        ? `The search stopped at its limit of ${path.limit} memories. There may be a path.`
+        : 'There is no path of links between these memories that you can see.')])
+      if (path.status === 'found') mark(path)
+    } catch (error) { if (walked === now) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  }
+  const steps = ({notes, links}) => {
+    const number = Object.fromEntries(notes.map((n, i) => [n.id, i + 1]))
+    return [el('p', {}, `Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown, read from the older end.`),
+      el('ol', {className:'path'}, notes.map((n, i) => el('li', {}, i ? item(n) : el('span', {}, 'This memory'),
+        links.filter(l => i && [number[l.source], number[l.target]].sort((a, b) => a - b).join() === `${i},${i + 1}`)
+          .map(l => el('small', {}, ` · Link: number ${number[l.source]}, “${LINKS[l.type]?.[0] || l.type}”, number ${number[l.target]}`)))))]
+  }
+  const form = el('form', {onsubmit:async event => {
+    event.preventDefault()
+    const now = sought = {}
+    found.replaceChildren()
+    state.textContent = 'Searching…'
+    try {
+      const {rows:others} = await request('path_ends', {id:note.id, query:words.value})
+      if (sought !== now) return
+      state.textContent = others.length ? '' : 'No other memory has these words.'
+      grow(found, others, r => {
+        const choose = button('Path to this', () => walk(r.id))
+        choose.setAttribute('aria-label', `Path to this: ${shorten(r.text.split('\n')[0], 60)}`)
+        return el('li', {}, el('p', {}, shorten(r.text, 160)), choose)
+      }, 5)
+    } catch (error) { if (sought === now) state.textContent = sentence(error) }
+  }}, el('label', {}, 'Find the other end by its words', words), el('button', {}, 'Search for the other end'))
+  return el('details', {data:{fold:'path'}}, el('summary', {}, 'Path to another memory'), form, state, found, out)
+}
+
+function connected(note, {notes, links, suggested, more}, path) {
+  const near = notes.length
+  // The picture also takes the notes and links of the path, each after as many steps as it is from this one.
+  const on = new Set(path?.notes.map(n => n.id)), key = l => `${l.source} ${l.target} ${l.type}`, marked = new Set(path?.links.map(key))
+  if (path) {
+    const had = new Set(notes.map(n => n.id)), drawn = new Set(links.map(key))
+    notes = [...notes, ...path.notes.map((n, step) => ({...n, step})).filter(n => !had.has(n.id))]
+    links = [...links, ...path.links.filter(l => !drawn.has(key(l)))]
+  }
   if (notes.length < 2) return [el('p', {}, 'Nothing is connected to this memory.')]
   const at = {}, number = {}, rings = Math.max(...notes.map(n => n.step)), size = 150 + 170 * rings, by = Object.fromEntries(notes.map(n => [n.id, n]))
   for (let step = 0; step <= rings; step++) notes.filter(n => n.step === step).forEach((n, i, ring) => {
     const turn = 2 * Math.PI * (i + step / 3) / ring.length
     at[n.id] = [size + 170 * step * Math.cos(turn), size + 170 * step * Math.sin(turn)]
   })
-  notes.forEach((n, i) => { number[n.id] = i + 1 })
+  // The notes of the path come first, so that the picture and the ordered list give them the same numbers.
+  ;(path ? [...path.notes, ...notes.filter(n => !on.has(n.id))] : notes).forEach((n, i) => { number[n.id] = i + 1 })
   const line = (l, kind) => {
     const [x, y] = at[l.source], [u, v] = at[l.target], p = (x + u) / 2 + (y - v) / 4, q = (y + v) / 2 + (u - x) / 4
     // Bent to one side, so that a link back and a link past another note stay apart.
     const near = (a, b) => { const cut = 24 / (Math.hypot(p - a, q - b) || 1); return `${a + (p - a) * cut} ${b + (q - b) * cut}` }
-    return draw('path', {class:kind, d:`M${near(x, y)}Q${p} ${q} ${near(u, v)}`, ...(kind === 'saved' ? {'marker-end':'url(#arrow)'} : {})},
+    return draw('path', {class:marked.has(key(l)) && kind === 'saved' ? 'saved on-path' : kind, d:`M${near(x, y)}Q${p} ${q} ${near(u, v)}`, ...(kind === 'saved' ? {'marker-end':'url(#arrow)'} : {})},
       draw('title', {}, kind === 'saved' ? LINKS[l.type]?.[0] || l.type : 'Suggested'))
   }
   const picture = draw('svg', {viewBox:`0 0 ${2 * size} ${2 * size}`, class:'graph', role:'img', 'aria-label':`${notes.length} connected memories. The list below says the same.`},
     draw('defs', {}, draw('marker', {id:'arrow', viewBox:'0 0 10 10', refX:9, refY:5, markerWidth:9, markerHeight:9, orient:'auto'}, draw('path', {d:'M0 0L10 5L0 10z'}))),
     suggested.map(l => line(l, 'suggested')), links.map(l => line(l, 'saved')),
     notes.map(n => {
-      const [x, y] = at[n.id], node = draw('g', {class:n.id === note.id ? 'node here' : 'node'}, draw('circle', {cx:x, cy:y, r:20}),
+      const [x, y] = at[n.id], node = draw('g', {class:(n.id === note.id ? 'node here' : 'node') + (on.has(n.id) ? ' on-path' : '')}, draw('circle', {cx:x, cy:y, r:20}),
         draw('text', {x, y:y + 6}, String(number[n.id])), draw('text', {class:'name', x, y:y + 42}, shorten(n.text.split('\n')[0], 18)), draw('title', {}, n.text))
       if (n.id !== note.id) node.onclick = () => settled() && view(n.id)
       return node
@@ -4349,7 +4407,7 @@ function connected(note, {notes, links, suggested, more}) {
     links.map(l => el('li', {}, name(l.source), el('strong', {}, ` ${LINKS[l.type]?.[0] || l.type}: `), name(l.target),
       el('small', {}, l.added ? ` · linked ${show(l.added)}` : ' · no date of the link is known'))),
     suggested.map(l => el('li', {}, name(l.source), el('strong', {}, ' Suggested, not saved: '), name(l.target), el('small', {}, ` · both have the words ${l.words.join(', ')}`)))),
-    more && el('p', {}, `Only the nearest ${notes.length} memories are shown.`)].filter(Boolean)
+    more && el('p', {}, `Only the nearest ${near} memories are shown.`)].filter(Boolean)
 }
 
 /* Compare two lists. Returns runs of [same, items of a, items of b]. */

@@ -14,6 +14,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- **Path to another memory** in the graph of a note shows a shortest path of links to another memory of its project, in the picture and as a list with the type and direction of each link.
 - `recall` brings a second standing instruction of the same project that fits, as `more_instructions`. `standing_instruction` stays the best one.
 - `calibration` and the Decisions view say in one sentence whether you were right as often as you expected, with the Brier score and the tags that stand out. Below 10 decisions they only say how many there are.
 - **Show formatted** ends an address before the punctuation or the Korean particle behind it, and keeps brackets in it, as in `https://en.wikipedia.org/wiki/Foo_(bar)`.
