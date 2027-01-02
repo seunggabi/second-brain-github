@@ -701,7 +701,7 @@ Say whether a result helped. The vote stays on this computer with the note ID an
 
 Searches use the votes only after you turn on the setting `rank_by_votes`. It is off by default. Then `search_memories`, `recall` and the dashboard search order their results as follows:
 
-- A vote counts only for the same query (case and spacing do not matter), the same repository and the same GitHub account.
+- A vote counts only for the same query (case and spacing do not matter), the same repository and the same GitHub account. Accounts are told apart only by `BRAIN_GH_USER`, which a profile sets. Without it, all accounts that use this computer and this repository share their votes.
 - A useful result moves up to 3 places up, an irrelevant one up to 3 places down. With opposite votes around, no result ends more than 6 places from where it was.
 - The order changes after the results are chosen, so a vote never adds or removes one. A note whose ID is the query stays first. `vote_preview` orders 20 results, so a search with a smaller limit can begin with other notes than the preview.
 - A `recall` question that names days keeps its order.
