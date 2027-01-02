@@ -4,5 +4,6 @@ memories.json
 .env*
 node_modules/
 *.tgz
+dist/
 .omc/
 .claude/logs/
