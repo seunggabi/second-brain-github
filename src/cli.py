@@ -192,8 +192,9 @@ def build_parser(tools):
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
-    sub = command("calendar_import", "Save events of a calendar file (.ics) as notes. Writes only with --apply.")
-    sub.add_argument("path")
+    sub = command("calendar_import", "Save events of a calendar file (.ics), or of a calendar with a private address, as notes. Writes only with --apply or after a yes.")
+    sub.add_argument("path", nargs="?")
+    sub.add_argument("--address", action="store_true", help="ask at this terminal for the private address of a calendar, in place of a file")
     sub.add_argument("--project", default="default")
     sub.add_argument("--days", type=int, default=60, help="how many coming days")
     sub.add_argument("--past", type=int, default=7, help="how many past days")
@@ -380,6 +381,24 @@ def show_activity(since, operation, result, redact, keep_days):
     return [{k: len(v) if redact and k == "ids" else v for k, v in r.items()} for r in rows]
 
 
+def import_from_address(arguments):
+    """Ask for the address once. What a yes writes is the calendar that the preview showed, not a later one."""
+    data = calendar_import.download(calendar_import.ask_address())
+    print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
+    result = calendar_import.import_calendar(**arguments, data=data)
+    if arguments["apply"] or not any(result[k] for k in ("new", "updated", "trashed")):
+        return result
+    # The report goes to the standard output once, so the preview and the question go beside it.
+    print(render(result), end="\n\nType yes to write it: ", file=sys.stderr, flush=True)
+    try:
+        answer = input()
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "yes":
+        return dict(applied=False, summary="Nothing was changed.")
+    return calendar_import.import_calendar(**dict(arguments, apply=True), data=data)
+
+
 def run(name, arguments, confirmed):
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
@@ -435,6 +454,13 @@ def run(name, arguments, confirmed):
                                    "Pass --yes to delete the memory.")
     if name not in ("settle_held", "proposed_links", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "calendar_import", "import", "rollback", "obsidian", "notion"):
         return call(name, arguments)
+    if name == "calendar_import":
+        if arguments.pop("address"):
+            if arguments["path"] is not None:
+                raise ValueError("--address takes no value and no file. It asks for the address, which would otherwise stay in the history of your shell.")
+            return import_from_address(arguments)
+        if arguments["path"] is None:
+            raise ValueError("Enter the calendar file, or --address.")
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
