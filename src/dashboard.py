@@ -484,7 +484,7 @@ PATH_NOTES = 500
 
 
 def path(data):
-    """Return a shortest path of links between two notes of one project. Links are walked in both directions.
+    """Return a shortest path of links between two notes inside a project that both are in. Links are walked in both directions.
 
     Only notes that recall may show are walked, so nothing tells of a way through another one. Of equally short paths,
     the one through the older notes wins, decided from the older end on, so both ends get the same path.
@@ -492,42 +492,53 @@ def path(data):
     snapshot, start, end = store.load(), data["id"], data["to"]
     if start == end:
         raise ValueError("Choose two different memories.")
-    project = brain.pick(snapshot, start)["project"]
+    brain.pick(snapshot, start)
     live = brain.live(snapshot)
     closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
-    rows = {r["id"]: r for r in live if brain.in_project(r, project) and closed.isdisjoint(brain.projects_of(r))}
-    if start not in rows or end not in rows:
+    rows = {r["id"]: r for r in live if closed.isdisjoint(brain.projects_of(r))}
+    shared = set(brain.projects_of(rows[start])) & set(brain.projects_of(rows[end])) if start in rows and end in rows else set()
+    if not shared:
         raise ValueError("Both memories must be in the same project and visible to recall.")
+    age = lambda k: (rows[k]["created_at"], k)
+    # Searched from the older end, whichever was chosen first.
+    first, last = sorted((start, end), key=age)
+    ways = [way_between({k: r for k, r in rows.items() if brain.in_project(r, project)}, first, last, age) for project in sorted(shared)]
+    found = [way for way in ways if way]
+    if not found:
+        return dict(status="limit", limit=PATH_NOTES) if None in ways else dict(status="none")
+    way = min(found, key=lambda way: (len(way), [age(k) for k in way]))
+    if way[0] != start:
+        way.reverse()
+    steps = [{a, b} for a, b in zip(way, way[1:])]
+    links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
+    return dict(status="found",
+                notes=[dict(id=k, project=rows[k]["project"], **brain.glimpse(rows[k])) for k in way],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in links])
+
+
+def way_between(rows, first, last, age):
+    """Return the IDs from first to last, [] when no links join them, or None when the limit stopped the search."""
     beside = {}
     for key, row in rows.items():
         for e in row["links"]:
             if e["target"] in rows and e["target"] != key:
                 beside.setdefault(key, set()).add(e["target"])
                 beside.setdefault(e["target"], set()).add(key)
-    age = lambda k: (rows[k]["created_at"], k)
-    # Searched from the older end, whichever was chosen first.
-    first, last = sorted((start, end), key=age)
     came, queue = {first: None}, [first]
     for key in queue:
         for other in sorted(beside.get(key, ()), key=age):
             if other in came:
                 continue
             if other != last and len(came) >= PATH_NOTES:
-                return dict(status="limit", limit=PATH_NOTES)
+                return None
             came[other] = key
             if other == last:
                 way = [last]
                 while came[way[-1]]:
                     way.append(came[way[-1]])
-                if way[-1] == start:
-                    way.reverse()
-                steps = [{a, b} for a, b in zip(way, way[1:])]
-                links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
-                return dict(status="found",
-                            notes=[dict(id=k, project=rows[k]["project"], **brain.glimpse(rows[k])) for k in way],
-                            links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in links])
+                return way[::-1]
             queue.append(other)
-    return dict(status="none")
+    return []
 
 
 def linked_on(row, target, type):

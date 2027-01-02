@@ -207,6 +207,7 @@ dialog[open]{animation:enter .22s ease-out}
 .graph text{font-size:18px;text-anchor:middle}
 .graph .node:not(.here){cursor:pointer}
 .graph .saved.on-path,.graph .on-path circle{stroke:var(--green);stroke-width:6}
+.path{list-style:decimal;padding-left:32px}
 .path .item{display:inline;width:auto}
 [data-hint]{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;margin:10px 0;padding:2px 6px 2px 14px;border-left:3px solid var(--green);font-size:15px;color:var(--ink)}
 [data-hint] button{flex:none}
@@ -4354,11 +4355,17 @@ function pathTo(note, mark) {
     found.replaceChildren()
     state.textContent = 'Searching…'
     try {
-      const {rows} = await request('load', {query:words.value, mode:'keyword', project:note.project, tag:''})
+      // A memory can be in more than one project, and the other end in any of them.
+      const projects = [note.project, ...(note.tags || []).filter(t => t.startsWith('in-project:')).map(t => t.slice(11))]
+      const answers = await Promise.all(projects.map(project => request('load', {query:words.value, mode:'keyword', project, tag:''})))
       if (sought !== now) return
-      const others = rows.filter(r => r.id !== note.id && !r.hidden_from_recall)
+      const others = [...new Map(answers.flatMap(a => a.rows).map(r => [r.id, r])).values()].filter(r => r.id !== note.id && !r.hidden_from_recall)
       state.textContent = others.length ? '' : 'No other memory has these words.'
-      grow(found, others, r => el('li', {}, el('p', {}, shorten(r.text, 160)), button('Path to this', () => walk(r.id))), 5)
+      grow(found, others, r => {
+        const choose = button('Path to this', () => walk(r.id))
+        choose.setAttribute('aria-label', `Path to this: ${shorten(r.text.split('\n')[0], 60)}`)
+        return el('li', {}, el('p', {}, shorten(r.text, 160)), choose)
+      }, 5)
     } catch (error) { if (sought === now) state.textContent = sentence(error) }
   }}, el('label', {}, 'Find the other end by its words', words), el('button', {}, 'Search for the other end'))
   return el('details', {data:{fold:'path'}}, el('summary', {}, 'Path to another memory'), form, state, found, out)
@@ -4379,7 +4386,8 @@ function connected(note, {notes, links, suggested, more}, path) {
     const turn = 2 * Math.PI * (i + step / 3) / ring.length
     at[n.id] = [size + 170 * step * Math.cos(turn), size + 170 * step * Math.sin(turn)]
   })
-  notes.forEach((n, i) => { number[n.id] = i + 1 })
+  // The notes of the path come first, so that the picture and the ordered list give them the same numbers.
+  ;(path ? [...path.notes, ...notes.filter(n => !on.has(n.id))] : notes).forEach((n, i) => { number[n.id] = i + 1 })
   const line = (l, kind) => {
     const [x, y] = at[l.source], [u, v] = at[l.target], p = (x + u) / 2 + (y - v) / 4, q = (y + v) / 2 + (u - x) / 4
     // Bent to one side, so that a link back and a link past another note stay apart.

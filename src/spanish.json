@@ -768,6 +768,7 @@
   "'Find the other end by its words'": "'Busca el otro extremo por sus palabras'",
   "'Search for the other end'": "'Buscar el otro extremo'",
   "'Path to this'": "'Camino hasta este'",
+  "`Path to this: ${shorten(r.text.split('\\n')[0], 60)}`": "`Camino hasta este: ${shorten(r.text.split('\\n')[0], 60)}`",
   "'Looking for a path…'": "'Buscando un camino…'",
   "`The search stopped at its limit of ${path.limit} memories. There may be a path.`": "`La búsqueda se detuvo en su límite de ${path.limit} recuerdos. Puede que haya un camino.`",
   "'There is no path of links between these memories that you can see.'": "'Entre estos recuerdos no hay ningún camino de enlaces que puedas ver.'",

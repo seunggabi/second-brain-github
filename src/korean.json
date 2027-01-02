@@ -768,6 +768,7 @@
   "'Find the other end by its words'": "'경로의 끝이 될 기억을 단어로 찾기'",
   "'Search for the other end'": "'끝이 될 기억 검색'",
   "'Path to this'": "'이 기억까지의 경로'",
+  "`Path to this: ${shorten(r.text.split('\\n')[0], 60)}`": "`이 기억까지의 경로: ${shorten(r.text.split('\\n')[0], 60)}`",
   "'Looking for a path…'": "'경로를 찾는 중…'",
   "`The search stopped at its limit of ${path.limit} memories. There may be a path.`": "`기억 ${path.limit}개의 한도에서 검색을 멈췄습니다. 경로가 있을 수도 있습니다.`",
   "'There is no path of links between these memories that you can see.'": "'이 두 기억 사이에는 볼 수 있는 연결 경로가 없습니다.'",

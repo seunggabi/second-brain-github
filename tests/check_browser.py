@@ -3478,6 +3478,8 @@ def graph(page):
 
 def graph_path(page):
     """Two notes of a project, the path between them as a marked picture and as a list, by the keyboard and at 320 px."""
+    import organize
+    brain.remember("Another lane", "lanes")
     keys = [brain.remember(t, "roads")["id"] for t in ("Start <b>x</b>", "Middle", "Finish line", "Lonely island")]
     brain.link(keys[0], keys[1], "caused_by")
     brain.link(keys[2], keys[1], "follows")
@@ -3489,10 +3491,14 @@ def graph_path(page):
     words = page.get_by_label("Find the other end by its words")
     words.fill("Finish")
     words.press("Enter")
-    page.get_by_role("button", name="Path to this").focus()
+    page.get_by_role("button", name="Path to this: Finish line").focus()
     page.keyboard.press("Enter")
     steps = page.get_by_role("list").filter(has_text="number").locator("li")
     expect(steps).to_have_count(3)
+    assert page.locator("#sheet ol.path").evaluate("e => getComputedStyle(e).listStyleType") == "decimal"
+    # The picture gives each note of the path the number that it has in the list.
+    for number, text in enumerate(("Start", "Middle", "Finish line"), 1):
+        expect(page.locator("#sheet svg .node").filter(has_text=text).locator("text").first).to_have_text(str(number))
     expect(steps.nth(1)).to_contain_text("number 1, “Caused by”, number 2")
     expect(steps.nth(2)).to_contain_text("number 3, “Follows”, number 2")
     expect(page.locator("#sheet svg path.on-path")).to_have_count(2)
@@ -3504,6 +3510,15 @@ def graph_path(page):
     expect(page.get_by_text("There is no path of links between these memories that you can see.")).to_be_visible()
     expect(page.locator("#sheet svg path.on-path")).to_have_count(0)
     steps.nth(0).wait_for(state="detached")
+    organize.bulk_edit([keys[2]], add_projects=["lanes"], apply=True)
+    page.reload()
+    open_note(page, "Finish line")
+    page.get_by_text("Graph of connections").click()
+    page.get_by_text("Path to another memory").click()
+    words.fill("Start")
+    words.press("Enter")
+    page.get_by_role("button", name="Path to this: Start").click()
+    expect(steps).to_have_count(3)
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.

@@ -914,6 +914,26 @@ class ActionTest(RepositoryTest):
             for answer in (path(key, 400), self.call("path", 410 if key == secret else 400, id=key, to=end)):
                 self.assertNotIn(key, json.dumps(answer))
         path(start, 400)
+        # In two projects: a path inside any shared one, the same from both ends.
+        here, there = self.save("here", "c"), self.save("there", "c")
+        both = self.save("both", "d")
+        brain.link(here, both, "follows")
+        brain.link(both, there, "follows")
+        organize.bulk_edit([both, there], add_projects=["c", "d"], apply=True)
+        across = self.call("path", id=here, to=both)
+        self.assertEqual(ids(across), [here, both])
+        self.assertEqual(ids(self.call("path", id=both, to=here)), [both, here])
+        self.assertEqual(ids(self.call("path", id=there, to=both)), [there, both])
+        # A shared project that is excluded answers like no shared project.
+        unshared = self.call("path", 400, id=here, to=start)
+        one, two = self.save("one", "e"), self.save("two", "f")
+        self.save("the shared project exists", "g")
+        organize.bulk_edit([one, two], add_projects=["g"], apply=True)
+        brain.link(one, two, "follows")
+        self.assertEqual(ids(self.call("path", id=one, to=two)), [one, two])
+        excluded.configure(exclude="g")
+        self.addCleanup(excluded.configure, include="g")
+        self.assertEqual(self.call("path", 400, id=one, to=two), unshared)
         with patch.object(dashboard, "PATH_NOTES", 2):
             self.assertEqual(path(end), dict(status="limit", limit=2))
             self.assertEqual(ids(path(x)), [start, x])
