@@ -437,6 +437,8 @@ def review(number, seen="", allow=()):
     if not found:
         raise ValueError("No open issue with this number waits for the import.")
     issue = store.graphql(ISSUE, id=found)["node"]
+    if not issue or issue["state"] != "OPEN":
+        raise ValueError("No open issue with this number waits for the import.")
     try:
         (written, name, tags, due), marked = parsed(issue)
         others = by_others(issue, me) or marked
@@ -454,6 +456,8 @@ def review(number, seen="", allow=()):
                              "for review or is left out.")
         if row.get("source_checksum") == check or holds(row, written, name, tags, due):
             raise ValueError("The note has nothing to take from this issue. The next import closes it.")
+        if sync.trusted(row):
+            raise ValueError(f"Note {key} is one that you confirmed or approved, so text from outside does not replace it.")
         if edited_here(row):
             raise ValueError(f"Note {key} was changed here, so it is not overwritten. Make the change in the note, "
                              "or write a new issue for it.")
@@ -470,7 +474,7 @@ def review(number, seen="", allow=()):
         moved = name and name.casefold() != row["project"].casefold()
         return dict(issue=number, id=key, current=row["text"], newer=digests.NOT_SHOWN if hidden else text,
                     new_tags=[digests.NOT_SHOWN if others and digests.waits(t) else t for t in sorted(set(tags) - set(row["tags"]))], **day, **(dict(project_stays=row["project"]) if moved else {}),
-                    from_others=others, saved=False, seen=shown)
+                    **(dict(from_others=store.FROM_OTHERS) if others or store.from_others(row) else {}), saved=False, seen=shown)
 
     def change(snapshot):
         row = current(snapshot)
@@ -505,6 +509,8 @@ def command(on=False, off=False, allow=None, update=0, seen=""):
     """Import now, or only change the settings when one is given. The logins replace the earlier ones."""
     if update:
         return review(update, seen, settings()["allow"])
+    if seen:
+        raise ValueError("Pass --seen only with --update.")
     if not (on or off or allow is not None):
         return import_notes(settings()["allow"])
     # Two programs that change different settings at once must keep both.

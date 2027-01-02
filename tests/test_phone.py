@@ -478,6 +478,15 @@ class LateEditTest(PhoneTest):
         phone.import_notes()
         self.assertEqual((issue["state"], len(self.notes()), sum("--update" in c for c in self.said(issue))), ("OPEN", 1, 1))
 
+    def test_an_edit_after_a_run_that_did_not_close_is_offered_by_another_computer(self):
+        issue = self.issue()
+        self.cut = ("closeIssue", "before")
+        phone.import_notes()
+        issue["body"] = body(text="Buy blue paint")
+        with patch.object(phone, "closing_path", lambda: phone.settings_path().with_suffix(".other")):
+            phone.import_notes()
+        self.assertEqual((issue["state"], len(self.notes()), phone.command(update=1)["newer"]), ("OPEN", 1, "Buy blue paint"))
+
     def test_an_unchanged_issue_stays_closed_and_labels_and_comments_do_not_count(self):
         issue = self.issue()
         phone.import_notes()
@@ -495,7 +504,10 @@ class LateEditTest(PhoneTest):
         issue["body"] = body(text=ORDERS)
         issue["userContentEdits"] = dict(totalCount=1, nodes=[dict(editor=dict(__typename="User", login="stranger"))])
         shown = phone.command(update=1)
-        self.assertEqual((shown["newer"], shown["from_others"]), ("[withheld]", True))
+        self.assertEqual((shown["newer"], bool(shown["from_others"])), ("[withheld]", True))
+        brain.set_status(note["id"], "canonical")
+        self.assertRaisesRegex(ValueError, "confirmed", phone.command, update=1)
+        brain.set_status(note["id"], "active")
         brain.update(note["id"], "Buy green paint")
         self.assertRaisesRegex(ValueError, "changed here", phone.command, update=1, seen=shown["seen"])
         self.assertEqual(self.notes()[0]["text"], "Buy green paint")
