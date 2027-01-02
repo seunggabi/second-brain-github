@@ -1,4 +1,5 @@
 import ast
+import asyncio
 import contextlib
 import contextvars
 import io
@@ -150,6 +151,7 @@ class ActionTest(RepositoryTest):
         hooks = patch("profiles.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
         hooks.start()
         self.addCleanup(hooks.stop)
+        self.addCleanup(dashboard.OFFERS.clear)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
@@ -193,6 +195,124 @@ class ActionTest(RepositoryTest):
                     due=note.get("due", ""), status=note["status"], task=note.get("task"),
                     expected={k: note[k] for k in ("revision", "text", "project")})
         return self.call("edit", expect, **{**data, **fields})
+
+    def test_the_user_can_say_once_that_a_long_name_is_no_secret(self):
+        name, other = "Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden-Club-Autumn-Meeting-2026-Final-Notes"
+        new = lambda expect=200, text=name, **more: self.call("save", expect, **{**dict(text=text, project="a", tags=[], due="", task=False), **more})
+        refused = new(400)
+        self.assertEqual((refused["kind"], refused["offer"]["parts"]), ("invalid", [name]))
+        self.assertNotIn(name, refused["error"])
+        # Another text, another note, another action or a key of nobody: each is refused, and a key works for one try only.
+        for more in (dict(text=other), dict(text=name + " more"), dict(project="b"), dict(tags=["x"])):
+            key = new(400)["offer"]["key"]
+            with self.subTest(more):
+                self.assertIn("offer", new(400, **more, not_secret=key))
+                new(400, not_secret=key)
+        for key in ("", "x", None, True, [refused["offer"]["key"]], {}):
+            new(400, not_secret=key)
+        self.assertEqual(self.load()["rows"], [])
+        made = new(not_secret=refused["offer"]["key"])["id"]
+        self.assertEqual([r["text"] for r in self.load()["rows"]], [name])
+        # It opened nothing: not for the same words elsewhere, not with the old key, and not for a change of this note.
+        new(400, project="b")
+        new(400, project="b", not_secret=refused["offer"]["key"])
+        again = self.call("append", 400, id=made, text="more")
+        self.call("append", 400, id=made, text="other", not_secret=again["offer"]["key"])
+        again = self.call("append", 400, id=made, text="more", operation="one")
+        self.call("append", id=made, text="more", operation="two", not_secret=again["offer"]["key"])
+        note = self.call("detail", id=made)["note"]
+        self.assertTrue(note["text"].endswith("more"))
+        key = self.edit(note, 400, text=other)["offer"]["key"]
+        self.edit(note, text=other, not_secret=key)
+        # What stays as it is needs no answer.
+        note = self.call("detail", id=made)["note"]
+        self.assertEqual(self.edit(note, tags=["kept"])["text"], other)
+
+    def test_only_the_text_and_only_a_random_token_is_offered(self):
+        name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        offered = self.call("save", 400, text=name, project="a", tags=[], due="", task=False)["offer"]["key"]
+        for text in ("card 4111 1111 1111 1111", "ghp_" + "a1B2" * 9, "password: abcd1234", "-----BEGIN PRIVATE KEY-----", "AKIA" + "ABCD" * 4, "eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcdefgh1234"):
+            for words in (text, f"{name} {text}", f"{name}\n{text}"):
+                with self.subTest(words):
+                    self.assertNotIn("offer", self.call("save", 400, text=words, project="a", tags=[], due="", task=False, not_secret=offered))
+        # find says only "random token" for these, but they have a known format behind letters or with another dash.
+        for text in ("my_ghp_" + "a1B2" * 9, "sk\u2011" + "a1B2" * 9, "My_glpat-" + "a1B2" * 4 + "\n" + "c3D4" * 9):
+            with self.subTest(text):
+                refused = self.call("save", 400, text=text, project="a", tags=[], due="", task=False)
+                self.assertIn("random token", refused["error"])
+                self.assertNotIn("offer", refused)
+        for more in (dict(tags=[name]), dict(project=name), dict(tags=["password: abcd1234"])):
+            with self.subTest(more):
+                self.assertNotIn("offer", self.call("save", 400, **{**dict(text=name, project="a", tags=[], due="", task=False), **more}))
+        self.assertEqual(self.load()["rows"], [])
+
+    def test_a_note_that_changed_since_the_refusal_is_asked_about_again(self):
+        """What would be written is then another text than the one that was refused."""
+        key, name = self.save("walk"), "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        offer = self.call("append", 400, id=key, text=name)["offer"]
+        brain.append(key, "from another device")
+        later = self.call("append", 400, id=key, text=name, not_secret=offer["key"])["offer"]
+        self.call("append", id=key, text=name, not_secret=later["key"])
+        self.assertIn(name, store.load().entries[key]["text"])
+
+    def test_a_note_with_such_a_name_can_be_used_but_not_written_again(self):
+        """docs: another change of its text asks again, an undo that brings it back is refused, and so is its import."""
+        given = dict(text="Garden-Club-Spring-Meeting-2026-Final-Notes", project="a", tags=[], due="", task=False)
+        key = self.call("save", **given, not_secret=self.call("save", 400, **given)["offer"]["key"])["id"]
+        brain.update(key, tags=["kept"])
+        brain.forget(key)
+        brain.undo(key)
+        brain.update(key, content="short")
+        with self.assertRaisesRegex(ValueError, "random token"):
+            brain.undo(key)
+        # The page says how to put it back, and an AI client gets the words of every refusal.
+        said = self.call("undo", 400, id=key, expected=store.load().entries[key]["revision"])
+        self.assertNotIn("offer", said)
+        self.assertIn("choose Edit and save it there", said["error"])
+        with self.assertRaises(Exception) as error:
+            asyncio.run(brain.server.call_tool("undo", dict(id=key)))
+        self.assertTrue(str(error.exception).endswith("Not saved: this looks like it contains a random token. Remove it first. Git history would keep it permanently."))
+        made = self.call("export")
+        self.assertEqual((made["count"], [r["id"] for r in made["refused"]]), (1, [key]))
+
+    def test_a_decision_takes_such_a_name_in_its_review_and_its_outcome(self):
+        name, more = "Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden-Club-Autumn-Meeting-2026-Final-Notes"
+        key = brain.decisions.record_decision("It rains", 60, "2030-01-01", "p")["id"]
+        row = lambda: store.load().entries[key]
+        given = dict(id=key, days=3, notes=name, since=row()["text"])
+        offer = self.call("review", 400, **given)["offer"]
+        self.assertIn("offer", self.call("review", 400, **{**given, "notes": more}, not_secret=offer["key"]))
+        self.call("review", **given, not_secret=self.call("review", 400, **given)["offer"]["key"])
+        self.assertIn(name, row()["text"])
+        given = dict(id=key, outcome="right", notes=more, since=row()["text"], expected={k: row()[k] for k in ("revision", "text", "project")})
+        offer = self.call("resolve", 400, **given)["offer"]
+        # The name that the note holds already is in the text that would be written, so it is asked about too.
+        self.assertEqual(offer["parts"], [name, more])
+        self.call("resolve", **given, not_secret=offer["key"])
+        self.assertIn(more, row()["text"])
+        now = dict(given, since=row()["text"], expected={k: row()[k] for k in ("revision", "text", "project")})
+        self.assertNotIn("offer", self.call("resolve", 400, **{**now, "notes": "password: abcd1234"}))
+
+    def test_a_note_on_a_digest_takes_such_a_name(self):
+        source, name = brain.remember("The roof is done.", "p")["id"], "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        found = brain.digest("p")
+        key = brain.save_digest("p", "The roof is done.", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+        given = dict(id=key, claim="The roof is done.", source=source, kind="Correction", note=name)
+        self.call("annotate", **given, not_secret=self.call("annotate", 400, **given)["offer"]["key"])
+        self.assertIn(name, store.load().entries[key]["text"])
+
+    def test_the_answer_about_a_name_needs_the_secret_of_the_page_and_is_kept_nowhere(self):
+        name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        given = dict(action="save", text=name, project="a", tags=[], due="", task=False)
+        offer = self.client.post("/api", json=given).json()["offer"]
+        for headers in ({"x-brain-token": "wrong"}, {"origin": "http://example.org"}):
+            self.assertIn(self.client.post("/api", json=dict(given, not_secret=offer["key"]), headers=headers).status_code, (401, 403))
+        self.assertEqual(self.load()["rows"], [])
+        for file in Path(os.environ["BRAIN_CACHE_DIR"]).rglob("*"):
+            if file.is_file():
+                self.assertNotIn(name, file.read_text("utf-8", "replace"), file)
+                self.assertNotIn(offer["key"], file.read_text("utf-8", "replace"), file)
+        self.assertNotIn(name, repr(dashboard.OFFERS))
 
     def said(self, key, name, text="ok", was="walk"):
         """Ask as the page does after a lost answer: whether the try was saved, and whether Undo would take back this one."""
