@@ -1170,7 +1170,9 @@ def replace_broken(snapshot, path, text):
         raise ValueError("This file cannot be replaced. Nothing was changed.")
     with activity.recorded(activity_path(), "Restore broken note") as entry:
         entry["ids"] = [json.loads(text)["id"]]
-        commit_if_private(snapshot, {path: text}, "Restore broken note")
+        # The repository can have been made public while the preview was read.
+        repository_info(snapshot.repo)
+        commit(snapshot, {path: text}, "Restore broken note")
         entry["wrote"] = True
 
 
