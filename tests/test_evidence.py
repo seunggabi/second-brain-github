@@ -293,6 +293,18 @@ class ReviewTest(RepositoryTest):
         self.assertEqual([e["state"] for e in brain.get(self.two)["evidence"]], ["unverified"])
         self.assertEqual([m for m in evidence.marks(brain.get(self.one))], [])
 
+    def test_an_import_with_marks_can_be_taken_back(self):
+        evidence.mark(self.two, "checked", self.one, 1, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            file = str(Path(folder) / "notes.json")
+            portability.export_notes(file)
+            for key in (self.one, self.two):
+                del self.github.files[store.entry_path(key)]
+            self.github.commits += 1
+            portability.import_notes(file, True)
+            portability.rollback_import(file, True)
+        self.assertTrue(all(store.load().entries[key]["deleted_at"] for key in (self.one, self.two)))
+
     def test_a_long_chain_and_many_pairs_stay_small(self):
         snapshot = store.load()
         root = snapshot.entries[self.one]

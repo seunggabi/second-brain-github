@@ -497,7 +497,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     originals = {copy: key for key, copy in copies.items()}
     # Such a note may have been deleted for good before the export.
     missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
-    written, receipt, given, remapped = {}, receipt_path(notes), sources.rules(), {}
+    written, receipt, given, remapped = {}, receipt_path(came), sources.rules(), {}
     chosen, tasked = chosen_links(leave_out), any(brain.tasks.prerequisites(s) for n in notes.values() for s in states(n))
     if wrong := chosen - {(k, t) for k, n in notes.items() for t in brain.tasks.prerequisites(n)}:
         raise ValueError(f"The file has no such prerequisite: {':'.join(min(wrong))[:100]}. Nothing was imported.")
