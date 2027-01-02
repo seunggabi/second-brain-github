@@ -181,3 +181,96 @@ def file_name(file):
         with contextlib.suppress(ValueError):
             name = unquote(urlsplit(name or (file.get(file.get("type")) or {}).get("url") or "").path).rsplit("/", 1)[-1]
     return " ".join(name.split())[:200] or "no name"
+
+
+HEADINGS = {f"heading_{n}": "#" * n for n in range(1, 5)}
+LISTS = {"bulleted_list_item", "numbered_list_item", "to_do", "toggle"}
+FILES = {"image", "video", "audio", "pdf", "file"}
+# Only what is in them counts.
+AROUND = {"column_list", "column", "synced_block", "tab"}
+# An export leaves these out too.
+NOTHING = {"table_of_contents", "breadcrumb"}
+
+
+def indented(text, start="    "):
+    return "\n".join((start + line).rstrip() for line in text.split("\n"))
+
+
+class Page:
+    """The text of one page, the pages right below it, and how many blocks of each kind were left out."""
+
+    def __init__(self, api):
+        self.api, self.below, self.left_out, self.count = api, [], Counter(), 0
+
+    def inside(self, key, depth=0):
+        rows, more = self.api.children(page_id(key))
+        self.count += len(rows)
+        if more or self.count > BLOCKS:
+            raise ValueError(f"more than {BLOCKS:,} blocks")
+        text, before, number = "", None, 0
+        for block in rows:
+            kind = block.get("type") or ""
+            data = block.get(kind) if isinstance(block.get(kind), dict) else {}
+            number = (number + 1 if before == kind else data.get("list_start_index") or 1) if kind == "numbered_list_item" else 0
+            part = "" if block.get("in_trash") or kind in NOTHING else self.block(kind, data, block, number, depth)
+            if part:
+                text += ("\n" if before in LISTS and kind in LISTS else "\n\n") * bool(text) + part
+                before = kind
+        return text
+
+    def missed(self, kind):
+        kind = re.sub("[^a-z0-9_]", "", kind)[:40] or "unknown"
+        self.left_out[kind] += 1
+        return f"[Left out: a block of the type {kind}]"
+
+    def block(self, kind, data, block, number, depth):
+        said, key = words(data.get("rich_text")), block.get("id")
+        if kind in ("child_page", "child_database"):
+            # Its own page. The rows of a database are pages too, and can be chosen like any other.
+            if not (page := page_id(key)):
+                return self.missed(kind)
+            self.below += [page] * (kind == "child_page")
+            self.left_out[kind] += kind == "child_database"
+            return f"[{' '.join((data.get('title') or 'Untitled').split())}](https://www.notion.so/{page})"
+        if kind == "link_to_page":
+            page = page_id(data.get(data.get("type")))
+            return f"[Page](https://www.notion.so/{page})" if page and data["type"] != "comment_id" else self.missed(kind)
+        if kind in FILES:
+            return f"[{kind}: {file_name(data)}] {words(data.get('caption'))}".strip()
+        if kind in ("bookmark", "embed", "link_preview"):
+            link = address(data.get("url"))
+            return f"[{words(data.get('caption')) or link}]({link})" if link else self.missed(kind)
+        if kind == "code":
+            fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", said))])
+            plain = "".join(p.get("plain_text") or "" for p in data.get("rich_text") or [])
+            return f"{fence}{data.get('language') or ''}\n{plain}\n{fence}"
+        if kind == "equation":
+            return f"$$\n{data['expression']}\n$$"
+        if kind == "divider":
+            return "---"
+        if kind == "table":
+            rows, more = self.api.children(page_id(key))
+            self.count += len(rows)
+            cells = [[words(cell) for cell in r["table_row"]["cells"]] for r in rows if r.get("type") == "table_row"]
+            return self.missed("table") if more or not cells else "\n".join(notion.grid(cells))
+        if kind not in {"paragraph", "quote", "callout", *HEADINGS, *LISTS, *AROUND}:
+            return self.missed(kind)
+        below = ""
+        if block.get("has_children"):
+            below = self.inside(key, depth + 1) if depth < DEPTH else self.missed("nested")
+        return self.framed(kind, data, said, below, number)
+
+    def framed(self, kind, data, said, below, number):
+        if kind in AROUND:
+            return below
+        if kind in HEADINGS:
+            return f"{HEADINGS[kind]} {' '.join(said.split())}" + f"\n\n{below}" * bool(below)
+        if kind == "quote":
+            return indented(said + f"\n\n{below}" * bool(below), "> ")
+        if kind == "callout":
+            icon = (data.get("icon") or {}).get("emoji") or ""
+            return f"<aside>\n{f'{icon} {said}'.strip()}" + f"\n\n{below}" * bool(below) + "\n</aside>"
+        if kind == "paragraph":
+            return said + ("\n\n" * bool(said) + indented(below)) * bool(below)
+        mark = f"{number}." if kind == "numbered_list_item" else "-" if kind != "to_do" else "- [x]" if data.get("checked") else "- [ ]"
+        return f"{mark} {indented(said).strip()}" + f"\n{indented(below)}" * bool(below)
