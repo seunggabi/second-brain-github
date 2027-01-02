@@ -158,7 +158,7 @@ RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", 
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
-                      r"|volatility|owed-by|owed-to):|review:burst$")
+                      r"|volatility|owed-by|owed-to|git-branch):|review:burst$")
 OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
 
 

@@ -265,7 +265,7 @@ def start(client, payload, folders):
     if payload.get("source") in ("resume", "fork"):
         return None
     sent = []
-    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent)["text"]
+    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent, folders[0])["text"]
     if not text:
         return None
     import returned
@@ -315,14 +315,16 @@ def estimate(text):
     return sum(max(1, len(piece.encode("utf-8", "replace")) - 1) if piece > "\x7f" else 1 for piece in PIECES.findall(text))
 
 
-def compose(project, snapshot, budget=None, sent=None):
+def compose(project, snapshot, budget=None, sent=None, folder=""):
     """Choose the notes and write the text that recall sends. The hook and its preview both use this, so they cannot differ.
 
     budget: the most tokens by estimate, if the user set one. Entries stay whole and in their order, so what does not fit ends the text.
     sent: a list that gets the ID, the revision and the estimated tokens of each entry in the text.
+    folder: the folder of the session, for notes of one branch.
     why: the reason when there is no text. entries: how many the text holds. skipped: how many more did not fit into it.
     """
     import brain
+    import scope
 
     on, nothing = brain.today(), dict(text="", entries=0, skipped=0)
     rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)
@@ -335,6 +337,7 @@ def compose(project, snapshot, budget=None, sent=None):
         return dict(nothing, why=LEFT_OUT)
     hidden = excluded.hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - {project})
     rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
+    rows = scope.visible(rows, folder)
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {brain.tasks.said(r)}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"{'event' if brain.is_event(r) else 'due'} {brain.tasks.said(r)}", r, 300) for r in plan["upcoming"][:10]]
@@ -397,7 +400,7 @@ def preview(client, folder):
     if not why:
         # Outside of judged, because a failed connection is no answer about the folder.
         snapshot = store.load()
-        why, found = judged(compose, known[0], snapshot, known[1])
+        why, found = judged(compose, known[0], snapshot, known[1], None, folder)
     found = dict(text="", why=why, entries=0, skipped=0) if why else found
     return dict(found, tokens=estimate(found["text"]), budget=known and known[1])
 

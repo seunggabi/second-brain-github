@@ -969,6 +969,13 @@ def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written=
     return store.mutate(change, "Save memory", **way or {})
 
 
+def for_this_caller(rows):
+    """Leave notes of one Git branch out of what an AI client asks for. This server does not know the folder of its session."""
+    import scope
+
+    return scope.visible(rows) if store.WRITER.get() == store.CLIENT else rows
+
+
 @server.tool()
 def search_memories(query: str = "", project: str = "", limit: int = 10,
                     mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
@@ -983,7 +990,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
         raise ValueError("Limit must be between 1 and 100.")
     snapshot = store.load()
     project = named_project(snapshot, project)
-    rows = [r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)]
+    rows = for_this_caller([r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)])
     if not project:
         rows = unarchived(snapshot, rows)
     found, used = search(rows, query, project, mode)
@@ -1373,7 +1380,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
     project = known_project(snapshot, project)
-    usable = live(snapshot)
+    usable = for_this_caller(live(snapshot))
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
     replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
     rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (

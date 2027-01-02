@@ -610,6 +610,23 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 - To copy a single note to the repository of another profile, see [Share one note with others](share.md).
 - Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
 
+## Notes of one Git branch
+
+Two worktrees of one repository can hold plans that contradict each other. A note can be limited to one branch.
+
+```sh
+.venv/bin/python src/cli.py branch                        # repository, branch and branch notes of this folder
+.venv/bin/python src/cli.py branch . --scope NOTE_ID      # recall it only on this branch
+.venv/bin/python src/cli.py branch . --promote NOTE_ID    # the whole project again, for example after a merge
+```
+
+- Both changes show the repository and the branch first and ask at this terminal.
+- A new session gets the notes of the project and those of the active branch. The note gets the tag `git-branch:REPOSITORY:BRANCH`.
+- A detached HEAD, missing Git data or a renamed branch shows no note of a branch. `branch` still lists it, to promote it.
+- `recall` and `search_memories` of an AI client give no note of a branch, because the server does not know the folder of the session. Your own search on the command line finds all.
+- Lists, `get`, `find_memories`, capsules and the dashboard still show such notes.
+- Git is not run. Only its files are read.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

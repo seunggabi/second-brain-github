@@ -14,6 +14,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py branch` limits a note to one Git branch and gives it back to the project. Automatic recall sends it only on that branch. (#436)
 - `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
 - `cli.py report quality` lists each note to review once, with its reasons, and shows how the counts changed on the days on which it ran. (#442)
 - `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
