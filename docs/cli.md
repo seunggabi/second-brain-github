@@ -707,6 +707,21 @@ Before you think about another model, run it beside the active one. A model is a
 
 It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
 
+## Compare searches on your notes
+
+Both commands run your queries twice on one read of your notes, with the ranking of `recall`. They show the places before and after, added and lost results, why each was found and the milliseconds.
+
+```sh
+.venv/bin/python src/cli.py settings search_least_meaning 30 --compare "holiday plans" --json
+.venv/bin/python src/cli.py compare_models active OTHER_MODEL_FOLDER --query "holiday plans" --json
+```
+
+- `--compare` takes `search_least_meaning`, `search_least_letters` or `rank_by_votes`, and does not save the value.
+- `--query` of `compare_models` needs `active` first. It names the dimensions of both models.
+- `cli.py proposals impact NUMBER --query "holiday plans"` does the same for a proposal before you merge it. It also shows the lines that the session start text of Claude Code would lose or gain. A proposal whose notes changed since it was made is refused.
+- No setting, vote, count, vector or query is saved, and nothing is written to GitHub. Reading the notes refreshes the local copy, as every search does.
+- Without the search model only words are compared, and the result says so. Nothing is downloaded.
+
 ## Search feedback
 
 Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
