@@ -18,6 +18,9 @@ WAIT, TIME_LIMIT = 30, 600
 # Bytes of one message, of an answer around it, and of everything. Attachments are not saved, but they count here.
 SIZE_LIMIT, ALLOWANCE, TOTAL_LIMIT = 10_000_000, 100_000, 200_000_000
 LATE = "Reading the mailbox took too long. Choose fewer days or a lower --limit."
+# A shorter password is also a part of dates and words, and would leave out every message.
+SEARCHED = 8
+NOT_SEARCHED = f"not searched, because the password is under {SEARCHED} characters. Look for it in the preview"
 UNREADABLE = "The mail server gave an answer that cannot be read."
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -134,13 +137,14 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
         if not all(re.fullmatch(rb"[0-9]{1,10}", n) for n in uids):
             raise mail.Refused(UNREADABLE)
         found = sorted({*map(int, uids)}, reverse=True)
-        counts = dict(found=len(found), fetched=0, too_large=0, unreadable=0, with_the_password=0, over_the_limit=max(0, len(found) - limit))
+        searched = len(squeezed(password)) >= SEARCHED
+        counts = dict(found=len(found), fetched=0, too_large=0, unreadable=0, with_the_password=0 if searched else NOT_SEARCHED, over_the_limit=max(0, len(found) - limit))
         for done, uid in enumerate(found[:limit]):
             # The next one could be as large as allowed.
             if client.total > TOTAL_LIMIT - SIZE_LIMIT:
                 counts["over_the_limit"] = len(found) - done
                 break
-            counts[copy(client, uid, folder, password)] += 1
+            counts[copy(client, uid, folder, password if searched else None)] += 1
         # Everything is here by now.
         with contextlib.suppress(Exception):
             client.logout()
@@ -197,7 +201,7 @@ def copy(client, uid, folder, password):
     path = Path(folder, f"{uid}.eml")
     try:
         path.write_bytes(texts[0])
-        if holds(path, password):
+        if password and holds(path, password):
             path.unlink()
             return "with_the_password"
     except OSError:

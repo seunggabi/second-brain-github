@@ -719,7 +719,7 @@ It asks for the password, shows the notes and saves them only when you answer `y
 - `--mailbox` is the folder, `INBOX` if not given. Gmail shows each label as a folder. Use the name that the server uses, with its parents, such as `Travel/Busan`. Spam and Trash are read only if you name them here.
 - `--limit` is the highest number of messages to read, the newest first, 200 if not given and at most that. `--from` and `--subject` choose among these. `over_the_limit` counts the rest, so choose fewer days if it is not 0.
 - A message over 10 MB is left out and counted under `too_large`. Attachments count for that, although they are not saved. The command stops reading after about 200 MB and counts the rest under `over_the_limit`. It gives up after 10 minutes.
-- A message that holds the password you typed is left out and counted under `with_the_password`.
+- A message that holds the password you typed is left out and counted under `with_the_password`. A password under 8 characters is not searched, because it is also a part of dates and words, and the output says so.
 - The messages are in a private temporary folder while the command runs. It is removed at the end, also after Ctrl+C, a closed terminal or a request to end. After a crash or a power cut it stays until the system clears its temporary files.
 - Run it again to add new messages, also with other days or another `--limit`. A message that a note of the project has already is not saved twice, also after an import from a file and when the server numbers its messages again.
 
