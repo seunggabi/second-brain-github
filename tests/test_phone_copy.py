@@ -163,6 +163,14 @@ class PhoneCopyTest(BulkCase):
         for days in ("0", "366"):
             self.assertIn("--days must be", self.run_command("워크", "--days", days)[1])
 
+    def test_without_node_nothing_is_written(self):
+        self.note("one")
+        with patch("shutil.which", return_value=None):
+            code, shown = self.run_command("work")
+        self.assertEqual((code, self.file.exists()), (1, False))
+        self.assertIn("Node.js did not answer", shown)
+        self.assertNotIn(PASSPHRASE, shown)
+
     def test_the_page_can_ask_no_address_and_run_no_other_script(self):
         text = phone_copy.page(dict(about="{}", salt="AA==", iv="AA==", data="AA==")).decode()
         policy = re.search('Content-Security-Policy" content="([^"]*)"', text)[1]

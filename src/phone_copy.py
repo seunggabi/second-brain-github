@@ -50,10 +50,12 @@ def chosen(snapshot, projects):
 
 
 def seal(passphrase, about, rows):
-    program = shutil.which(store.program("node"))
     work = json.dumps(dict(passphrase=passphrase, about=json.dumps(about), text=json.dumps(rows, ensure_ascii=False)))
     try:
-        done = subprocess.run([program or "node", str(Path(__file__).with_name("phone_seal.cjs"))], input=work.encode(), capture_output=True,
+        program = shutil.which(store.program("node"))
+        if not program:
+            raise OSError
+        done = subprocess.run([program, str(Path(__file__).with_name("phone_seal.cjs"))], input=work.encode(), capture_output=True,
                               timeout=60, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         sealed = json.loads(done.stdout)
         if not all(re.fullmatch(r"[A-Za-z0-9+/]+=*", sealed[k]) for k in ("salt", "iv", "data")) or json.loads(sealed["about"]) != about:
