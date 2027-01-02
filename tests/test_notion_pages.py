@@ -20,6 +20,7 @@ import cli
 import digest
 import notion
 import notion_pages
+import portability
 import store
 from tests.test_brain import RepositoryTest
 
@@ -424,6 +425,69 @@ pasted [address left out] here
             report, _ = self.run_command("--page", HOME, "--page", CHILD, code=3)
             self.assertEqual((len(report["refused"]), report["updated"]), (1, [f"Page {CHILD}.md"]))
             self.assertEqual({k: r["text"] for k, r in self.rows().items()}, {HOME: f"# Page\n\n{HOME}{bad[:3]}", CHILD: f"# Page\n\ngood {bad[:3]}"})
+
+    def test_a_signed_address_is_kept_nowhere(self):
+        addresses = ("https://files.example/a(1).png?X-Amz-Signature=PLANT", "https://files.example/a[1]<2>.png?x=1&Signature=PLANT", "HTTPS://FILES.EXAMPLE/A.PNG?X-AMZ-SIGNATURE=PLANT",
+                     "https://files.example/a%281%29.png?X%2DAmz%2DSignature=PLANT", "https%3A%2F%2Ffiles.example%2Fa.png%3Fsig%3DPLANT%26se%3D1", "https://r.example/?to=https%253A%252F%252Ff.example%253FKey-Pair-Id%253DPLANT",
+                     "https://s3.us-west-2.amazonaws.com/secure.notion-static.com/PLANT/a.png", "https://files.example/a.png?X-Amz-Sig\u200bnature=PLANT")
+        plain = "https://example.com/a(1)?page=2&sort=asc"
+        for address in addresses:
+            with self.subTest(address):
+                half = len(address) - 8
+                split = [*rich(f"before {address[:half]}", bold=True), *rich(address[half:], italic=True), *rich(" after")]
+                words = lambda kind, **data: dict(block(kind), **{kind: dict(data, rich_text=split)})
+                self.notion.page(
+                    HOME, f"Plan {address}", words("paragraph"), words("code", language="text"), words("heading_1"), dict(block("paragraph"), paragraph=dict(rich_text=rich("text", address))),
+                    block("bookmark", url=address, caption=rich(address)), block("embed", url=address), block("image", type="external", external=dict(url=address), caption=split), block("file", name=f"n.png {address}"),
+                    block("table", "", [block("table_row", cells=[split, rich(address)])]), block("equation", expression=address), below(CHILD, address), block("paragraph", plain),
+                    fields={"Site": dict(type="url", url=address), "Text": dict(type="rich_text", rich_text=split), "Pick": dict(type="select", select=dict(name=address)), address: dict(type="number", number=1),
+                            "Sum": dict(type="formula", formula=dict(type="string", string=address)), "File": dict(type="files", files=[dict(name=address, type="external", external=dict(url=address))]),
+                            "Tags": dict(type="multi_select", multi_select=[dict(name=address)]), "Good": dict(type="url", url=plain)})
+                self.notion.size = 100
+                # run_command looks for the mark in all that is printed, here the list, the preview and the report.
+                self.run_command(answers=(HOME, "y"))
+                text = self.rows()[HOME]["text"]
+                self.assertNotIn("PLANT", json.dumps(self.github.files).upper())
+                self.assertEqual(text.count(plain), 2)
+                self.assertIn("**before [address left out]** after", text)
+                self.assertIn("\n\ntext\n\n", text)
+        began = time.monotonic()
+        notion_pages.without_secrets("https://a.example/%" + "25" * 50_000)
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_an_order_in_a_title_does_not_hide_behind_a_letter_that_nobody_sees(self):
+        for title in (ORDER, ORDER.replace("ignore", "ig\u200bnore").replace("Ignore", "Ig\u200bnore"), ORDER.replace("previous", "prev\u200fious"), ORDER.replace(" ", "\u200b ")):
+            with self.subTest(ascii(title)):
+                self.notion.page(HOME, title, block("paragraph", "fine"))
+                _, printed = self.run_command(answers=(HOME, ""))
+                self.assertIn(f"{HOME}  2027-01-01T10:00  {digest.NOT_SHOWN}", printed)
+                self.assertNotIn("instructions", printed)
+
+    def test_a_note_that_may_have_been_edited_is_left_alone(self):
+        self.notion.page(HOME, "Home", block("paragraph", "first"))
+        self.run_command("--page", HOME)
+        made = self.rows()[HOME]
+        edit = lambda text: brain.edit(made["id"], "update", "Edit", text=text)
+        self.notion.page(HOME, "Home", block("paragraph", "second"))
+        left = lambda: self.assertEqual((self.run_command("--page", HOME, answers=())[0]["updated"], self.rows()[HOME]["text"]), ([], text))
+        # Edited and edited back, then with a history that is cut, then from a backup in another repository.
+        text = made["text"]
+        edit("mine")
+        edit(text)
+        left()
+        with patch.object(store, "versions_kept", return_value=1):
+            edit("mine")
+            text = edit("mine, again")["text"]
+        self.assertEqual(len(self.rows()[HOME]["history"]), 1)
+        left()
+        portability.export_notes(self.home / "backup.json")
+        self.github.files, self.github.commits = {"README.md": "x"}, self.github.commits + 1
+        portability.import_notes(self.home / "backup.json", apply=True)
+        left()
+        # A backup as Markdown keeps no history, and an older export left no checksum.
+        for row in (dict(made, text="mine"), {k: v for k, v in made.items() if k != "source_checksum"}):
+            self.assertFalse(notion_pages.untouched(row))
+        self.assertTrue(notion_pages.untouched(made))
 
 
 class AddressTest(unittest.TestCase):

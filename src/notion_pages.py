@@ -157,15 +157,52 @@ def page_id(value):
 
 # ---- what a page holds, as Markdown ----
 
-# Notion gives files an address that lets anybody in for an hour. A person can also have pasted one.
-SIGNED = re.compile(r"https?://[^\s()<>]*(?:X-Amz-|[?&]Signature=|[?&]sig=)[^\s()<>]*", re.IGNORECASE)
+# Notion gives files an address that lets anybody in for an hour. A person can also have pasted one, from any service.
+SECRET = re.compile(r"[?&;#](?:x-(?:amz|goog)-[\w-]*|[\w-]*(?:signature|token)|sig|expires|key-pair-id|googleaccessid|awsaccesskeyid)=")
+# secure.notion-static.com is in the samples of the reference, the others are in Notion's list of its domains or in use.
+FILE_HOST = re.compile(r"secure\.notion-static\.com|notionusercontent\.com|prod-files-secure|//file\.notion\.(?:so|com)")
+# An address ends only at a space, so that no bracket or comma hides the rest of it. Words before it stay.
+RUN = re.compile(r"https?(?::|%)\S*|(?:(?!https?(?::|%))\S)+", re.IGNORECASE)
+LEFT_OUT = "[address left out]"
+
+
+def secret(url):
+    """Tell whether an address lets somebody in, or leads to a file that Notion keeps. Encoded letters and capitals do not matter."""
+    url = guard.seen(url)
+    for _ in range(5):
+        url = unquote(url)
+    # Nobody encodes an address that often, and each round of a made-up one costs time.
+    if unquote(url) != url:
+        return True
+    url = re.sub(r"\s", "", url).lower()
+    return bool(SECRET.search(url) or FILE_HOST.search(url))
+
+
+def without_secrets(text):
+    return RUN.sub(lambda run: LEFT_OUT if secret(run[0]) else run[0], text)
+
+
+def cleaned(parts):
+    """Return the plain text of each piece of rich text. An address can be split over pieces with different marks."""
+    texts = [p.get("plain_text") or "" for p in parts]
+    bad = [run.span() for run in RUN.finditer("".join(texts)) if secret(run[0])]
+    start = 0
+    for number, text in enumerate(texts):
+        for first, last in reversed(bad):
+            low, high = max(first - start, 0), min(last - start, len(text))
+            if low < high:
+                texts[number] = texts[number][:low] + LEFT_OUT * (first >= start) + texts[number][high:]
+        start += len(text)
+    return texts
+
+
 AT_NOTION = re.compile(r"(?:https?://(?:[\w-]+\.)?notion\.(?:so|com|site))?/[^?#]*?([0-9a-f]{32})(?:[?#].*)?", re.IGNORECASE)
 
 
 def address(url):
     """Return the target of a link, with one form for a page of Notion, or nothing for a link that is none."""
     url = url if isinstance(url, str) else ""
-    if SIGNED.match(url):
+    if secret(url):
         return ""
     if page := AT_NOTION.fullmatch(url.replace("-", "") if url.startswith("/") else url):
         return f"https://www.notion.so/{page[1].lower()}"
@@ -175,10 +212,10 @@ def address(url):
 def words(parts):
     """Return rich text as Markdown."""
     text = ""
-    for part in parts or []:
-        plain, look = part.get("plain_text") or "", part.get("annotations") or {}
+    for part, plain in zip(parts or [], cleaned(parts or [])):
+        look = part.get("annotations") or {}
         if part.get("type") == "equation":
-            plain = f"${part['equation']['expression']}$"
+            plain = without_secrets(f"${part['equation']['expression']}$")
         said = plain.strip()
         link = address(part.get("href"))
         if said:
@@ -197,7 +234,7 @@ def file_name(file):
     if not name or "://" in name:
         with contextlib.suppress(ValueError):
             name = unquote(urlsplit(name or (file.get(file.get("type")) or {}).get("url") or "").path).rsplit("/", 1)[-1]
-    return " ".join(name.split())[:200] or "no name"
+    return " ".join(without_secrets(name).split())[:200] or "no name"
 
 
 HEADINGS = {f"heading_{n}": "#" * n for n in range(1, 5)}
@@ -248,7 +285,7 @@ class Page:
                 return self.missed(kind)
             self.below += [page] * (kind == "child_page")
             self.left_out[kind] += kind == "child_database"
-            return f"[{' '.join((data.get('title') or 'Untitled').split())}](https://www.notion.so/{page})"
+            return f"[{' '.join(without_secrets(data.get('title') or 'Untitled').split())}](https://www.notion.so/{page})"
         if kind == "link_to_page":
             page = page_id(data.get(data.get("type")))
             return f"[Page](https://www.notion.so/{page})" if page and data["type"] != "comment_id" else self.missed(kind)
@@ -258,7 +295,7 @@ class Page:
             link = address(data.get("url"))
             return f"[{words(data.get('caption')) or link}]({link})" if link else self.missed(kind)
         if kind == "code":
-            plain = "".join(p.get("plain_text") or "" for p in data.get("rich_text") or [])
+            plain = "".join(cleaned(data.get("rich_text") or []))
             fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", plain))])
             return f"{fence}{data.get('language') or ''}\n{plain}\n{fence}"
         if kind == "equation":
@@ -328,7 +365,7 @@ def value(data):
 
 def title_of(page):
     fields = (page.get("properties") or {}).values()
-    title = next(("".join(p.get("plain_text") or "" for p in f.get("title") or []) for f in fields if f.get("type") == "title"), "")
+    title = next(("".join(cleaned(f.get("title") or [])) for f in fields if f.get("type") == "title"), "")
     return " ".join(title.encode("utf-8", "replace").decode().split()) or "Untitled"
 
 
@@ -337,7 +374,8 @@ def page_text(page, body):
     fields = [f"{' '.join(name.replace(':', ' ').split())}: {' '.join(said.split())}" for name, f in page["properties"].items()
               if f.get("type") != "title" and (said := value(f))]
     text = "\n\n".join(filter(None, [f"# {title_of(page)}", "\n".join(fields), body]))
-    return SIGNED.sub("[address left out]", text).encode("utf-8", "replace").decode()
+    # Names of fields and choices are plain text that nothing above looked at.
+    return without_secrets(text).encode("utf-8", "replace").decode()
 
 
 def read(api, chosen, with_children):
@@ -372,14 +410,19 @@ def read(api, chosen, with_children):
 
 # ---- the notes ----
 
-CHANGED = "The note was edited or approved here, or it is no longer in use, and the page has another text. Nothing is overwritten."
+CHANGED = ("The page has another text, and the note was or may have been edited or approved here, or it is no longer in use. "
+           "Nothing is overwritten.")
 
 
 def untouched(row):
-    """Tell whether nobody changed the text here. A note from an export has no checksum, so there its history says it."""
+    """Tell whether surely nobody changed the text here. Without a checksum nobody knows: a history is cut, and a backup may have none.
+
+    An edit that was taken back, and an undo, count as edits too, as far as the history reaches.
+    """
     known = row.get("source_checksum")
-    same = sync.checksum(row["text"]) == known if known else all(h["before"]["text"] == row["text"] for h in row["history"])
-    return same and not sync.trusted(row) and row["status"] != "deprecated" and not row.get("deleted_at")
+    same = known and all(sync.checksum(v["text"]) == known for v in portability.states(row) if v.get("source_checksum") == known)
+    undone = any(h["action"] == "undo" for h in row["history"])
+    return bool(same and not undone and not sync.trusted(row) and row["status"] != "deprecated" and not row.get("deleted_at"))
 
 
 def renew(revised, apply):
@@ -436,13 +479,19 @@ def token():
             raise ValueError("This terminal cannot hide the token, so it was not asked for.") from None
 
 
+def shown(title):
+    """Return a title for the terminal. An order must not hide behind a letter that nobody sees, so each form is looked at."""
+    forms = [title, guard.seen(title), "".join(c for c in title if c.isprintable()), "".join(c if c.isprintable() else " " for c in title)]
+    return digest.NOT_SHOWN if any(map(digest.waits, forms)) else "[name withheld]" if any(map(guard.find, forms)) else forms[-1]
+
+
 def listing(api):
     """Show the pages that the integration may see. Others wrote the titles."""
     rows, more = api.search()
     for row in rows:
         if key := page_id(row.get("id")):
-            title = obsidian.shown("".join(c if c.isprintable() else " " for c in title_of(row)))
-            tell(f"{key}  {str(row.get('last_edited_time'))[:16]:16}  {digest.NOT_SHOWN if digest.waits(title) else title[:80]}")
+            edited = re.sub("[^0-9T:-]", "", str(row.get("last_edited_time")))[:16]
+            tell(f"{key}  {edited:16}  {shown(title_of(row))[:80]}")
     tell(f"{len(rows)} pages{', the newest ones. Name an older one with --page' if more else ''}.")
 
 
@@ -487,7 +536,8 @@ def notion_pages(pages=None, with_children=False, project="default", include_del
     with tempfile.TemporaryDirectory() as folder:
         for key, (title, text) in found.items():
             # A cut could leave the half of a secret.
-            name = "" if guard.find(title) else re.sub(r"[/\\:\0-\x1f]", " ", title)[:50].strip(" .")
+            # The report shows this name, so it is looked at whole and as it came.
+            name = "" if shown(title).startswith("[") and shown(title) != title else re.sub(r"[/\\:]", " ", shown(title))[:50].strip(" .")
             Path(folder, f"{name} {key}.md".strip()).write_text(text, encoding="utf-8")
         options = dict(project=project, include_deleted=include_deleted)
         preview = saved(folder, False, refused, about, **options)

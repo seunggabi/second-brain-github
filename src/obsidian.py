@@ -18,6 +18,7 @@ import guard
 import organize
 import portability
 import store
+import sync
 import vault as vaults
 
 PREFIX, NOTION = "obsidian/", "notion/"
@@ -288,7 +289,7 @@ def build(vault, path, key, source, project, notion=False):
                 "project": store.composed(exported["project"])}
     changed = datetime.fromtimestamp(found.st_mtime, timezone.utc).isoformat()
     return dict(store.new_entry(text, project), id=key, created_at=changed, source=source,
-                **(dict(tags=page_tags(text), from_others=True) if notion else dict(tags=front_tags(text))))
+                **(dict(tags=page_tags(text), from_others=True, source_checksum=sync.checksum(text)) if notion else dict(tags=front_tags(text))))
 
 
 def recorded(record):
