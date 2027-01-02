@@ -1017,7 +1017,7 @@ Notion needs a connection that may only read:
 - The first run after an export can list pages as `updated` that nobody changed, because Notion writes an export a little differently.
 - A chosen page that is gone or no longer shared is listed under `missing`, and its note stays. A page below another one that disappeared is only noticed when you name it with `--page`.
 - The fields of a page stand below its title, and `Tags` becomes the tags of the note. Of pictures and other files only the name is kept, because their address is a secret for an hour. Any other address that carries a signature or a token, also one that somebody typed, becomes `[address left out]`, or a link without its target. The rows of a database are pages of their own in the list.
-- What cannot be read, such as meeting notes, leaves one line in the text and is counted under `left_out`.
+- What cannot be read, such as meeting notes, leaves one line in the text of a new note and is counted under `left_out`. A page with such a part, also a database in it, never changes a note that exists: it is listed under `not_read_whole`.
 - When Notion limits requests, the command waits as long as Notion says. After 15 minutes of reading it stops and saves nothing.
 - Exit code 3 also means that a page is `missing`. The gate for text by others, the rule `import:PROJECT` in `sources` and `--include-deleted` work as for an export.
 

@@ -489,6 +489,28 @@ pasted [address left out] here
             self.assertFalse(notion_pages.untouched(row))
         self.assertTrue(notion_pages.untouched(made))
 
+    def test_a_page_with_a_part_that_was_not_read_changes_no_note(self):
+        self.export({f"Home {HOME}.md": "# Home\n\nfirst\n\nwords of the meeting", f"Child {CHILD}.md": "# Child\n\nfirst", f"Row {ROW}.md": "# Row\n\nfirst"})
+        before = dict(self.github.files)
+        path = {key: store.entry_path(row["id"]) for key, row in self.rows().items()}
+        self.notion.page(HOME, "Home", block("paragraph", "second"), block("toggle", "more", [block("meeting_notes")]))
+        self.notion.page(CHILD, "Child", block("paragraph", "second"))
+        self.notion.page(ROW, "Row", block("paragraph", "second"), fields=dict(Other=dict(type="relation", relation=[dict(id=dashed(HOME))], has_more=True)))
+        report, printed = self.run_command(*[a for key in (HOME, CHILD, ROW) for a in ("--page", key)])
+        self.assertEqual((report["not_read_whole"], report["updated"], report["changed"]), ([f"Home {HOME}.md", f"Row {ROW}.md"], [f"Child {CHILD}.md"], []))
+        self.assertIn("2 not read whole", report["summary"])
+        self.assertIn("has parts that could not be read; the note stays as it is", printed)
+        for key in (HOME, ROW):
+            self.assertEqual(self.github.files[path[key]], before[path[key]])
+        self.assertEqual(self.rows()[CHILD]["text"], "# Child\n\nsecond")
+
+    def test_a_page_that_was_read_whole_renews_its_note(self):
+        self.export({f"Home {HOME}.md": "# Home\n\nfirst"})
+        self.notion.page(HOME, "Home", block("paragraph", "second"), block("toggle", "more", [block("paragraph", "inside")]))
+        report, _ = self.run_command("--page", HOME)
+        self.assertEqual((report["updated"], "not_read_whole" in report), ([f"Home {HOME}.md"], False))
+        self.assertEqual(self.rows()[HOME]["text"], "# Home\n\nsecond\n\n- more\n    inside")
+
 
 class AddressTest(unittest.TestCase):
     def test_only_notion_gets_the_token_and_only_over_https(self):
