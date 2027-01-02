@@ -149,6 +149,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - The dashboard also speaks Spanish: choose it in **Settings**.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 - A guide to [erase text from the Git history](docs/erase-history.md) by hand, with what stays anyway and what the program does afterwards. The answer of `purge` and the privacy scan now link it in place of GitHub's guide. (#310)
+- **Reminders in this browser**, under Settings in the dashboard, shows due notes as push messages in place of the notification of the system. It is off until you click it, a message says only that something is due, and the push service of the browser's maker carries it, encrypted.
 
 ### Changed
 
