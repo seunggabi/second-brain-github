@@ -385,6 +385,8 @@ def import_from_address(arguments):
     """Ask for the address once. What a yes writes is the calendar that the preview showed, not a later one."""
     data = calendar_import.download(calendar_import.ask_address())
     print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
+    # One date for both, because midnight can pass before the yes.
+    arguments["today"] = brain.today()
     result = calendar_import.import_calendar(**arguments, data=data)
     if arguments["apply"] or not any(result[k] for k in ("new", "updated", "trashed")):
         return result

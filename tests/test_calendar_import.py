@@ -478,6 +478,14 @@ class AddressTest(CalendarImportTest):
         self.assertEqual({h for _, headers in self.service.got for h in headers}, {"Host", "Accept-Encoding", "User-Agent", "Accept"})
         self.assertEqual({headers["User-Agent"] for _, headers in self.service.got}, {"calendar-import"})
 
+    def test_a_yes_after_midnight_writes_what_the_preview_showed(self):
+        self.serve(event("w", day("20270105"), "Standup", "RRULE:FREQ=DAILY"))
+        days = ["2027-01-05", "2027-01-06"]
+        with patch.object(brain, "today", lambda: days.pop(0) if len(days) > 1 else days[0]):
+            code, out, err = self.typed("--address", "--past", "0", "--json", answer="yes\n")
+        self.assertIn("Date: 2027-01-05", err)
+        self.assertEqual((code, json.loads(out)["window"]["first"], self.notes()["Standup"]["due"]), (0, "2027-01-05", "2027-01-05"))
+
     def test_the_address_is_asked_for_only_at_a_terminal_and_is_no_argument(self):
         self.serve(self.soon())
         for options, more, text in ((["--address"], dict(terminal=False), "only at a terminal"), (["--address", ADDRESS], {}, "takes no value"),
