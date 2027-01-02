@@ -568,7 +568,7 @@ class UnreadableDateTest(BulkCase):
         list_recent=[{}, dict(after="2020"), dict(before="2999")], brief=[{}, dict(project="p")], digest=[dict(project="p")],
         review_stale=[{}, dict(project="p")], suggest_links=[dict(project="p")], suggest_merges=[dict(project="p")],
         review_held=[{}], list_projects=[{}], list_tags=[{}], check_links=[{}], get_prompt_capsule=[dict(kind="core")],
-        list_decisions=[{}], calibration=[{}], standing_instructions=[dict(project="p", prompt="tea")], blocked_tasks=[{}],
+        list_decisions=[{}], calibration=[{}], standing_instructions=[dict(project="p", prompt="tea")], blocked_tasks=[{}], issue_work=[dict(repo="a/b", number=5)],
         get=[None], history=[None], connections=[None], explore_memory=[None, dict(project="p")])
 
     def test_one_note_without_a_readable_date_stops_no_read(self):

@@ -53,6 +53,7 @@ import tasks
 import team
 import trash
 import vault
+import watch
 
 
 class ConfirmationRequired(ValueError):
@@ -226,6 +227,9 @@ def build_parser(tools):
     sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
     sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
     sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
+    sub = command("watch", "Watch tasks that others wait for, and list which work a change to one of them affects. Changes no task.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "review", "remove"))
+    sub.add_argument("item", nargs="?", default="", metavar="ID", help="the task, and for review ID:REVISION as the list shows it")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -569,6 +573,8 @@ def run(name, arguments, confirmed, seen=None):
         return phone.command(**arguments)
     if name == "outbox":
         return outbox_command(**arguments)
+    if name == "watch":
+        return watch.watch(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":

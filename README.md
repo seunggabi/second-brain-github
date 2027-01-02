@@ -169,6 +169,9 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |
 | `set_repeat`, `finish_occurrence` | [Tasks that repeat](docs/cli.md#tasks-that-repeat) daily, weekly or monthly. |
 | `blocked_tasks` | See which [tasks wait for others](docs/cli.md#tasks-that-wait-for-others). |
+| `issue_work` | See your [work on a GitHub issue](docs/cli.md#your-work-on-an-issue) from any branch and client. |
+| `draft_handoff`, `get_handoff` | [Pass work to another AI client](docs/cli.md#hand-work-to-another-ai-client) after you reviewed it. |
+| `claim_task` | [Hold a task](docs/cli.md#one-ai-client-at-a-time-on-a-task) while one AI client works on it. |
 | `check_links` | Find [notes without links and links that lead nowhere](docs/cli.md#check-links). |
 | `digest`, `save_digest`, `review_stale`, `keep`, `suggest_links` | Write [digests](docs/digests.md), review old notes and find related ones. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |

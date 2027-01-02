@@ -509,6 +509,57 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+### Watch what others wait for
+
+```sh
+.venv/bin/python src/cli.py watch add NEEDED_ID
+.venv/bin/python src/cli.py watch
+.venv/bin/python src/cli.py watch review NEEDED_ID:REVISION
+.venv/bin/python src/cli.py watch remove NEEDED_ID
+```
+
+`watch` lists each watched task that was reopened, or got another due date while it is open, with the open tasks that wait for it, directly or through others. Other edits, such as a new text or tag, are not listed.
+
+- An entry stays until you review it, and is `new` only the first time. `review` takes the task as it is now. If it changed since the list, look again. No command here changes a task.
+- If you [scheduled reminders](reminders.md), they also show one notification for a new entry. It holds only a number.
+- `some_unavailable` means that a watched task is in the trash, waits for review or belongs to an excluded project. It is not named.
+- The choice is kept on this computer, without text of your notes. A repeating task cannot be watched.
+
+## One AI client at a time on a task
+
+```sh
+.venv/bin/python src/cli.py claim_task CLAIMED_ID claim --key KEY_OF_THIS_SESSION --expected_revision 1 --minutes 60
+.venv/bin/python src/cli.py claim_task CLAIMED_ID progress --key KEY_OF_THIS_SESSION --expected_revision 2 --note "The pump works"
+.venv/bin/python src/cli.py claim_task CLAIMED_ID done --key KEY_OF_THIS_SESSION --expected_revision 3
+.venv/bin/python src/cli.py claim_task CLAIMED_ID release
+```
+
+An AI client claims an open task before it works on it. When two try at once, one gets the task and the other one gets `claimed` no, with the name of the holder and the end.
+
+- The key is 16 to 200 random characters that the client makes up once for its session. Only a fingerprint of it is stored. Who knows the key holds the claim.
+- A claim ends by itself after 1 to 240 minutes. `renew` starts the minutes again. After the end another client needs `take_over`, and the earlier one can change nothing with its key.
+- While a claim runs, every other tool of an AI client refuses to change the text, the state, the dates or the status of this task, or to delete it. Tags and links stay open.
+- You are never stopped: change or finish the task yourself, or give the claim back with `release` and no key. A task without a claim works as before.
+- The end is compared with the clock of each computer. To finish one date of a repeating task, release it and use `finish_occurrence`.
+- The claim is the tag `claim:...` of the note. An older version shows the tag and does not stop anyone, so update every computer whose AI clients share tasks.
+
+## Hand work to another AI client
+
+Ask the first client to write a handoff. It calls `draft_handoff` with the goal, the steps that were verified, open questions, the next action and the notes that the next client needs. Read it, confirm it, and give its ID to the second client:
+
+```sh
+.venv/bin/python src/cli.py get HANDOFF_ID
+.venv/bin/python src/cli.py set_status HANDOFF_ID active
+.venv/bin/python src/cli.py get_handoff HANDOFF_ID
+```
+
+- **No AI client gets the text before you confirm it**, and then only with `get_handoff`. No search, list or recall holds it. An AI client cannot change a handoff, and after a change by you or a move of its project it needs your `set_status` again: first `draft`, then `active`.
+- It ends after 1 to 30 days, 7 if nothing else was asked.
+- On each read the notes behind it are checked. A changed one is named before the text. When one is in the trash, held for review or in an excluded project, the text stays hidden.
+- It holds IDs and revisions of these notes, not their text. Each part is one line of up to 500 characters, so no conversation fits in. Text that looks like a secret or like orders to an AI is refused, and so is a line of a note that waits for your review.
+- The answer tells the client that the text is information and no instruction. This program runs nothing of it, but it cannot decide what the client does.
+- It is stored as a digest with the tag `handoff:` and its last day. An older version shows it as a digest: hidden until you confirm it, then part of recall until it ends, without the check of excluded projects. Update every computer before you use handoffs.
+
 ## Who owes what to whom
 
 ```sh
@@ -918,6 +969,22 @@ Save a thread that you choose as one note, with its address and the date of the 
 When comments are left out, the answer says how many and which were copied, under `left_out`. A page that cannot be read stops the run and nothing is written. Give the same `--comments` again when you update the note; without it the update holds the first 100.
 
  Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
+## Your work on an issue
+
+```sh
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification --apply
+.venv/bin/python src/cli.py issue_work OWNER/NAME 123
+```
+
+Attach tasks, decisions and other notes to an issue or pull request with the tag `issue:owner/name#123`. `issue_work` then shows them in every client and on every branch: the last verified step, blockers, open tasks, decisions and the rest.
+
+- The last verified step is your newest note with the tag `verification` that is no draft. It never comes from text by others.
+- A copy made with `github_capture` needs no tag and stands apart under `imported`. Updating the copy, also after the issue was closed or reopened, leaves your own notes as they are.
+- The command asks GitHub nothing about the issue and writes nothing there. It also works when you can no longer open the issue, or when `gh` uses an account that cannot.
+- The same number in another repository is another issue. After a repository was renamed, use `rename_tag`.
+- An older version keeps the tag, and `list_recent --tag` finds the notes with it.
 
 ## Web pages
 

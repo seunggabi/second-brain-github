@@ -500,6 +500,12 @@ def view(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    # Here, because every tool that answers with a changed note comes here. Only get_handoff checks what it needs.
+    if digests.for_user_only(row):
+        out["text"] = digests.HANDOFF_TEXT
+    # The name in the claim of a held note is text that waits too.
+    if claims.live(row) and not digests.is_held(row):
+        out["claim"] = claims.shown(row)
     if row.get("manual_only") and store.WRITER.get() == store.USER:
         out["manual_only"] = True
     return out
@@ -524,7 +530,7 @@ def shown(snapshot, row, version=None, asked=False):
     if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
         out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
-        out["text"] = digests.WITHHELD
+        out["text"] = digests.HANDOFF_TEXT if digests.for_user_only(row) else digests.WITHHELD
     if row.get("shared") and store.WRITER.get() == store.USER:
         out["shared"] = row["shared"]
     return out
@@ -1246,6 +1252,8 @@ def undoing(id, to_revision=0, expected_revision=0):
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
+        # A claim that was given back must not come back with an earlier version.
+        changed[id]["tags"] = claims.without(changed[id]["tags"])
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
         # Checked here already, because a note that waits blocks no other one with the same text.
@@ -2294,6 +2302,8 @@ def keep(id: str, expected_revision: int) -> dict:
             raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
+        if digests.for_user_only(row):
+            raise ValueError("Only the user can keep a handoff.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
             raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
@@ -2414,6 +2424,9 @@ if __name__ == "__main__":
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
+import claims  # noqa: E402  registers the claim tool
+import issue_work  # noqa: E402,F401  registers the view of an issue
+import handoff  # noqa: E402,F401  registers the handoff tools
 
 if __name__ == "__main__":
     import phone
