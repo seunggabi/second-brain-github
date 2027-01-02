@@ -38,6 +38,12 @@ class ClaimTest(TaskCase):
             self.client(call, *args, **more)
         self.assertEqual(self.row(self.key), before)
 
+    def test_an_undo_keeps_a_tag_of_the_user_that_begins_like_a_claim(self):
+        key = brain.remember("The roof has a warranty", "roof", tags=["claim:warranty"])["id"]
+        brain.update(key, "The roof has no warranty")
+        brain.undo(key)
+        self.assertEqual(self.row(key)["tags"], ["claim:warranty"])
+
     def test_of_two_agents_with_the_same_revision_one_gets_the_task(self):
         real, other = store.commit, []
 

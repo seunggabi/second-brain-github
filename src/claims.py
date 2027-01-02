@@ -51,7 +51,8 @@ def shown(row):
 
 
 def without(tags):
-    return [t for t in tags if not t.startswith(PREFIX)]
+    # A tag of the user can begin with the same word.
+    return [t for t in tags if not CLAIM.fullmatch(t)]
 
 
 def refuse(row, before):
