@@ -1,0 +1,204 @@
+"""Sign-in for programs on other computers: who may connect, and until when. Used only with http_api.py --public-url.
+
+The protocol itself comes from mcp.server.auth. Only hashes of codes and tokens are kept, in one private file.
+"""
+import contextlib
+import hashlib
+import json
+import secrets
+import time
+
+import excluded
+import store
+
+SCOPES = ("read", "write")
+WAIT_SECONDS, CODE_SECONDS, ACCESS_SECONDS = 600, 300, 3600
+# A session that is not used for this long ends.
+IDLE_SECONDS = 30 * 24 * 3600
+CLIENT_SECONDS = 24 * 3600
+CLIENTS, WAITING, SESSIONS, WRONG_TRIES = 200, 100, 50, 5
+# Letters that nobody confuses, and no vowels, so that no words appear.
+LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
+
+
+def hashed(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def shown(text, limit=80):
+    """Text that a client chose, without characters that move the cursor or turn the writing direction."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text or "").split())[:limit] or "(no name)"
+
+
+def state_path():
+    # Not *.json, because every *__*.json here counts as a copy of a repository.
+    return store.cache_path(store.repository()).with_name(
+        "remote-" + store.cache_path(store.repository()).stem + ".state")
+
+
+class Sessions:
+    """Every call reads the file again, so a session that the owner ends in a terminal is closed at once."""
+
+    def __init__(self, path, now=time.time):
+        self.path, self.now = path, now
+
+    def read(self):
+        try:
+            state = json.loads(self.path.read_text())
+            if not all(isinstance(state[k], dict) for k in ("clients", "waiting", "sessions")):
+                raise ValueError
+        except FileNotFoundError:
+            return dict(clients={}, waiting={}, sessions={}, wrong=[])
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("The file with the remote sessions cannot be read. Run: remote revoke --all") from None
+        now = self.now()
+        state["waiting"] = {k: w for k, w in state["waiting"].items() if w["until"] > now}
+        state["sessions"] = {k: s for k, s in state["sessions"].items() if s["refresh_until"] > now}
+        used = {row["client"] for part in ("waiting", "sessions") for row in state[part].values()}
+        state["clients"] = {k: c for k, c in state["clients"].items() if k in used or c["created"] + CLIENT_SECONDS > now}
+        state["wrong"] = [t for t in state["wrong"] if t + WAIT_SECONDS > now]
+        return state
+
+    @contextlib.contextmanager
+    def change(self):
+        """Yield the state and write it afterwards. A failed write is an error: a revoked session must not come back."""
+        with store.locked(self.path):
+            state = self.read()
+            yield state
+            excluded.replace(self.path, json.dumps(state), follow=False)
+
+    def add_client(self, key, name, redirects):
+        with self.change() as state:
+            used = {row["client"] for part in ("waiting", "sessions") for row in state[part].values()}
+            unused = [k for k in state["clients"] if k not in used]
+            if len(state["clients"]) >= CLIENTS:
+                if not unused:
+                    raise ValueError("Too many clients are registered.")
+                # The oldest goes, so that somebody who registers many cannot keep a new client out.
+                del state["clients"][unused[0]]
+            state["clients"][key] = dict(name=shown(name), redirects=redirects, created=self.now())
+
+    def ask(self, client, scopes, **request):
+        """Keep a request until the owner answers. Return the secret name of its page."""
+        page, code = secrets.token_urlsafe(32), "".join(secrets.choice(LETTERS) for _ in range(8))
+        with self.change() as state:
+            if len(state["waiting"]) >= WAITING:
+                raise ValueError("Too many requests are waiting for the owner. Try again in ten minutes.")
+            state["waiting"][code] = dict(request, client=client, name=state["clients"][client]["name"], scopes=scopes,
+                                          page=hashed(page), until=self.now() + WAIT_SECONDS, answer=None)
+        return page
+
+    def find(self, code):
+        """Return what waits under a pairing code, for the owner. Too many wrong codes end every waiting request."""
+        code = "".join(c for c in code.upper() if c.isalpha())
+        with self.change() as state:
+            waiting = state["waiting"].get(code)
+            if waiting and waiting["answer"] is None:
+                return code, waiting
+            state["wrong"].append(self.now())
+            if len(state["wrong"]) >= WRONG_TRIES:
+                state["waiting"], state["wrong"] = {}, []
+        raise ValueError("No request waits under this code. Codes end after 10 minutes, and after 5 wrong ones.")
+
+    def decide(self, code, yes):
+        with self.change() as state:
+            waiting = state["waiting"].get(code)
+            if not waiting or waiting["answer"] is not None:
+                raise ValueError("This request ended while it was waiting for your answer. Connect again.")
+            if yes and len(state["sessions"]) >= SESSIONS:
+                raise ValueError("Too many sessions. End one first: remote revoke ID")
+            waiting.update(answer=yes, until=self.now() + CODE_SECONDS)
+
+    def page(self, page):
+        """Return what the page shows, and with the answer yes the one-time code, once."""
+        digest = hashed(page)
+        found = next(((k, w) for k, w in self.read()["waiting"].items() if w["page"] == digest), None)
+        if not found or found[1]["answer"] is None:
+            return found and dict(found[1], pairing=found[0])
+        with self.change() as state:
+            waiting = state["waiting"].get(found[0])
+            if not waiting or waiting["page"] != digest:
+                return None
+            if not waiting["answer"]:
+                del state["waiting"][found[0]]
+                return dict(waiting, pairing=found[0])
+            code = secrets.token_urlsafe(32)
+            waiting.update(page="", code=hashed(code), until=self.now() + CODE_SECONDS)
+            return dict(waiting, pairing=found[0], secret=code)
+
+    def by_code(self, client, code):
+        """Return the approved request of a one-time code. A code that was used before ends the session it opened."""
+        digest = hashed(code)
+        state = self.read()
+        for waiting in state["waiting"].values():
+            if waiting.get("code") == digest and waiting["client"] == client:
+                return waiting
+        for key, session in state["sessions"].items():
+            if session["code"] == digest and session["client"] == client:
+                self.revoke(key)
+        return None
+
+    def open(self, client, code):
+        """Turn a one-time code into a session. Return its first pair of tokens."""
+        with self.change() as state:
+            pairing = next((k for k, w in state["waiting"].items()
+                            if w.get("code") == hashed(code) and w["client"] == client), None)
+            if not pairing:
+                raise ValueError("The code was used or has ended.")
+            asked = state["waiting"].pop(pairing)
+            # The family stays the same in every refresh token of a session, so an old one can be told from a guess.
+            family = secrets.token_urlsafe(32)
+            session = dict(client=client, name=asked["name"], scopes=asked["scopes"], resource=asked["resource"],
+                           family=hashed(family), code=hashed(code), created=self.now(), used=self.now())
+            state["sessions"][secrets.token_hex(4)] = session
+            return self.fresh(session, family, session["scopes"])
+
+    def fresh(self, session, family, scopes):
+        access, refresh = secrets.token_urlsafe(32), f"{family}.{secrets.token_urlsafe(32)}"
+        # Less can be asked for one access token. The session keeps what the owner allowed.
+        session.update(access=hashed(access), access_scopes=list(scopes), access_until=int(self.now()) + ACCESS_SECONDS,
+                       refresh=hashed(refresh), refresh_until=int(self.now()) + IDLE_SECONDS)
+        return access, refresh
+
+    def by_refresh(self, client, token):
+        """Return the session of a refresh token. One that was replaced is in two hands, so it ends the session."""
+        family = hashed(token.partition(".")[0])
+        for key, session in self.read()["sessions"].items():
+            if session["family"] == family and session["client"] == client:
+                if session["refresh"] == hashed(token):
+                    return key, session
+                self.revoke(key)
+        return None
+
+    def rotate(self, client, token, scopes):
+        with self.change() as state:
+            session = next((s for s in state["sessions"].values()
+                            if s["refresh"] == hashed(token) and s["client"] == client), None)
+            if not session or not set(scopes) <= set(session["scopes"]):
+                raise ValueError("The refresh token was used or has ended.")
+            session["used"] = self.now()
+            return self.fresh(session, token.partition(".")[0], scopes)
+
+    def by_access(self, token):
+        digest = hashed(token)
+        for key, session in self.read()["sessions"].items():
+            if session["access"] == digest and session["access_until"] > self.now():
+                return key, session
+        return None
+
+    def touch(self, key):
+        """Note that a session was used, at most once a minute, so that a read does not become a write each time."""
+        session = self.read()["sessions"].get(key)
+        if session and session["used"] + 60 <= self.now():
+            with self.change() as state:
+                if key in state["sessions"]:
+                    state["sessions"][key]["used"] = self.now()
+
+    def revoke(self, key):
+        with self.change() as state:
+            return state["sessions"].pop(key, None) is not None
+
+    def revoke_all(self):
+        """End everything, also when the file cannot be read."""
+        with store.locked(self.path):
+            excluded.replace(self.path, json.dumps(dict(clients={}, waiting={}, sessions={}, wrong=[])), follow=False)
