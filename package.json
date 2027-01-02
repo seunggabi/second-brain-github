@@ -53,6 +53,7 @@
     "src/calendar_import.py",
     "src/operations.py",
     "src/organize.py",
+    "src/outside.py",
     "src/projects.py",
     "src/proposals.py",
     "src/overview.py",
