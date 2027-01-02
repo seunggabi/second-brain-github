@@ -3996,7 +3996,8 @@ function editor() {
     if (saved) {
       unkeep(DRAFT + note.id)
       // What is typed before the redraw is a new change to what was just saved.
-      base = result
+      // The answer holds other words instead of the text when a source of a digest is gone.
+      base = {...result, text:same(text) ? base.text : text.value.trim()}
       origin = base.text
       latest.replaceChildren()
       copy.replaceChildren()

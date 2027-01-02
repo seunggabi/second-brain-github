@@ -5302,9 +5302,20 @@ def typed_in_editor(page):
     page.unroute("**/api")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet")).to_contain_text("The version saved now is below")
     expect(field).to_have_value(wanted)
-    # What is typed between the save and the redraw is a new change to what was saved.
+    # What is typed between the save and the redraw is a new change to what was saved. The other fields keep their values.
+    for label, value in (("Tags, separated by commas", "walks, health"), ("Due date", "2099-01-02"), ("Due time", "09:30")):
+        page.locator("#sheet").get_by_label(label).fill(value)
+    page.locator("#sheet .fields select").first.select_option("canonical")
+    page.locator("#sheet .fields select").last.select_option("in_progress")
     held, arrive = hold_back(page, "detail")
+
+    def withheld(route):
+        """Answer as for a digest with a deleted source: the text is not in the answer."""
+        answer = route.fetch()
+        route.fulfill(response=answer, json=dict(answer.json(), text="Withheld."))
+    page.route("**/api", lambda r: withheld(r) if r.request.post_data_json["action"] == "edit" else r.fallback())
     page.get_by_role("button", name="Save changes").click()
     happens(page, lambda: held)
     expect(field).to_be_enabled()
@@ -5317,7 +5328,10 @@ def typed_in_editor(page):
     expect(page.locator("#sheet")).not_to_contain_text("The version saved now is below")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .text")).to_contain_text("And more")
-    assert note_with("Morning long walks")["text"].endswith("And more")
+    row = note_with("Morning long walks")
+    assert row["text"] == wanted + " And more", row["text"]
+    assert (row["tags"], row["due"][:10], row["status"], row["task"]) == (["walks", "health"], "2099-01-02", "canonical", "in_progress"), row
+    expect(page.locator("#sheet")).to_contain_text("09:30")
 
 
 def typed_while_undoing(page):
