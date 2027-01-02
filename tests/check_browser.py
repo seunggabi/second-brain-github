@@ -5523,6 +5523,14 @@ def clip(page):
         expect(status).to_have_text("This window is too small to save from. Make it larger, then press Save this note.")
         small.set_viewport_size(size)
         expect(status).to_have_text(warned + " You can press Save this note now.")
+    # The answer to a save is lost: a press that does not count must not bring back the line that nothing is saved.
+    small.evaluate("() => { const real = window.fetch; window.fetch = async (...sent) => { await real(...sent); throw Error() } }")
+    button.click()
+    lost = "The dashboard is not running. Start it, then try again."
+    expect(status).to_have_text(lost)
+    press()
+    expect(status).to_have_text(missed)
+    expect(status).to_have_text(lost + " You can press Save this note now.")
     small.close()
     small = opened(said("{title:'T', url:'https://bank.example/', text:'x'}"))
     expect(small.locator("[data-id=status]")).to_have_text("The page named an address of another site, so nothing was taken.")

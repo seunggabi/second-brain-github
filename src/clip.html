@@ -147,7 +147,9 @@ $('save').onclick = async () => {
     say(found.held ? 'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'
       : found.saved ? 'Saved. You can close this page.' : 'This note was already saved.')
   } catch (error) {
-    say(error.error)
+    // The note can be saved although the answer was lost, so the line that nothing is saved must not come back.
+    first = worded(error.error)
+    say(first)
   }
   busy = false
   arm()
