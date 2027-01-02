@@ -45,7 +45,7 @@ class PhoneTest(RepositoryTest):
 
         def api(path, payload=None):
             query = payload["query"] if payload else ""
-            step = next((s for s in ("addComment", "closeIssue", "createLabel", "createCommitOnBranch") if s in query), None)
+            step = next((s for s in ("addComment", "closeIssue", "reopenIssue", "createLabel", "createCommitOnBranch") if s in query), None)
             if not step:
                 return self.read(query, payload["variables"]) if "ssue" in query else real(path, payload)
             applied, when = True, self.cut and self.cut[1]
@@ -70,7 +70,7 @@ class PhoneTest(RepositoryTest):
         if "hasIssuesEnabled" in query:
             return dict(data=dict(repository=dict(id="R1", hasIssuesEnabled=self.has_issues,
                                                   label=dict(id="L1") if values["label"] in self.labels else None)))
-        rows = [dict(id=k, author=i["author"]) for k, i in self.issues.items() if i["state"] == "OPEN"]
+        rows = [dict(id=k, number=i["number"], author=i["author"]) for k, i in self.issues.items() if i["state"] == "OPEN"]
         start = int(values["after"] or 0)
         return dict(data=dict(viewer=dict(login=self.viewer), repository=dict(issues=dict(nodes=rows[start:start + 2], pageInfo=dict(
             hasNextPage=len(rows) > start + 2, endCursor=str(start + 2))))))
@@ -78,8 +78,8 @@ class PhoneTest(RepositoryTest):
     def write(self, step, given):
         if step == "addComment":
             self.issues[given["subjectId"]]["comments"]["nodes"].append(dict(body=given["body"]))
-        elif step == "closeIssue":
-            self.issues[given["issueId"]]["state"] = "CLOSED"
+        elif step in ("closeIssue", "reopenIssue"):
+            self.issues[given["issueId"]]["state"] = "CLOSED" if step == "closeIssue" else "OPEN"
         else:
             self.labels.add(given["name"])
         return dict(data={})
@@ -426,6 +426,89 @@ CHECKSUMS = {
     "Source: HTTPS://E.org/x": "glljgklhcoddnkgnlokpbihgoplbgdffkhaldecpeegacnoeihokhocdfcolokml",
     "Source: https://a@e.org/x": "npmijihjonmjgcamfabencfhapkfclmnnjocfoeeoinabeicnnbdkladkggcpkpl",
 }
+
+
+class LateEditTest(PhoneTest):
+    def edit_at_close(self, issue, **fields):
+        """The phone saves new text after the note was made and before GitHub closes the issue."""
+        real, left = self.write, [True]
+
+        def write(step, given):
+            if step == "closeIssue" and left:
+                left.pop()
+                issue.update(body=body(**fields))
+            return real(step, given)
+        item = patch.object(self, "write", write)
+        item.start()
+        self.addCleanup(item.stop)
+
+    def test_text_changed_while_closing_opens_the_issue_and_is_taken_after_a_review(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint", tags="home")
+        first = phone.import_notes()
+        self.assertEqual((issue["state"], len(first["refused"]), len(self.notes())), ("OPEN", 1, 1))
+        self.assertIn("--update 1", self.said(issue)[-1])
+        said = len(self.said(issue))
+        phone.import_notes()
+        self.assertEqual((len(self.said(issue)), issue["state"]), (said, "OPEN"))
+        shown = phone.command(update=1)
+        self.assertEqual((shown["current"], shown["newer"], shown["saved"], self.notes()[0]["text"]),
+                         ("Buy paint", "Buy blue paint", False, "Buy paint"))
+        issue["body"] = body(text="Buy red paint")
+        self.assertRaisesRegex(ValueError, "since the preview", phone.command, update=1, seen=shown["seen"])
+        self.assertTrue(phone.command(update=1, seen=phone.command(update=1)["seen"])["saved"])
+        phone.import_notes()
+        [note] = self.notes()
+        self.assertEqual((note["text"], note.get("from_others"), issue["state"]), ("Buy red paint", None, "CLOSED"))
+
+    def test_a_lost_answer_of_the_closing_is_checked_by_the_next_run(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint")
+        self.cut, real, down = ("closeIssue", "after"), self.read, [True]
+
+        def read(query, values):
+            if "node(id:" in query and issue["state"] == "CLOSED" and down:
+                down.pop()
+                raise store.Unconfirmed("GitHub did not respond in time.")
+            return real(query, values)
+        with patch.object(self, "read", read):
+            self.assertEqual(phone.import_notes()["unfinished"], [1])
+        self.assertEqual(issue["state"], "CLOSED")
+        phone.import_notes()
+        phone.import_notes()
+        self.assertEqual((issue["state"], len(self.notes()), sum("--update" in c for c in self.said(issue))), ("OPEN", 1, 1))
+
+    def test_an_unchanged_issue_stays_closed_and_labels_and_comments_do_not_count(self):
+        issue = self.issue()
+        phone.import_notes()
+        issue["comments"]["nodes"].append(dict(body="a bot"))
+        self.assertIsNone(phone.missed(issue))
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 0))
+
+    def test_an_update_is_not_written_over_an_edit_made_here_and_rechecks_the_text(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint")
+        phone.import_notes()
+        [note] = self.notes()
+        issue["body"] = body(text=f"Buy {SECRET}")
+        self.assertRaisesRegex(ValueError, "Not updated", phone.command, update=1)
+        issue["body"] = body(text=ORDERS)
+        issue["userContentEdits"] = dict(totalCount=1, nodes=[dict(editor=dict(__typename="User", login="stranger"))])
+        shown = phone.command(update=1)
+        self.assertEqual((shown["newer"], shown["from_others"]), ("[withheld]", True))
+        brain.update(note["id"], "Buy green paint")
+        self.assertRaisesRegex(ValueError, "changed here", phone.command, update=1, seen=shown["seen"])
+        self.assertEqual(self.notes()[0]["text"], "Buy green paint")
+        brain.forget(note["id"])
+        self.assertRaisesRegex(ValueError, "cannot be updated", phone.command, update=1)
+
+    def test_an_update_with_orders_by_others_waits_for_review(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text=ORDERS)
+        phone.import_notes()
+        issue["userContentEdits"] = dict(totalCount=1, nodes=[dict(editor=dict(__typename="User", login="stranger"))])
+        self.assertEqual(phone.command(update=1, seen=phone.command(update=1)["seen"])["held"], "instructions")
+        self.assertEqual(brain.search_memories("instructions"), [])
 
 
 class ShortcutTest(PhoneTest):

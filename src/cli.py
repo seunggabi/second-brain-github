@@ -198,6 +198,9 @@ def build_parser(tools):
     switch.add_argument("--off", action="store_true", help="stop that")
     sub.add_argument("--allow", action="append", metavar="LOGIN",
                      help="also import issues of this person; repeat it. Replaces the list, and an empty value clears it")
+    sub.add_argument("--update", type=int, default=0, metavar="NUMBER",
+                     help="show the newer text of an issue whose note was saved from an earlier version of it")
+    sub.add_argument("--seen", default="", help="write the update that the preview with this value showed")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")

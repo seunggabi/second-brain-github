@@ -288,6 +288,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A Notion page whose note you moved to another project stays one note: `notion` and `notion_pages` with that `--project` use the moved note. A moved note that you deleted does not come back, and when a project has several notes of one page, none is changed. (#39)
 - In the window of a note, a search for a memory to link to keeps its results when the note is drawn again, such as after another link was made. They were gone until you pressed **Find** again.
 - `forget` takes `expected_revision`: a note that changed since it was read is not deleted, also on a retry. `delete_memory` still deletes by ID alone, so change to `forget` for this check. (#490)
+- Text that somebody changes on a phone while its issue is closed is no longer lost: the import reads the issue again and opens it again. `phone_import --update NUMBER` shows the newer text and writes it into the note only with the `--seen` value of that preview. (#486)
 
 ### Security
 

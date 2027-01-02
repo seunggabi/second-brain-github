@@ -1,8 +1,9 @@
 """Notes from a phone: an issue form in the private data repository, and the import of the issues made with it.
 
 The author and the editors of an issue come from the GitHub API, never from its text. A result holds issue numbers, note
-IDs and fixed reasons, never the text of a note.
+IDs and fixed reasons. Only the preview of an update holds text.
 """
+import itertools
 import json
 import re
 import sys
@@ -61,7 +62,7 @@ REPOSITORY = """query($owner:String!,$name:String!,$label:String!){repository(ow
 id hasIssuesEnabled label(name:$label){id}}}"""
 WAITING = """query($owner:String!,$name:String!,$label:String!,$after:String){viewer{login} repository(owner:$owner,name:$name){
 issues(first:100,after:$after,states:OPEN,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){
-nodes{id author{__typename login}} pageInfo{hasNextPage endCursor}}}}"""
+nodes{id number author{__typename login}} pageInfo{hasNextPage endCursor}}}}"""
 ISSUE = """query($id:ID!){node(id:$id){...on Issue{number state title body fullDatabaseId author{__typename login}
 userContentEdits(first:100){totalCount nodes{editor{__typename login}}}
 timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{...on RenamedTitleEvent{actor{__typename login}}}}
@@ -210,9 +211,18 @@ def known_project(snapshot, name):
     return alike[0]
 
 
+def source_of(issue):
+    return f"phone:{issue['fullDatabaseId']}"
+
+
+def earlier(key, number):
+    return (f"note {key} was made from an earlier version of this issue. To review the newer text, run: "
+            f"cli.py phone_import --update {number}")
+
+
 def save(issue, others):
     """Save the note of an issue once, and return it. It counts as saved even if it was changed or deleted here since."""
-    source = f"phone:{issue['fullDatabaseId']}"
+    source = source_of(issue)
     # The same ID on every computer. Two imports then cannot make two notes.
     key, (given, marked) = sync.digest(source)[:32], parsed(issue)
     fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
@@ -222,8 +232,7 @@ def save(issue, others):
         try:
             if row := snapshot.entries.get(key):
                 if row.get("source_checksum") != fields["source_checksum"] and not holds(row, *given):
-                    raise Refused(f"note {key} was made from an earlier version of this issue. Write a new one for the "
-                                  "changes, or change the note.")
+                    raise Refused(earlier(key, issue["number"]))
                 return row, {}
             row = new_note(snapshot, given, marked, others, fields)
         except Refused as error:
@@ -282,6 +291,53 @@ def waiting(repo):
             return answer["viewer"]["login"], found
 
 
+# ---- text that changed while its issue was closed ----
+
+def missed(issue):
+    """Return why a closed issue has to be open again: its title or body is not what the note was made from."""
+    row = store.load().entries.get(sync.digest(source_of(issue))[:32])
+    if not row:
+        return None
+    try:
+        given = parsed(issue)[0]
+    except Refused as error:
+        return str(error)
+    if row.get("source_checksum") != sync.checksum(json.dumps(given)) and not holds(row, *given):
+        return earlier(row["id"], issue["number"])
+    return None
+
+
+def closing_path():
+    return store.cache_path(store.repository()).with_suffix(".phone-closing")
+
+
+def closing():
+    """Return the issues that were closed, or were to be, and not read again since."""
+    try:
+        return [k for k in json.loads(closing_path().read_text("utf-8"))["issues"] if isinstance(k, str)]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return []
+
+
+def keep_closing(issues):
+    activity.replace(closing_path(), [dict(issues=issues)])
+
+
+def check_closed(key, result):
+    """Read an issue again after its closing, and open it again if its text changed. Kept for a next run until then."""
+    try:
+        issue = store.graphql(ISSUE, id=key)["node"]
+        if issue and issue["state"] == "CLOSED" and (reason := missed(issue)):
+            write("reopenIssue", issueId=key)
+            result["refused"].append(dict(issue=issue["number"], reason=reason))
+            if not said(issue, f"Not saved: {reason}"):
+                write("addComment", subjectId=key, body=f"Not saved: {reason}")
+        keep_closing([k for k in closing() if k != key])
+    except RuntimeError:
+        if issue_number := result["numbers"].get(key):
+            result["unfinished"].append(issue_number)
+
+
 def import_notes(allow=(), me=""):
     """Save the waiting issues of the owner, of me and of the logins in allow. Each is saved, then commented on, then closed.
 
@@ -293,6 +349,11 @@ def import_notes(allow=(), me=""):
         return import_waiting(allow, me)
 
 
+def trusted_logins(owner, me, allow):
+    # Without the empty name, which login() gives to apps and to deleted accounts.
+    return {owner, *(a.casefold() for a in (me, *allow))} - {""}
+
+
 def import_waiting(allow=(), me=""):
     snapshot = store.load()
     if snapshot.format == 1:
@@ -300,10 +361,9 @@ def import_waiting(allow=(), me=""):
     owner = snapshot.repo.split("/")[0].casefold()
     viewer, listed = waiting(snapshot.repo)
     me = me or viewer
-    # Without the empty name, which login() gives to apps and to deleted accounts.
-    trusted = {owner, *(a.casefold() for a in (me, *allow))} - {""}
+    trusted = trusted_logins(owner, me, allow)
     ours = [i["id"] for i in listed if login(i["author"]) in trusted]
-    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="")
+    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="", numbers={})
     try:
         handle(ours, me, result)
     except (RuntimeError, ValueError, OSError) as error:
@@ -311,11 +371,16 @@ def import_waiting(allow=(), me=""):
             raise
         # What was done before is still reported.
         result.update(stopped=str(error), more=True)
+    del result["numbers"]
+    result["unfinished"] = list(dict.fromkeys(result["unfinished"]))
     return result
 
 
 def handle(ours, me, result):
     done = 0
+    # Left over from a run that lost GitHub's answer, or stopped, between closing and reading again.
+    for key in closing():
+        check_closed(key, result)
     for key in ours:
         # A refused issue that has its comment costs no write, so it cannot keep later ones waiting.
         if done == LIMIT:
@@ -341,10 +406,82 @@ def handle(ours, me, result):
             if not said(issue, message):
                 write("addComment", subjectId=key, body=message)
             if row:
+                result["numbers"][key] = number
+                keep_closing([*closing(), key])
                 write("closeIssue", issueId=key, stateReason="COMPLETED")
         except RuntimeError:
             # The note is safe. The next run finds it and does the rest.
             result["unfinished"].append(number)
+        # Also after a lost answer: the issue can be closed with text that was not read.
+        if key in result["numbers"]:
+            check_closed(key, result)
+
+
+# ---- the newer text of a saved issue ----
+
+def edited_here(row):
+    """Tell whether the text was changed here. An import changes the text only together with the checksum."""
+    versions = [row, *(h["before"] for h in reversed(row["history"]))]
+    taken = itertools.takewhile(lambda v: v.get("source_checksum") == row.get("source_checksum"), versions)
+    return list(taken)[-1]["text"] != row["text"]
+
+
+def review(number, seen="", allow=()):
+    """Show the newer text of an open issue next to its note. With seen from that preview, write it into the note."""
+    snapshot = store.load()
+    if snapshot.format == 1:
+        raise ValueError(f"Notes from a phone need the current storage format. {store.MIGRATE_HINT}")
+    me, listed = waiting(snapshot.repo)
+    trusted = trusted_logins(snapshot.repo.split("/")[0].casefold(), me, allow)
+    found = next((i["id"] for i in listed if i["number"] == number and login(i["author"]) in trusted), None)
+    if not found:
+        raise ValueError("No open issue with this number waits for the import.")
+    issue = store.graphql(ISSUE, id=found)["node"]
+    try:
+        (written, name, tags, due), marked = parsed(issue)
+        others = by_others(issue, me) or marked
+        text = re.sub(r"https?://\S+", cleaned, written, flags=re.IGNORECASE) if marked else written
+    except Refused as error:
+        raise ValueError(f"Not updated: {error}") from None
+    key = sync.digest(source_of(issue))[:32]
+    check = sync.checksum(json.dumps((written, name, tags, due)))
+
+    def current(snapshot):
+        # Nothing of a note that is in the trash, waits for review or is left out is shown.
+        row = next((r for r in brain.live(snapshot) if r["id"] == key), None)
+        if not row:
+            raise ValueError("The note of this issue cannot be updated: it was never saved, is in the trash, waits "
+                             "for review or is left out.")
+        if row.get("source_checksum") == check or holds(row, written, name, tags, due):
+            raise ValueError("The note has nothing to take from this issue. The next import closes it.")
+        if edited_here(row):
+            raise ValueError(f"Note {key} was changed here, so it is not overwritten. Make the change in the note, "
+                             "or write a new issue for it.")
+        return row
+
+    row = current(snapshot)
+    # The date that was set here stays.
+    day = dict(due=due) if due and not sync.dated_here(row) else {}
+    shown = f"{row['revision']}.{check}"
+    if seen != shown:
+        if seen:
+            raise ValueError("The note or the issue changed since the preview. Run it again without --seen.")
+        hidden = others and digests.waits(text, row)
+        moved = name and name.casefold() != row["project"].casefold()
+        return dict(issue=number, id=key, current=row["text"], newer=digests.NOT_SHOWN if hidden else text,
+                    new_tags=[digests.NOT_SHOWN if others and digests.waits(t) else t for t in sorted(set(tags) - set(row["tags"]))], **day, **(dict(project_stays=row["project"]) if moved else {}),
+                    from_others=others, saved=False, seen=shown)
+
+    def change(snapshot):
+        row = current(snapshot)
+        if f"{row['revision']}.{check}" != seen:
+            raise ValueError("This memory changed elsewhere. Run the preview again.")
+        new = store.revise(row, "update", text=text, source_checksum=check, tags=list(dict.fromkeys([*row["tags"], *tags])),
+                           **(dict(from_others=True) if others else {}), **day)
+        brain.refuse_duplicate(snapshot, {}, row, store.admit(new, row, snapshot, writer_of(others)))
+        return lambda rows: digests.hold_of(rows[key]), {key: new}
+    held = store.mutate(change, "Import from phone", writer=writer_of(others))
+    return dict(issue=number, id=key, saved=True, **digests.held_result(held))
 
 
 # ---- settings of this computer ----
@@ -364,8 +501,10 @@ def settings():
     return dict(at_start=False, allow=[])
 
 
-def command(on=False, off=False, allow=None):
+def command(on=False, off=False, allow=None, update=0, seen=""):
     """Import now, or only change the settings when one is given. The logins replace the earlier ones."""
+    if update:
+        return review(update, seen, settings()["allow"])
     if not (on or off or allow is not None):
         return import_notes(settings()["allow"])
     # Two programs that change different settings at once must keep both.
