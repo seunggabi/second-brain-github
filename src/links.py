@@ -7,6 +7,7 @@ import threading
 import brain
 import digest
 import hook
+import limits
 import memo
 import organize
 import store
@@ -167,6 +168,9 @@ def start():
 
 def quietly():
     try:
-        automatic()
+        with limits.background():
+            automatic()
+    except limits.Deferred as error:
+        print(error, file=sys.stderr)
     except Exception as error:
         print(f"No notes were linked at this start ({type(error).__name__}).", file=sys.stderr)

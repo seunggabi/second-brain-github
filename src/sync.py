@@ -15,6 +15,7 @@ from datetime import date
 import brain
 import digest as digests
 import guard
+import limits
 import store
 
 
@@ -238,6 +239,7 @@ def plan(snapshot, name, state, items, earlier, refused=None, gone=()):
     return counts, changed
 
 
+@limits.bulk
 def sync(name, provider, apply=False):
     """Preview what a sync would change. With apply, write one commit per page and remember the cursor.
 

@@ -12,6 +12,7 @@ import json
 import os
 import random
 import re
+import sys
 import time as clock
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -275,7 +276,8 @@ def release(job, owner, started=None, **result):
             if started:
                 # The period in which it started: a run across midnight still leaves the new day to do.
                 row.update(done=key(job, started, zone), by=RUNNER)
-    change(job, step, ask=bool(read()["shared"]))
+    with limits.foreground():
+        change(job, step, ask=bool(read()["shared"]))
 
 
 def attempt(job, action, again=False):
@@ -289,14 +291,20 @@ def attempt(job, action, again=False):
         # Only here: the data repository cannot be reached.
         change(job, lambda row, at, zone: row.update(error="offline"), ask=False)
         return "offline"
-    except limits.RateLimited:
+    except limits.RateLimited as error:
+        if isinstance(error, limits.Deferred):
+            # It names only numbers and a time, and the runner has to say why and until when.
+            print(error, file=sys.stderr)
         return "limited"
 
 
 def _attempt(job, action, again):
     started = now()
+    # Reminders are what the user waits for, and again means that a person asked.
+    optional = job != "reminders" and not again
     try:
-        owner, why = claim(job, again)
+        with limits.background(optional):
+            owner, why = claim(job, again)
     except OSError:
         # A reminder keeps its own list of what it announced, so a problem with this file cannot hold it back.
         if EVERY[job] == "hour":
@@ -305,7 +313,8 @@ def _attempt(job, action, again):
     if not owner:
         return why
     try:
-        settled, count = action()
+        with limits.background(optional):
+            settled, count = action()
     except store.Offline:
         release(job, owner, error="offline")
         raise

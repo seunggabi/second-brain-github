@@ -107,6 +107,106 @@ class LimitTest(unittest.TestCase):
             self.assertEqual(store.api("x"), dict(data=1))
 
 
+def quota(remaining, reset, limit=5000, resource="core", body=BODY):
+    return answer(200, body, x_ratelimit_remaining=remaining, x_ratelimit_limit=limit, x_ratelimit_reset=int(reset),
+                  x_ratelimit_resource=resource)
+
+
+class ReserveTest(unittest.TestCase):
+    def setUp(self):
+        LimitTest.setUp(self)
+        self.addCleanup(os.environ.pop, "BRAIN_GH_RESERVE", None)
+        os.environ.pop("BRAIN_GH_RESERVE", None)
+        self.reset = int(self.clock) + 900
+
+    def background(self, path="x", payload=None):
+        # Another process has nothing in memory, only the files.
+        limits._until.clear()
+        with limits.background():
+            return store.api(path, payload)
+
+    def test_background_work_stops_at_the_mark_and_people_go_on(self):
+        self.answers = [quota(500, self.reset)]
+        store.api("x")
+        self.sent = []
+        with self.assertRaises(limits.Deferred) as caught:
+            self.background()
+        self.assertEqual((caught.exception.retry_at, self.sent), (self.reset + 1, []))
+        self.assertRegex(str(caught.exception), "500 of 5000 REST .* goes on after ")
+        # A save, and a read, of a person.
+        self.answers = [quota(499, self.reset), quota(498, self.reset)]
+        store.api("x")
+        store.api("x", method="DELETE")
+        # GraphQL has its own allowance and its own mark.
+        self.answers = [quota(4000, self.reset, resource="graphql")]
+        self.background("graphql", dict(query="query{}"))
+        self.clock = self.reset + 2
+        self.answers = [quota(4999, self.clock + 3600)]
+        self.assertEqual(self.background(), dict(data=1))
+
+    def test_another_account_has_its_own_mark(self):
+        self.answers = [quota(1, self.reset), quota(4000, self.reset)]
+        store.api("x")
+        with patch.dict(os.environ, GH_TOKEN="another"):
+            store.api("x")
+            self.answers = [quota(3999, self.reset)]
+            self.background()
+        with self.assertRaises(limits.Deferred):
+            self.background()
+
+    def test_missing_or_odd_headers_change_nothing(self):
+        for reply in (answer(), answer(200, BODY, x_ratelimit_remaining=1), quota("few", self.reset), quota(1, 9e9),
+                      quota(1, self.reset, resource="search")):
+            self.answers = [reply, answer()]
+            store.api("x")
+            self.background()
+        path = limits.state_path(limits.account(dict(os.environ)))
+        path.with_name(path.name.replace("limit-", "budget-").replace(".json", "-core.json")).write_text("[")
+        self.answers = [answer()]
+        self.background()
+
+    def test_the_quota_answer_and_the_setting_and_a_late_answer(self):
+        row = dict(limit=5000, remaining=30, reset=self.reset)
+        self.answers = [answer(200, json.dumps(dict(resources=dict(core=row, graphql=row))).encode())]
+        store.api("rate_limit")
+        # An older answer that arrives late does not give requests back.
+        self.answers = [quota(4000, self.reset)]
+        store.api("x")
+        for path in ("x", "graphql"):
+            with self.assertRaises(limits.Deferred):
+                self.background(path)
+        os.environ["BRAIN_GH_RESERVE"] = "10,40"
+        self.answers = [quota(29, self.reset)]
+        self.background()
+        with self.assertRaises(limits.Deferred):
+            self.background("graphql")
+        os.environ["BRAIN_GH_RESERVE"] = "0"
+        self.answers = [answer()]
+        self.background("graphql")
+        # Asking for the quota itself is free.
+        os.environ["BRAIN_GH_RESERVE"] = "5000"
+        self.answers = [answer()]
+        self.background("rate_limit")
+
+    def test_a_real_backoff_holds_everybody(self):
+        self.answers = [answer(403, b"{}", x_ratelimit_remaining=0, x_ratelimit_reset=self.reset)]
+        with self.assertRaises(limits.RateLimited):
+            store.api("x")
+        for call in (lambda: store.api("x"), self.background):
+            with self.assertRaises(limits.RateLimited):
+                call()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_only_a_run_that_writes_is_bulk_work(self):
+        marked = limits.bulk(lambda name, apply=False: limits._background.get())
+        self.assertEqual((marked("x"), marked("x", True), marked("x", apply=False)), (False, True, False))
+        with limits.background():
+            self.assertTrue(marked("x"))
+            with limits.foreground():
+                self.assertFalse(marked("x"))
+        self.assertFalse(limits._background.get())
+
+
 class SharedReadTest(unittest.TestCase):
     def test_identical_reads_use_one_request_but_not_across_a_write(self):
         started, go, calls, results = threading.Event(), threading.Event(), [], []

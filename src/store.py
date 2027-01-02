@@ -185,12 +185,15 @@ def api(path, payload=None, method=""):
         if env.get("BRAIN_GH_USER"):
             env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
         who, data = limits.account(env), None if payload is None else json.dumps(payload).encode()
+        # Before identical reads are joined, so that the mark of a background run never answers a person.
+        limits.hold_back(who, path)
 
         def send():
             # The stdin of the server carries the protocol. A child that inherits it can hang on Windows.
             result = subprocess.run([program(args[0]), *args[1:]], input=data, stdin=subprocess.DEVNULL if data is None else None,
                                     capture_output=True, timeout=60, env=env)
             status, headers, result.stdout = limits.split(result.stdout)
+            limits.seen(who, path, headers, result.stdout)
             # Another failure of the last allowed request, such as a 502, can hide a write that was saved.
             return result, *limits.next_time(status, headers, result.stdout, result.returncode)
 

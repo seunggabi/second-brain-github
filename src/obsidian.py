@@ -15,6 +15,7 @@ from pathlib import Path
 import brain
 import digest
 import guard
+import limits
 import organize
 import portability
 import store
@@ -301,6 +302,7 @@ def recorded(record):
         return True
 
 
+@limits.bulk
 def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None,
                  notion=False, refused_before=(), include_deleted=False, revised=None):
     """Preview the notes a vault would add. Write them only when apply is set.

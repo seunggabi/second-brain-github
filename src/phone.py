@@ -13,6 +13,7 @@ import activity
 import brain
 import digest as digests
 import guard
+import limits
 import organize
 import profiles
 import store
@@ -311,6 +312,8 @@ def import_waiting(allow=(), me=""):
             raise
         # What was done before is still reported.
         result.update(stopped=str(error), more=True)
+        if isinstance(error, limits.Deferred):
+            result["waits"] = True
     return result
 
 
@@ -342,6 +345,9 @@ def handle(ours, me, result):
                 write("addComment", subjectId=key, body=message)
             if row:
                 write("closeIssue", issueId=key, stateReason="COMPLETED")
+        except limits.Deferred:
+            # Every later issue would wait too.
+            raise
         except RuntimeError:
             # The note is safe. The next run finds it and does the rest.
             result["unfinished"].append(number)
@@ -403,7 +409,10 @@ def start():
 
 def quietly(allow):
     try:
-        problem = import_notes(allow)["stopped"]
+        with limits.background():
+            problem = import_notes(allow)["stopped"]
+    except limits.Deferred as error:
+        problem = str(error)
     except Exception as error:
         problem = type(error).__name__
     if problem:

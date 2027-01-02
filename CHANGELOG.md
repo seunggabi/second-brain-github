@@ -173,6 +173,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Automatic recall** under **Settings** shows the exact text that a client would get at the start of a session in a folder, or why it gets nothing. It only reads and works while recall is off.
 - **Make manual only** at a note keeps it out of automatic recall. Searches and reads still find it. An older version does not know the mark: it still recalls the note and cannot import an export that holds it.
 - A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
+- Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
 
 ### Changed
 

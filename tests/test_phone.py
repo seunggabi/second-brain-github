@@ -1,5 +1,7 @@
 import contextlib
 import io
+import limits
+import actions
 import json
 import os
 import re
@@ -277,6 +279,31 @@ class ImportTest(PhoneTest):
         result = phone.import_notes()
         self.assertEqual(([s["issue"] for s in result["saved"]], [r["issue"] for r in result["refused"]]), ([1, 4], [2, 3]))
         self.assertTrue(store.from_others(store.load().entries[result["saved"][0]["id"]]))
+
+    def test_an_import_that_stops_at_the_low_mark_goes_on_and_writes_nothing_twice(self):
+        now, api, who = [1_800_000_000.0], store.api, limits.account(dict(os.environ))
+        left = dict(value=5000, reset=int(now[0]) + 900)
+
+        def gated(path, payload=None, method=""):
+            limits.hold_back(who, path)
+            answer = api(path, payload)
+            if "createCommitOnBranch" in (payload or {}).get("query", ""):
+                # Somebody else used the rest while the first note was saved.
+                left["value"] = 10
+            limits.seen(who, path, {"x-ratelimit-remaining": str(left["value"]), "x-ratelimit-limit": "5000",
+                                    "x-ratelimit-reset": str(left["reset"])}, b"")
+            return answer
+        first, second = self.issue(text=body("first")), self.issue(text=body("second"))
+        with patch.object(store, "api", gated), patch.object(limits.time, "time", lambda: now[0]):
+            with limits.background(), patch.dict(os.environ, BRAIN_LOGIN="user"):
+                said, failed = actions.import_phone()
+            self.assertRegex(said, "1 saved.*10 of 5000 GraphQL.*goes on after ")
+            self.assertEqual((failed, first["state"], second["state"], self.said(first)), (False, "OPEN", "OPEN", []))
+            now[0], left["reset"] = left["reset"] + 2, left["reset"] + 3600
+            left["value"] = 5000
+            self.assertEqual(len(phone.import_notes()["saved"]), 2)
+        self.assertEqual((first["state"], second["state"], len(self.said(first))), ("CLOSED", "CLOSED", 1))
+        self.assertEqual(len([r for r in self.notes() if r.get("source")]), 2)
 
     def test_a_failure_later_in_the_run_still_reports_what_was_saved(self):
         self.issue(text=body("first")), self.issue(text=body("second"))
