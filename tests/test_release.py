@@ -37,11 +37,11 @@ class ReleaseCheckTest(unittest.TestCase):
             (root / "server.json").write_text(json.dumps(server))
             (root / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1.0.0"\n')
             (root / "uv.lock").write_text('[[package]]\nname = "x"\nversion = "1.0.0"\n')
-            (root / "CHANGELOG.md").write_text("## [1.0.0]\n")
+            (root / "CHANGELOG.md").write_text("## [1.0.0] - 2027-01-02\n")
             self.assertEqual(check_package.check_versions(root), [])
             server["packages"][0]["version"] = "0.9.0"
             (root / "server.json").write_text(json.dumps(server))
-            (root / "CHANGELOG.md").write_text("## [Unreleased]\n")
+            (root / "CHANGELOG.md").write_text("## [1.0.0] - not published yet\n")
             self.assertEqual(len(check_package.check_versions(root)), 2)
 
 
