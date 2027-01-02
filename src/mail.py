@@ -708,7 +708,7 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
     entries = store.load().entries
     held = holders(entries, project)
     hidden = {ids[key][0] for key, rows in threads.items()
-              if digest.is_held(entries.get(note_key(home(entries, held, ids[key], map(short_form, rows)))) or {})}
+              if any(digest.is_held(entries.get(note_key(i)) or {}) for i in [*ids[key], *(i for r in rows for i in held.get(short_form(r), ()))])}
     hidden |= {note["ids"][0] for note, item in zip(notes, done) if item["hidden"]}
     same_id = [dict(mail=WITHHELD, sender=WITHHELD) if ids[key][0] in hidden else dict(mail=said(title_of(r)), sender=said(sender_name(r)))
                for key, rows in threads.items() for r in rows if shared[r["message_id"]] > 1][:SHOWN]
