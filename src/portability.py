@@ -172,13 +172,24 @@ def parse(text):
     return json.loads(text)
 
 
+WRONG_COUNT = "The note count does not match. The file is incomplete or was changed."
+WRONG_SUM = "The checksum does not match. The file is damaged or was changed."
+
+
 def read(path, compose=True):
     """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
 
     path: a file, or its bytes.
     """
+    import backup_lines
+
+    checksum = None
     try:
-        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
+        if document := backup_lines.header(path):
+            document["notes"] = []
+            checksum = backup_lines.summed(path, document["notes"])[1]
+        else:
+            document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -187,13 +198,13 @@ def read(path, compose=True):
         raise ValueError("This export has an unknown version. Upgrade second-brain-github.")
     rows = document.get("notes")
     if not isinstance(rows, list) or document.get("count") != len(rows):
-        raise ValueError("The note count does not match. The file is incomplete or was changed.")
+        raise ValueError(WRONG_COUNT)
     try:
-        intact = document.get("sha256") == hashlib.sha256(canonical(rows)).hexdigest()
+        intact = document.get("sha256") == (checksum or hashlib.sha256(canonical(rows)).hexdigest())
     except RecursionError:
         intact = False
     if not intact:
-        raise ValueError("The checksum does not match. The file is damaged or was changed.")
+        raise ValueError(WRONG_SUM)
     found, notes, refused = {}, {}, {}
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None
@@ -277,8 +288,12 @@ def matches(row, note, originals, lost):
 
 # ---- tasks that would wait for themselves ----
 
+CIRCLE_KEPT = "Some tasks wait for themselves, and no link of that circle can be left out here. They are imported as they are."
+
+
 def circles(entries, keys):
-    """Return the circles of prerequisites that these tasks are in, each as the set of its IDs."""
+    """Return the circles of prerequisites that these tasks are in, each as the set of its IDs. A task in the trash holds up none."""
+    entries = {k: r for k, r in entries.items() if not r.get("deleted_at")}
     ahead = {k: [t for t in brain.tasks.prerequisites(r) if t in entries] for k, r in entries.items()}
     back, found = {}, []
     for k, needs in ahead.items():
@@ -591,17 +606,27 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 rows[key] = without_prerequisites(rows[key], {targets.get(t, t) for t in gone})
         entries = merged()
         rings = circles(entries, [*own, *fixes])
-        inside = set().union(*rings)
-        if not inside:
+        if not rings:
             return {}
-        skipped = {row["id"]: key for key, row in rows.items() if row["id"] in inside}
         whole = replace(snapshot, entries=entries)
         # A hidden note is never named or counted, so only the links between two that may be shown are.
-        seen, all_edges = organize.permitted(whole), edges(entries, rings)
+        seen = organize.permitted(whole)
+
+        def offered(k, t):
+            """Tell whether the person sees this link and can leave it out: the file brings it, and it is not here yet."""
+            return (k in seen and t in seen and name(k) in notes and name(t) in brain.tasks.prerequisites(notes[name(k)])
+                    and t not in brain.tasks.prerequisites(snapshot.entries.get(k, dict(links=()))))
+        # Nobody could open such a circle here, and a restore must not lose its notes.
+        closed = [ring for ring in rings if not any(offered(k, t) for k, t in edges(entries, [ring]))]
+        if closed:
+            found["circle_kept"] = CIRCLE_KEPT
+        rings = [ring for ring in rings if ring not in closed]
+        inside, all_edges = set().union(*rings), edges(entries, rings)
+        skipped = {row["id"]: key for key, row in rows.items() if row["id"] in inside}
         if named := [key for i, key in skipped.items() if i in seen]:
             found["dependency_cycles"] = named
         shown = [
-            dict(id=name(k), text=start_of(entries[k], whole), target=name(t), target_text=start_of(entries[t], whole), can_leave_out=k in own)
+            dict(id=name(k), text=start_of(entries[k], whole), target=name(t), target_text=start_of(entries[t], whole), can_leave_out=offered(k, t))
             for k, t in all_edges if k in seen and t in seen]
         if shown:
             found["circular_links"] = shown
@@ -696,7 +721,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                                "Run the same import again to finish it, or roll it back.") from error
     if apply and not copy_conflicts:
         # Another computer can write between commits. The last plan lists every note that was not written here.
-        first = {k: found[k] for k in ("removed_links", "held") if k in found}
+        first = {k: found[k] for k in ("removed_links", "held", "circle_kept") if k in found}
         found = dict(latest, new=added, **first)
     elif apply:
         # An edit during the import can close a circle, and then its tasks were not written either.

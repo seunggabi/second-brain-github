@@ -14,6 +14,11 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
+- `cli.py report quality` lists each note to review once, with its reasons, and shows how the counts changed on the days on which it ran. (#442)
+- `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
+- `cli.py report closeout` says what is still open in a project before you archive it. It archives nothing. (#468)
+
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
 - **Path to another memory** in the graph of a note shows a shortest path of links to another memory of its project, in the picture and as a list with the type and direction of each link.
@@ -181,6 +186,19 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py evidence trace` lists every note that draws on a revision that you marked as wrong, also over several steps. You confirm, correct or dismiss each one. (#448)
 - `cli.py evidence conflicts` lists two notes of a project whose `Fact: subject | property | value` lines differ for the same days. (#438)
 - `cli.py check_cache --device` shows which revision this computer last read, whether GitHub has a newer one and how many notes wait to be sent. (#475)
+- `settings --compare`, `compare_models --query` and `proposals impact` show on your own notes what a setting, another search model or a proposal would change in search results, without writing anything.
+- Pull requests that change the ranking get a report of Korean, English and cross-language search results, and fail when one of them loses.
+- `recalled --record on` records on this computer which revision of a note went to which AI client, without any text or query, and `--show history` lists it. Off by default. (#477)
+- `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
+- `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
+- `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
+- Setup names the steps that are finished, the one where it stopped and what to do next. A second run keeps the chosen account and repository. At the end it offers to save, recall and delete one made-up note through your client.
+- `cli.py disk --projects` shows the bytes of each project: notes, history and trash. The preview of an import shows what it adds, and you can set a limit for warnings and one that nothing may pass. Without them nothing is limited.
+- `check_backup` reads a `.jsonl` backup a line at a time, so a large one no longer has to fit into memory. An import of one needs less memory too. What they report stays the same.
+- `claim_task` lets one AI client hold a task while it works on it. The claim ends by itself, and another client can then take the task over. An older version keeps the claim as a tag and does not enforce it. (#464)
+- `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
+- `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
+- `draft_handoff` and `get_handoff` pass work from one AI client to another. You read and confirm the text first, it ends by itself, and it stays hidden when a note behind it may not be shown any more. An older version treats it as a digest. (#437)
 
 ### Changed
 

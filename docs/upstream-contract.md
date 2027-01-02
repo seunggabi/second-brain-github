@@ -45,14 +45,14 @@ test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token)
 
 | | stdio | `/mcp` | REST | Reason |
 |---|---|---|---|---|
-| Tools | all 49 | same list and schemas | 18 with a route | REST follows upstream paths where one exists |
+| Tools | all 53 | same list and schemas | 18 with a route | REST follows upstream paths where one exists |
 | Success | MCP content and structured content | identical | the bare JSON value, lists included | REST has no MCP envelope |
 | Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, `{error, kind, request_id}`, message without the prefix | HTTP has its own error form |
 | Unknown argument | error that names it, ignored by the original four tools | identical | error `Unknown parameter` | a misspelled filter must not widen the answer; clients of the original server may send more |
 | Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | same as `/mcp` | a local port is open to other programs |
 | Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |
 
-Tools without a REST route: `add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `delete_memory`, `explore_memory`, `find_memories`, `finish_occurrence`, `identity`, `keep`, `list_decisions`, `list_recent`, `list_tags`, `move_project`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
+Tools without a REST route: `add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `claim_task`, `delete_memory`, `draft_handoff`, `explore_memory`, `find_memories`, `finish_occurrence`, `get_handoff`, `identity`, `issue_work`, `keep`, `list_decisions`, `list_recent`, `list_tags`, `move_project`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
 
 ## Behavior
 
@@ -112,4 +112,4 @@ Not part of upstream. Pinned against commit c82e33c.
 
 ## Tools only here
 
-`add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `find_memories`, `finish_occurrence`, `identity`, `keep`, `list_decisions`, `list_tags`, `move_project`, `move_task`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`
+`add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `claim_task`, `draft_handoff`, `find_memories`, `finish_occurrence`, `get_handoff`, `identity`, `issue_work`, `keep`, `list_decisions`, `list_tags`, `move_project`, `move_task`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`

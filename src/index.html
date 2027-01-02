@@ -494,7 +494,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', link_proposed:'Linked from a proposal', link_auto:'Linked by the program', unlink:'Link removed', superseded:'Replaced by another memory', switched_off:'Standing instruction switched off', task:'Task moved', snooze:'Snoozed',
   release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed', date_set:'Due date set from the text',
-  received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
+  received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed', claim:'Claimed by an AI client', unclaim:'Claim given back'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unsupported_evidence:'You marked a line that its source does not support',
@@ -3489,6 +3489,7 @@ function backup() {
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         (plan.circular > 0 || plan.some_unavailable) && el('p', {}, 'Some tasks would wait for themselves, so they are not imported. Leave out one link of the circle to import them.'),
         plan.some_unavailable && el('p', {}, 'A part of the circle cannot be shown here.'),
+        plan.circle_kept && el('p', {}, 'Some tasks wait for themselves, and no link of that circle can be left out here. They are imported as they are.'),
         plan.circular_links.length > 0 && el('ul', {className:'old', tabIndex:0, aria:{label:'Links in a circle'}}, plan.circular_links.map(r => el('li', {}, `“${r.text}” waits for “${r.target_text}”. `,
           r.can_leave_out ? el('button', {type:'button', aria:{label:`Leave out: “${r.text}” waits for “${r.target_text}”`}, onclick:() => again([...left, `${r.id}:${r.target}`])}, 'Leave out') : el('small', {}, 'This link is here already. Remove it in the task itself.')))),
         left.length > 0 && el('p', {}, `Links of circles that you leave out: ${left.length}. `, button('Keep them again', () => again([]))),

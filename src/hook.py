@@ -264,9 +264,13 @@ def start(client, payload, folders):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
-    text = compose(project_for(folders[0]), store.load(), budgets().get(client))["text"]
+    sent = []
+    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent)["text"]
     if not text:
         return None
+    import returned
+
+    returned.add("hook", client, sent)
     if client == "cursor":
         return dict(additional_context=text)
     if client == "copilot":
@@ -311,10 +315,11 @@ def estimate(text):
     return sum(max(1, len(piece.encode("utf-8", "replace")) - 1) if piece > "\x7f" else 1 for piece in PIECES.findall(text))
 
 
-def compose(project, snapshot, budget=None):
+def compose(project, snapshot, budget=None, sent=None):
     """Choose the notes and write the text that recall sends. The hook and its preview both use this, so they cannot differ.
 
     budget: the most tokens by estimate, if the user set one. Entries stay whole and in their order, so what does not fit ends the text.
+    sent: a list that gets the ID, the revision and the estimated tokens of each entry in the text.
     why: the reason when there is no text. entries: how many the text holds. skipped: how many more did not fit into it.
     """
     import brain
@@ -359,6 +364,8 @@ def compose(project, snapshot, budget=None):
             break
         text += line
         entries += 1
+        if sent is not None:
+            sent.append([row["id"], row["revision"], estimate(line)])
     if not entries:
         return dict(nothing, why=TOO_SMALL, skipped=len(lines))
     return dict(text=text + end, why="", entries=entries, skipped=len(lines) - entries)

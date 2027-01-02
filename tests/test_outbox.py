@@ -130,6 +130,16 @@ class OutboxTest(RepositoryTest):
         self.assertNotIn("pending-", self.unsent())
         self.assertEqual(outbox.path().read_text(), "{")
 
+    def test_a_damaged_file_does_not_hide_that_nothing_was_saved(self):
+        outbox.path().parent.mkdir(parents=True, exist_ok=True)
+        outbox.path().write_text("{")
+        answer = self.unsent()
+        self.assertIn(str(AWAY), answer)
+        self.assertIn("The note is not saved", answer)
+        self.assertNotIn(str(outbox.path().parent), answer)
+        self.assertNotIn("outbox.json", answer)
+        self.assertEqual(outbox.path().read_text(), "{")
+
     def test_another_account_or_repository(self):
         key = self.kept()
         for other in (dict(BRAIN_GH_USER="bob"), dict(BRAIN_REPO="ada/other")):

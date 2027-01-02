@@ -14,6 +14,7 @@ from pathlib import Path
 import brain
 import memo
 import operations
+import outbox
 import portability
 import store
 
@@ -92,7 +93,7 @@ def disk_use(clear=False, apply=False):
     report = dict(folder=str(root), note_copies=copies, vectors=sum(size_of(p) for p in root.glob("*__*.vectors")),
                   browser="Drafts, unsaved changes, saved searches and templates of the dashboard are in your browser. "
                           "They cannot be measured from here.",
-                  import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"),
+                  import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"), unsent_notes=size_of(outbox.path()),
                   search_model=size_of(Path(constants.HF_HUB_CACHE, f"models--{brain.MODEL.replace('/', '--')}")))
     if not clear:
         return report

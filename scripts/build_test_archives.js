@@ -94,7 +94,7 @@ Other commands, in ${terminal} in this folder:
 
 Uninstall shows what it removes and asks first. It removes the program, its entries in your
 AI clients, and the copy of your notes and the search data on this computer. Your private
-repository on GitHub, your settings and sessions that are not saved yet stay.
+repository on GitHub, your settings, and sessions and notes that are not saved yet, stay.
 `;
 
 const CRC = Array.from({ length: 256 }, (_, n) => {
