@@ -51,13 +51,16 @@ def in_folder(folder):
             yield path.relative_to(folder).as_posix(), None if path.is_symlink() or not path.is_file() else lambda path=path: open(path, "rb")
 
 
+def grid(rows):
+    """Return the lines of a Markdown table. The first row is its head."""
+    lines = ["| " + " | ".join(re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", " ".join(cell.split())) for cell in row) + " |" for row in rows]
+    return [lines[0], "|" + " --- |" * len(rows[0]), *lines[1:]]
+
+
 def table(data, title):
     """Return the CSV of a database as a Markdown table."""
-    rows = [[re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", " ".join(cell.split())) for cell in row] for row in csv.reader(io.StringIO(data)) if row]
-    if not rows:
-        return ""
-    lines = ["| " + " | ".join(row) + " |" for row in rows]
-    return "\n".join([f"# {title}", "", lines[0], "|" + " --- |" * len(rows[0]), *lines[1:]])
+    rows = [row for row in csv.reader(io.StringIO(data)) if row]
+    return "\n".join([f"# {title}", "", *grid(rows)]) if rows else ""
 
 
 class Unpacked:

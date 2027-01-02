@@ -9,7 +9,10 @@ import re
 import socket
 import threading
 import time
-from urllib.parse import quote
+from collections import Counter
+from urllib.parse import quote, unquote, urlsplit
+
+import notion
 
 # The version that the official reference named on 2027-01-02.
 HOST, VERSION = "api.notion.com", "2026-12-01"
@@ -135,3 +138,46 @@ def page_id(value):
     """Return an ID as an export writes it, or None. Notion takes both forms, with hyphens and without."""
     value = value.replace("-", "").lower() if isinstance(value, str) else ""
     return value if re.fullmatch("[0-9a-f]{32}", value) else None
+
+
+# ---- what a page holds, as Markdown ----
+
+# Notion gives files an address that lets anybody in for an hour. A person can also have pasted one.
+SIGNED = re.compile(r"https?://[^\s()<>]*(?:X-Amz-|[?&]Signature=|[?&]sig=)[^\s()<>]*", re.IGNORECASE)
+AT_NOTION = re.compile(r"(?:https?://(?:[\w-]+\.)?notion\.(?:so|com|site))?/[^?#]*?([0-9a-f]{32})(?:[?#].*)?", re.IGNORECASE)
+
+
+def address(url):
+    """Return the target of a link, with one form for a page of Notion, or nothing for a link that is none."""
+    url = url if isinstance(url, str) else ""
+    if page := AT_NOTION.fullmatch(url.replace("-", "") if url.startswith("/") else url):
+        return f"https://www.notion.so/{page[1].lower()}"
+    return re.sub(r"[\s()<>]", lambda m: quote(m[0], safe=""), url) if re.match(r"(?:https?://|mailto:)", url, re.IGNORECASE) else ""
+
+
+def words(parts):
+    """Return rich text as Markdown."""
+    text = ""
+    for part in parts or []:
+        plain, look = part.get("plain_text") or "", part.get("annotations") or {}
+        if part.get("type") == "equation":
+            plain = f"${part['equation']['expression']}$"
+        said = plain.strip()
+        link = address(part.get("href"))
+        if said:
+            marked = said
+            for name, mark in (("code", "`"), ("bold", "**"), ("italic", "*"), ("strikethrough", "~~")):
+                marked = f"{mark}{marked}{mark}" if look.get(name) else marked
+            marked = f"[{marked}]({link})" if link and link != said else marked
+            plain = plain.replace(said, marked, 1)
+        text += plain
+    return text
+
+
+def file_name(file):
+    """Return only the name of a file, because its address is a secret for a time."""
+    name = file.get("name") or ""
+    if not name or "://" in name:
+        with contextlib.suppress(ValueError):
+            name = unquote(urlsplit(name or (file.get(file.get("type")) or {}).get("url") or "").path).rsplit("/", 1)[-1]
+    return " ".join(name.split())[:200] or "no name"
