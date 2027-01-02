@@ -138,7 +138,8 @@ class NotesTest(RepositoryTest):
     def test_a_deletion_in_the_broken_state_counts(self):
         for name, cut in (("whole fields", lambda t: t.replace('"project"', "project", 1)),
                           ("the last change is readable", lambda t: t[:t.index('"deleted_at"')]),
-                          ("nobody can tell", lambda t: t[:t.index('"history"')])):
+                          ("nobody can tell", lambda t: t[:t.index('"history"')]),
+                          ("cut before the revision", lambda t: t[:t.index('"revision"')]), ("empty", lambda t: "")):
             with self.subTest(name):
                 key, path = self.note(f"note {name}")
                 kept = self.github.files[path]
@@ -147,7 +148,7 @@ class NotesTest(RepositoryTest):
                 # The commit that deleted it is the one that broke the file.
                 self.github.put(path, kept)
                 self.github.put(path, cut(trashed))
-                self.refused(key, "delet")
+                self.refused(key, "delet|no longer says its revision")
 
     def test_a_later_change_that_is_readable_is_named_as_lost(self):
         key, path = self.note()
