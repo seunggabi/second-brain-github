@@ -60,7 +60,9 @@ CAUGHT = {"PermissionError", "Repeated", "broken"}
 # The page says its own words for these, by their kind.
 OWN_WORDS = {"This link is missing or old.", "The dashboard now uses another repository."}
 # store.admit says these only to a remote session, and its other errors reach the page.
-REMOTE_ONLY = "A program on another computer cannot "
+REMOTE_ONLY = {"A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.",
+               "A program on another computer cannot change what describes the project default, or a project with standing "
+               "instructions. Do it on the computer of the owner."}
 
 
 # What these return, or put in a list of refused or kept notes, reaches the page as a reason.
@@ -111,7 +113,7 @@ def fixed_errors():
 
     for module, tree in trees.items():
         visit(module, tree, module)
-    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS and not text.startswith(REMOTE_ONLY)}
+    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS | REMOTE_ONLY}
 
 
 def shapes(nodes):

@@ -6230,6 +6230,32 @@ def clip(page):
     expect(status).to_have_text(missed)
     expect(status).to_have_text(lost + " You can press Save this note now.")
     small.close()
+    # The same, and then the dashboard starts again with a new link: the text comes back without the line that nothing is saved.
+    import dashboard
+
+    link = f"{here}/#token="
+    for language, secret, before, after in (
+            ("en", "ghp_" + "PLANT" * 8, warned, "Check the text. What looked like a secret was replaced."),
+            ("ko", "b", "내용을 확인하세요. 아직 저장하지 않았습니다.", "내용을 확인하세요."),
+            ("es", "c", "Revisa el texto. Aún no se ha guardado nada.", "Revisa el texto."),
+            ("en", "d", "Check the text. Nothing is saved yet.", "Check the text.")):
+        context.add_cookies([dict(name="brain_lang", value=language, url=here)])
+        small = opened(said("{title:'T', url:location.href, text:'%s'}" % secret))
+        button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+        expect(status).to_have_text(before)
+        small.evaluate("() => { const real = window.fetch; window.fetch = async (...sent) => { window.fetch = real; await real(...sent); throw Error() } }")
+        button.click()
+        expect(status).not_to_have_text(before)
+        expect(button).to_be_enabled()
+        with patch.object(dashboard, "TOKEN", "n" * 43):
+            button.click()
+            expect(button).to_be_enabled()
+            page.goto("about:blank")
+            page.goto(link + dashboard.TOKEN)
+            expect(status).to_have_text(after)
+            small.close()
+        page.goto("about:blank")
+        page.goto(link + dashboard.TOKEN)
     small = opened(said("{title:'T', url:'https://bank.example/', text:'x'}"))
     expect(small.locator("[data-id=status]")).to_have_text("The page named an address of another site, so nothing was taken.")
     expect(small.locator("[data-id=found]")).to_be_hidden()

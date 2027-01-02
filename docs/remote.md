@@ -65,6 +65,7 @@ To turn everything off, stop the server and run `remote revoke --all`. Without `
 - The sign-in is OAuth 2.1 from the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), with PKCE (S256 only), exact redirect addresses and a check that a token is meant for this address.
 - A one-time code works for 5 minutes, an access token for an hour. A refresh token works once. If an old one comes again, somebody else may have it, so the session ends and you connect again.
 - Only hashes of tokens are kept, in `~/.cache/second-brain-github/remote-OWNER__REPO.state`, which only you can read.
+- While your GitHub account cannot read the notes repository, for example because its access was taken away, no session can read or save a note, and none comes from the copy on your computer either. It works again when the access is back.
 - The server answers only when `Host` is exactly your address, and refuses requests from other web pages. It believes no forwarded header.
 - In a minute it takes 10 registrations, 10 sign-ins and 60 token requests from everybody together, and 120 requests from each session. Wrong tokens have a limit of their own, 60 a minute. Old registrations and waiting sign-ins are dropped.
 - A mistake in a sign-in is shown on the page while you have approved nothing of that program, so your address cannot be used to send people elsewhere. Only when you answer no does the page go back to the address that the program gave.

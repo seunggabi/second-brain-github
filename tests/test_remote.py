@@ -30,20 +30,25 @@ from mcp.shared.auth import OAuthClientMetadata
 from starlette.testclient import TestClient
 
 import brain
+import decisions
 import hook
 import http_api
+import organize
 import proposals
 import sign_in
 import store
+import tasks
 from tests import test_http_api
 from tests.test_brain import RepositoryTest
 from tests.test_gate import ORDER
+from tests.test_store import NOT_FOUND
 
 LOCAL, HOST = "127.0.0.1:8899", "memory.example.org"
 BACK = "https://client.example/back"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).decode().rstrip("=")
 RESOURCE = f"https://{HOST}/mcp"
+REAL_API = store.api
 
 
 class RemoteTest(RepositoryTest):
@@ -464,6 +469,153 @@ class AttackTest(RemoteTest):
         self.sessions.path.write_text("{")
         self.assertEqual(self.get("/list", tokens["access_token"]).status_code, 503)
         self.assertEqual(self.web.post("/token", data=dict(client_id="x")).status_code, 503)
+
+
+class LostAccessTest(RemoteTest):
+    """The account of the owner cannot read the repository any more, while a whole copy of it is still on this computer."""
+    ANSWERS = {"401": dict(stderr=b"gh: Bad credentials (HTTP 401)"), "403": dict(stderr=b"gh: Forbidden (HTTP 403)"),
+               "404": dict(stderr=b"gh: Not Found (HTTP 404)"), "gone": dict(stdout=NOT_FOUND)}
+
+    @contextlib.contextmanager
+    def lost(self, stdout=b"", stderr=b""):
+        refused = subprocess.CompletedProcess([], 1, stdout, stderr)
+        with unittest.mock.patch.object(store, "api", REAL_API), unittest.mock.patch.object(store.subprocess, "run", return_value=refused):
+            yield
+
+    def setUp(self):
+        super().setUp()
+        self.token = self.connect("read write")[1]["access_token"]
+
+    def note(self, name, **more):
+        return brain.save_approved(f"PLANT {name}", "p", **more)["id"]
+
+    def call(self, name, given):
+        """Return whether it worked and the whole answer, of a tool or of (method, path)."""
+        self.clock += 1
+        if isinstance(name, str):
+            answer = self.tool(self.token, name, **given)
+            return answer.status_code == 200 and not answer.json()["result"].get("isError"), answer.text
+        method, path = name
+        answer = self.web.request(method, path, headers=dict(authorization=f"Bearer {self.token}"),
+                                  **(dict(params=given) if method == "GET" else dict(json=given)))
+        return answer.status_code == 200, answer.text
+
+    def refused(self, name, given):
+        commits = self.github.commits
+        for status, answer in self.ANSWERS.items():
+            with self.subTest(name, status=status), self.lost(**answer):
+                worked, text = self.call(name, given)
+                self.assertFalse(worked, text)
+                self.assertNotIn("PLANT", text)
+        self.assertEqual(self.github.commits, commits)
+
+    def test_no_reading_way_gives_a_note_until_the_access_is_back(self):
+        a, b = self.note("one"), self.note("two", tags=["capsule:core", "capsule-slot:identity"])
+        brain.link(a, b)
+        one, query, project = dict(id=a), dict(query="PLANT"), dict(project="p")
+        tools = dict(search_memories=query, recall=query, get=one, list_recent={}, history=one, list_projects={}, connections=one, brief={},
+                     get_prompt_capsule=dict(kind="core"), digest=project, review_stale={}, suggest_links=project, suggest_merges=project,
+                     review_held={}, explore_memory={}, find_memories=query, list_tags={}, check_links={}, blocked_tasks={},
+                     list_decisions={}, calibration={}, standing_instructions=project)
+        paths = {"/stats": {}, "/graph": {}, "/stats/recalled": {}, "/list": {}, "/trash": {}, "/recall": query, "/entry": one,
+                 "/entry/history": one, "/projects": {}, "/connections": one, "/brief": {}, "/digest": project,
+                 "/prompt-capsules/core": {}, "/prompt-capsules/project": project}
+        # These hold no note: whether the server runs, its settings, the allowance at GitHub, and the name of the repository.
+        self.assertEqual({*tools, *paths, "/mcp", "identity", "/health", "/config", "/quota"}, {n for n, s in sign_in.NEEDS.items() if s == "read"})
+        for name, given in (*tools.items(), *((("GET", path), given) for path, given in paths.items())):
+            with self.subTest(name):
+                self.assertTrue((first := self.call(name, given))[0], first)
+                self.refused(name, given)
+                self.assertTrue((again := self.call(name, given))[0], again)
+        for name in ("identity", ("GET", "/health"), ("GET", "/config"), ("GET", "/quota")):
+            with self.subTest(name), self.lost(**self.ANSWERS["404"]):
+                self.assertNotIn("PLANT", self.call(name, {})[1])
+
+    def test_no_writing_way_saves_or_shows_a_note_until_the_access_is_back(self):
+        note = self.note
+        due = lambda name: note(name, due="2026-01-05", task="todo")
+        linked, other, repeats = note("linked"), note("other"), due("repeats")
+        brain.link(linked, other)
+        tasks.set_repeat(repeats, "weekly", "UTC")
+        undone, decision = note("undone"), decisions.record_decision("PLANT decision", 70, "2027-01-09", "p")["id"]
+        brain.append(undone, "more")
+        group = organize.bulk_edit([note("bulk")], add_tags=["x"], apply=True)["group"]
+        source = note("source")
+        tools = dict(
+            save_memory=dict(text="PLANT a", project="p"), remember=dict(content="PLANT b", project="p"),
+            update_memory=dict(memory_id=note("c"), text="PLANT d", project="p", expected_text="PLANT c", expected_project="p"),
+            delete_memory=dict(memory_id=note("e")), append=dict(id=note("f"), addition="g"), update=dict(id=note("h"), content="PLANT i"),
+            set_status=dict(id=note("j"), status="draft"), forget=dict(id=note("k")), undo=dict(id=undone),
+            link=dict(source_id=note("l"), target_id=other), unlink=dict(source_id=linked, target_id=other),
+            resolve=dict(id=due("m"), action="done"), move_task=dict(id=due("n"), state="blocked"),
+            save_digest=dict(project="p", text="PLANT digest", start="2020-01-01", end="2099-01-01", sources=[dict(id=note("cited"), revision=1)]),
+            keep=dict(id=note("s"), expected_revision=1), bulk_edit=dict(ids=[note("o")], add_tags=["y"], apply=True),
+            undo_bulk=dict(group=group, apply=True), set_project=dict(project="p", description="d", apply=True),
+            rename_tag=dict(source="x", target="z", apply=True), set_repeat=dict(id=due("q"), every="daily", timezone="UTC"),
+            finish_occurrence=dict(id=repeats, occurrence="2026-01-05", action="done"),
+            record_decision=dict(prediction="PLANT r", confidence=60, review_on="2027-01-09", project="p"),
+            resolve_decision=dict(id=decision, outcome="right"), move_project=dict(source="p", target="s", apply=True))
+        paths = {"/capture": dict(content="PLANT t", project="p"), "/append": dict(id=note("u"), addition="v"),
+                 "/update": dict(id=note("w"), content="PLANT x"), "/status": dict(id=note("y"), status="draft"), "/forget": dict(id=note("z")),
+                 "/undo": dict(id=undone), "/link": dict(source_id=source, target_id=other), "/unlink": dict(source_id=source, target_id=other),
+                 "/loops/resolve": dict(id=due("aa"), action="done"), "/loops/move": dict(id=due("bb"), state="blocked")}
+        self.assertEqual({*tools, *paths}, {n for n, s in sign_in.NEEDS.items() if s == "write"})
+        # A project is moved last, because the other calls name it.
+        for name, given in (*((("POST", path), given) for path, given in paths.items()), *tools.items()):
+            self.refused(name, given)
+            with self.subTest(name):
+                self.assertTrue((after := self.call(name, given))[0], after)
+
+    def test_no_error_names_a_path_of_this_computer(self):
+        self.note("one")
+        self.call("list_recent", {})
+        copy, ways = str(store.cache_path("user/notes")), ("recall", ("GET", "/recall"))
+        with self.lost(stdout=NOT_FOUND):
+            for name in ways:
+                with self.subTest(name):
+                    worked, text = self.call(name, dict(query="x"))
+                    self.assertFalse(worked)
+                    self.assertNotIn(copy, text)
+                    self.assertIn("is still at (a path on the computer of the owner). Delete that file", text)
+            # Programs on this computer keep the whole text.
+            with self.assertRaisesRegex(store.NotFound, re.escape(f"is still at {copy}. Delete")):
+                brain.recall("x")
+            with TestClient(http_api.create_app("local-token", LOCAL), base_url="http://" + LOCAL) as local:
+                self.assertIn(copy, local.get("/recall", params=dict(query="x"), headers=dict(authorization="Bearer local-token")).json()["error"])
+        for error in (ValueError, RuntimeError):
+            with unittest.mock.patch.object(store, "load", side_effect=error(f"{Path.home() / 'a' / 'b.json'} is damaged.")):
+                for name in ways:
+                    with self.subTest(name, error=error):
+                        text = self.call(name, dict(query="x"))[1]
+                        self.assertNotIn(str(Path.home()), text)
+                        self.assertIn("(a path on the computer of the owner) is damaged.", text)
+
+    def test_which_words_count_as_a_path(self):
+        gone = "(a path on the computer of the owner)"
+        with unittest.mock.patch.object(Path, "home", lambda: Path("/Users/Ann Lee")):
+            for text, left in {
+                    "[Errno 13] Permission denied: '/srv/my notes/a.json'": f"[Errno 13] Permission denied: {gone}",
+                    "See /Users/Ann Lee/.cache/x.json, then retry.": f"See {gone}, then retry.",
+                    "Look in /Users/Ann Lee.": f"Look in {gone}.", "at:/opt/notes/x (old)": f"at:{gone} (old)",
+                    "open file:///srv/notes/x now": f"open {gone} now", r"C:\Users\ann\x.json is damaged": f"{gone} is damaged",
+                    r"denied: 'C:\\Users\\Ann Lee\\x'": f"denied: {gone}", r"on \\server\share\x.": f"on {gone}."}.items():
+                with self.subTest(text):
+                    self.assertEqual(http_api.without_paths(text), left)
+            for text in ("See https://github.com/a/b/blob/main/docs/x.md.", "Skipped entries/ab/c.json and/or ~/.cache/x/y", "POST /mcp, 1/2/2027",
+                         "valid_from must be a date such as 2027-01-31T10:00+09:00."):
+                with self.subTest(text):
+                    self.assertEqual(http_api.without_paths(text), text)
+
+    def test_a_repeated_request_gives_no_earlier_answer(self):
+        headers = {"authorization": f"Bearer {self.token}", "idempotency-key": "k"}
+        send = lambda: self.web.post("/update", json=dict(id=key, content="PLANT new"), headers=headers)
+        key = self.note("old")
+        self.assertEqual(send().status_code, 200)
+        for status, answer in self.ANSWERS.items():
+            with self.subTest(status), self.lost(**answer):
+                self.assertNotEqual((found := send()).status_code, 200)
+                self.assertNotIn("PLANT", found.text)
+        self.assertEqual(send().headers["idempotency-replayed"], "true")
 
 
 class AddressTest(unittest.TestCase):
