@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import json
 import os
@@ -9,7 +10,10 @@ import threading
 import unittest
 from pathlib import Path
 
+from mcp.server.fastmcp.exceptions import ToolError
+
 import brain
+import dashboard
 import portability
 import share
 import store
@@ -412,6 +416,15 @@ class UnshareTest(ShareCase):
         self.assertTrue(self.one_copy()["deleted_at"])
         self.assertTrue(self.mark()[0]["ended"])
 
+    def test_a_mark_that_somebody_wrote_reaches_no_other_note(self):
+        self.add(self.team, OTHER, text="Minutes of the club.")
+        row = self.row(text="Minutes of the club.")
+        for id, words in ((OTHER, "does not name a copy of this note"), ("../x", "damaged")):
+            self.add(self.mine, NOTE, text="x", shared=[dict(id=id, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00",
+                                                               content=share.content(row["text"], row["tags"]))])
+            self.assertIn(words, self.run_share("unshare", changed_too=True))
+        self.assertNotIn("deleted_at", self.notes(self.team)[OTHER])
+
     def test_a_lost_answer_ends_the_share_once(self):
         self.run_share()
         self.before = lambda repo, what, payload: [1, "", "gh: HTTP 502"] if (repo, what) == ("me/private-diary", "write") else None
@@ -446,6 +459,50 @@ class MarkTest(RepositoryTest):
         mark = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="a-4111111111111111-".ljust(64, "b"))
         self.assertTrue(share.set_mark(key, mark))
         self.assertEqual(store.load().entries[key]["shared"], [mark])
+
+    def test_no_other_way_writes_the_mark(self):
+        mine, made_up = ([dict(id=c * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="")] for c in "cd")
+        key = brain.remember("one", "p")["id"]
+        share.set_mark(key, mine[0])
+
+        def write(writer, id, **fields):
+            row = store.load().entries.get(id) or store.new_entry(f"new by {writer}", "p")
+            store.mutate(lambda snapshot: (None, {row["id"]: {**{k: v for k, v in row.items() if k != "shared"}, **fields}}), writer=writer)
+        for writer in (store.USER, store.CLIENT, store.OTHERS):
+            for id in (key, ""):
+                for fields in ({}, dict(shared=made_up)):
+                    with self.subTest(writer, id=id, **fields):
+                        write(writer, id, **fields)
+        for name, arguments in (("remember", dict(content="by a tool", project="p")), ("save_memory", dict(text="by an old tool", project="p")),
+                                ("update", dict(id=key, content="two")), ("append", dict(id=key, addition="three")), ("undo", dict(id=key))):
+            with self.subTest(name), contextlib.suppress(ToolError):
+                asyncio.run(brain.server.call_tool(name, dict(arguments, shared=made_up)))
+        dashboard.perform(dict(action="save", text="by the page", project="p", tags=[], due="", task=False, shared=made_up))
+        rows = store.load().entries
+        self.assertEqual({k: r["shared"] for k, r in rows.items() if "shared" in r}, {key: mine})
+        self.assertGreater(len(rows), 6)
+
+    def test_a_file_of_someone_else_brings_no_mark(self):
+        good = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="e" * 64)
+        key = brain.remember("one", "p")["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "notes.json"
+            portability.export_notes(file)
+            self.github.forget_entries()
+            plain = file.read_text()
+            for bad in ([], good, [good] * 51, [dict(good, more="x")], [dict(good, id="c")], [dict(good, to="../x")], [dict(good, repo="x")],
+                        [dict(good, at="soon")], [dict(good, content="x")], [dict(good, ended=None)], [{k: v for k, v in good.items() if k != "to"}]):
+                self.assertEqual(portability.problem(dict(shared=bad), {}), "missing or invalid shared", bad)
+            self.assertTrue(portability.is_shared([good, dict(good, ended=good["at"])]))
+            file.write_text(self.signed(plain, [good]))
+            portability.import_notes(file, apply=True)
+        self.assertNotIn("shared", store.load().entries[key])
+
+    def signed(self, text, mark):
+        """Return an export whose only note has this mark."""
+        data = json.loads(text)
+        data["notes"][0]["shared"] = mark
+        return json.dumps({**data, **(dict(sha256=portability.fingerprint(data["notes"][0])) if "sha256" in data else {})})
 
     def test_a_backup_with_a_mark_can_be_read_again(self):
         key = brain.remember("one", "p")["id"]

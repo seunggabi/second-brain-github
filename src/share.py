@@ -181,9 +181,22 @@ def other(name):
     return repo, account
 
 
+def marks_of(row):
+    """Return where a note was shared. A file changed by hand can hold anything."""
+    import portability
+
+    marks = row.get("shared", [])
+    if marks and portability.problem(dict(shared=marks), {}):
+        raise ValueError("The mark of this note that says where it was shared is damaged. Nothing was done.")
+    return marks
+
+
 def copy_id(id, repo, marks):
     """Name the copy. Each share after an unshare gets a new one."""
-    ended = sum(bool(m.get("ended")) and m["repo"].casefold() == repo.casefold() for m in marks)
+    return numbered(id, repo, sum(bool(m.get("ended")) and m["repo"].casefold() == repo.casefold() for m in marks))
+
+
+def numbered(id, repo, ended):
     return hashlib.sha256(json.dumps([store.repository().casefold(), id, repo.casefold(), ended]).encode()).hexdigest()[:32]
 
 
@@ -217,12 +230,12 @@ def set_mark(id, mark):
         row = snapshot.entries.get(id)
         if not row:
             return False, {}
-        marks = row.get("shared", [])
+        marks = marks_of(row)
         known = next((m for m in marks if m["id"] == mark["id"]), None)
         if known and (known.get("ended") or not mark.get("ended")):
             return True, {}
         return True, {id: dict(row, shared=[*(m for m in marks if m["id"] != mark["id"]), mark])}
-    return store.mutate(change, "Mark memory as shared")
+    return store.mutate(change, "Mark memory as shared", owns=(store.SHARED,))
 
 
 def to_trash(id, text):
@@ -256,6 +269,7 @@ def share(id, to, project="", move=False):
     """Copy one note to the repository of another profile after a preview."""
     import brain
     import digest
+    import portability
 
     person()
     repo, account = other(to)
@@ -265,7 +279,9 @@ def share(id, to, project="", move=False):
     row = snapshot.entries.get(id)
     if not row:
         raise ValueError("Memory not found.")
-    marks = row.get("shared", [])
+    marks = marks_of(row)
+    if len(marks) == portability.SHARES:
+        raise ValueError("This note was shared too often. Save its text as a new note to share it again.")
     mark = next((m for m in marks if m["repo"].casefold() == repo.casefold() and not m.get("ended")), None)
     if mark and not move:
         return dict(status="This note is shared there already. To send a new text, run unshare first.", repository=repo, copy=mark["id"])
@@ -335,7 +351,8 @@ def unshare(id, to="", changed_too=False):
     person()
     row = store.load().entries.get(id) or {}
     # A run that was stopped, or a note that is gone for good, has its record only on this computer.
-    known = {**{k: r for k, r in records().items() if r["note"] == id}, **{m["id"]: m for m in row.get("shared", [])}}
+    marks, here = marks_of(row), {k: r for k, r in records().items() if r["note"] == id}
+    known = {**here, **{m["id"]: m for m in marks}}
     open_ones = [m for m in known.values() if not m.get("ended") and to in ("", m["to"])]
     if not open_ones:
         raise ValueError("This note is not shared, as far as your repository and this computer know.")
@@ -345,8 +362,11 @@ def unshare(id, to="", changed_too=False):
     repo, _ = other(mark["to"])
     if repo.casefold() != mark["repo"].casefold():
         raise ValueError(f"The note was shared with {mark['repo']}, and the profile {mark['to']} now leads to {repo}. Nothing was done.")
+    # A mark that somebody wrote into the file could name any note there.
+    if mark["id"] not in here and mark["id"] not in {numbered(id, repo, n) for n in range(len(marks))}:
+        raise ValueError("The mark does not name a copy of this note, so nothing was done.")
     copy = ask(mark["to"], repo, do="look", key=mark["id"])
-    if not copy["found"] and mark["id"] not in {m["id"] for m in row.get("shared", [])}:
+    if not copy["found"] and mark["id"] not in {m["id"] for m in marks}:
         # A try that never arrived. With a mark, the next share would count it as one that ended.
         record(mark["id"], None)
         return dict(status="No copy had arrived there, so there is nothing to take back.", repository=repo)

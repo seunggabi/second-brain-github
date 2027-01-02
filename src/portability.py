@@ -12,6 +12,7 @@ from typing import get_args
 import brain
 import digest
 import guard
+import profiles
 import sources
 import store
 
@@ -20,6 +21,8 @@ VERSION = 1
 # Format 1 already sends this much in one commit, and it must upload within the 60 second timeout in store.api.
 BATCH_BYTES = store.V1_LIMIT
 BATCH_NOTES = 200
+# How often one note can be shared.
+SHARES = 50
 
 
 def note_order(note):
@@ -96,6 +99,15 @@ def is_links(value):
         and e["type"] in get_args(brain.LINKS) for e in value)
 
 
+def is_shared(value):
+    """Tell whether these are marks that share.py writes."""
+    forms = dict(id=r"[0-9a-f]{32}", to=profiles.NAME, repo=r"[\w-]+/[\w.-]+", content=r"([0-9a-f]{64})?")
+    return isinstance(value, list) and 0 < len(value) <= SHARES and all(
+        isinstance(m, dict) and {*forms, "at"} <= set(m) <= {*forms, "at", "ended"} and all(isinstance(v, str) for v in m.values())
+        and all(re.fullmatch(form, m[k], re.ASCII) for k, form in forms.items()) and len(m["repo"]) <= 200
+        and is_stamp(m["at"]) and is_stamp(m.get("ended", m["at"])) for m in value)
+
+
 def is_history(value):
     return isinstance(value, list) and len(value) <= 50 and all(
         isinstance(h, dict) and {"action", "at", "before"} <= set(h) <= {"action", "at", "before", *store.SIGNED}
@@ -110,7 +122,7 @@ REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, te
 OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, source_checksum=is_text,
                 from_others=lambda v: v is True, kept_as=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[a-z]{24}", v)), task=lambda v: v in brain.TASKS,
                 due=is_day, due_time=lambda v: brain.tasks.is_clock(v), repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
-                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)), shared=lambda v: isinstance(v, list))
+                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)), shared=is_shared)
 
 
 def problem(row, rules):

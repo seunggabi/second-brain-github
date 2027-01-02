@@ -684,6 +684,8 @@ WRITER = contextvars.ContextVar("writer", default=USER)
 REMOTE = contextvars.ContextVar("remote", default=None)
 # For owns, when a change brings back an earlier state with all its tags.
 ANY = ("",)
+# For owns too. No tag begins like this.
+SHARED = "shared:"
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
@@ -716,6 +718,7 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     Any other one a caller can neither add nor remove.
     """
     writer = writer or WRITER.get()
+    row = keep_shared(row, before, owns)
     # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
     if REMOTE.get() and any("standing" in r.get("tags", ()) for r in (row, before or {})):
         raise ValueError("A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.")
@@ -793,6 +796,14 @@ def keep_mark(row, before, snapshot, writer):
             from_others(snapshot.entries[k]) for k in digest.drawn_from(row) if k in snapshot.entries):
         return dict(row, from_others=True)
     return row
+
+
+def keep_shared(row, before, owns):
+    """Keep where a note was shared, whatever a change or a file says about it. Only share.set_mark writes it."""
+    known = (before or {}).get("shared")
+    if SHARED in owns or row.get("shared") == known:
+        return row
+    return {**{k: v for k, v in row.items() if k != "shared"}, **(dict(shared=known) if known else {})}
 
 
 def keep_reach(row, before, writer):
