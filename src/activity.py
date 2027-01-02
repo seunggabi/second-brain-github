@@ -128,8 +128,18 @@ def recalled(path):
 
 
 def save_recalled(path, counts):
-    """Write the counts, or turn counting off with None, which also deletes them."""
-    replace(path, [dict(off=True) if counts is None else dict(counts=counts)])
+    """Write the counts, or turn counting off with None, which also deletes them and the record of returned.py in the same file."""
+    record = {} if counts is None else {k: v for k, v in stored(path).items() if k == "returned"}
+    replace(path, [dict(off=True) if counts is None else dict(counts=counts, **record)])
+
+
+def stored(path):
+    """Return the whole file, or nothing when it is missing or damaged."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def count_recalled(path, ids, known):

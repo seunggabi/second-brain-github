@@ -675,6 +675,25 @@ The history does not know everything:
 
 Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. The answer also holds `recalls`, the sum for all notes that the list may name, and `replaced`, how many of them a newer note replaced. `--off` stops counting and deletes the counts.
 
+## Which revisions AI clients received
+
+Off by default. Turn it on, and this computer records which revision of which note it handed to which AI client.
+
+```sh
+.venv/bin/python src/cli.py recalled --record on --keep_days 14
+.venv/bin/python src/cli.py recalled --show history
+.venv/bin/python src/cli.py recalled --show history --note ID --client codex
+.venv/bin/python src/cli.py recalled --record clear
+.venv/bin/python src/cli.py recalled --record off
+```
+
+- The record holds the day, the name that the client gave itself, the way, a random session number, note IDs, revisions and estimated sizes. It never holds text, queries or project names.
+- The way is `session hook output`, `MCP result` or `HTTP answer`. Whether the provider of the client received it is unknown. What you read in the dashboard or on the command line does not count.
+- A session is one answer, or one start of a conversation with automatic recall.
+- Only notes that you can see now are listed. One that is in the trash, held, or in a project that `hooks.json` leaves out is not named and not counted.
+- Rows go after `--keep_days`, 1 to 90 days and 14 unless you choose, at the next answer that is recorded. The oldest also go when the record grows over 300 KB. `--record clear` empties it, `--record off` deletes it, and `recalled --off` deletes it together with the counts.
+- An answer never waits for the record, so a row can be missing when two programs answer at the same moment.
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.

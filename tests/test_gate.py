@@ -427,7 +427,7 @@ class Commands:
             for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
-            list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
+            list_page=[], activity=[], recalled=["--show", "history"], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
@@ -462,7 +462,11 @@ class OutTest(GateCase):
 
     def test_commands(self):
         k = self.library()
-        brain.recall("roof")
+        cli.run("recalled", dict(limit=5, project="", off=False, on=False, record="on"), True)
+        for query in ("roof", HELD):
+            self.client("recall", dict(query=query))
+        for key in ("held", "theirs"):
+            self.client("get", dict(id=k[key]))
         for name, argv in Commands(self, k).calls.items():
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)

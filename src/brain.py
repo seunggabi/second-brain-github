@@ -37,6 +37,7 @@ from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match,
 import digest as digests
 import explorer
 import proposals
+import returned
 import walkthrough
 
 
@@ -54,9 +55,9 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            if key is None:
-                return await self.checked_call(name, arguments)
-            return await self.once(key, name, arguments)
+            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            returned.answered(name, arguments, result)
+            return result
         finally:
             store.WRITER.reset(token)
 

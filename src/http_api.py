@@ -438,7 +438,9 @@ def plain_route(path, function, *names):
     def as_client(given):
         # The thread has its own copy of the context, so this ends with the request.
         store.WRITER.set(store.CLIENT)
-        return function(**given)
+        found = function(**given)
+        brain.returned.answered(path, given, ([], found))
+        return found
 
     async def read(request):
         async def work():
