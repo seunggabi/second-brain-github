@@ -73,6 +73,7 @@
     "src/store.py",
     "src/sync.py",
     "src/tasks.py",
+    "src/team.py",
     "src/trash.py",
     "src/vault.py",
     "src/webpage.py",
