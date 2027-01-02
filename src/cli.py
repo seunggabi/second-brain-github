@@ -23,6 +23,7 @@ import bundle
 import calendar_import
 import care
 import chats
+import cleanup
 import compare
 import completions
 import derived
@@ -32,6 +33,7 @@ import github_capture
 import imap_mail
 import links
 import mail
+import manifests
 import mend
 import notion
 import notion_pages
@@ -40,20 +42,24 @@ import obsidian
 import evidence
 import outbox
 import phone
+import phone_copy
 import portability
 import preferences
 import privacy
 import reports
+import rerank
 import profiles
 import proposals
 import readers
 import returned
+import scope
 import share
 import simulate
 import sources
 import storage
 import store
 import tasks
+import subscriptions
 import team
 import trash
 import vault
@@ -248,6 +254,12 @@ def build_parser(tools):
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
     sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
     sub.add_argument("folder")
+    sub = command("phone_copy", "Write the notes of chosen projects to one encrypted page that a phone can search offline, after a preview. Only in a terminal.")
+    sub.add_argument("projects", nargs="+", metavar="PROJECT")
+    sub.add_argument("--file", required=True, help="the page to write, such as notes.html. An earlier copy is replaced")
+    sub.add_argument("--days", type=int, default=30, help="how long the page opens, 1 to 365 days")
+    sub = command("model_rerank", "Turn a second model for the order of recall on or off, or show its state. Turning it on asks first, and only in a terminal.")
+    sub.add_argument("action", nargs="?", choices=["on", "off"])
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
@@ -292,6 +304,26 @@ def build_parser(tools):
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
     sub.add_argument("--team", action="store_true", help="other people use this repository too, see docs/team.md")
+    sub = command("branch", "Limit a note to one Git branch, or give it back to the whole project. Without --scope or --promote, "
+                  "show the branch of the folder and the branch notes. Changing asks at this terminal.")
+    sub.add_argument("folder", nargs="?", default=".")
+    sub.add_argument("--scope", default="", metavar="ID", help="recall this note only on the current branch")
+    sub.add_argument("--promote", default="", metavar="ID", help="recall it in the whole project again, for example after a merge")
+    command("versions", "Show which notes fit the versions that the manifests of this folder declare. Reads package.json, pyproject.toml "
+            "and their lock files, runs nothing and changes nothing.").add_argument("folder", nargs="?", default=".")
+    sub = command("subscribe", "Share the standing instructions of one project with another. Without SOURCE, show the order in which "
+                  "a project gets them. Changing asks at this terminal.")
+    sub.add_argument("project")
+    sub.add_argument("source", nargs="?", default="", help="the project whose instructions it gets too")
+    sub.add_argument("--stop", action="store_true", help="end this subscription")
+    sub = command("cleanup", "Say a cleanup in plain words and see which notes would change, for example \"tag unreviewed drafts older "
+                  "than 30 days for review\". Without --apply or --save nothing is written. Both ask at this terminal.")
+    sub.add_argument("sentence", nargs="?", default="")
+    sub.add_argument("--rule", default="", metavar="NAME", help="run a saved rule")
+    sub.add_argument("--save", default="", metavar="NAME", help="keep the sentence as a rule, after the preview")
+    sub.add_argument("--apply", action="store_true", help="change the notes, after the preview")
+    sub.add_argument("--disable", default="", metavar="NAME")
+    sub.add_argument("--enable", default="", metavar="NAME")
     sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
                   "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
@@ -373,13 +405,35 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
                             "quality: what to review, and how that changed. topics: months by project and tag.\n"
-                            "closeout: what is open before a project is archived.")
-    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout"])
+                            "closeout: what is open before a project is archived. guide: an onboarding guide of one project in Markdown.\n"
+                            "lessons: notes that several named projects each have. faq: a FAQ from notes tagged question.\n"
+                            "compact: one short summary of notes that were not returned for a while.\n"
+                            "changes: notes whose watched files changed. documents: sections that a confirmed note feeds.\n"
+                            "fixes: recorded failures like a new report. preflight: recorded failures of the action that a task names.\n"
+                            "reviews: review requests that came back in several pull requests.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "guide", "lessons", "faq", "compact", "changes", "documents", "fixes", "preflight", "reviews"])
     sub.add_argument("--project", default="")
     sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
     sub.add_argument("--to", dest="second", default="", help="compare: the later one")
     sub.add_argument("--period", action="append", default=[], help="topics: 2026-01 or 2026-01..2026-03, once for each")
-    sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report")
+    sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report. Others: of the preview")
+    sub.add_argument("--section", dest="sections", action="append", default=[], help="guide: setup, verification, decisions, open, instructions or notes, once for each")
+    sub.add_argument("--out", default="", help="guide: a new file for the guide")
+    sub.add_argument("--apply", action="store_true", help="guide, faq, compact: write what the preview showed")
+    sub.add_argument("--among", action="append", default=[], help="lessons: a project to compare, at least two")
+    sub.add_argument("--dismiss", default="", metavar="ID", help="lessons: the key of a suggestion to leave out from now on. preflight: do not warn about this record for --task again")
+    sub.add_argument("--days", type=int, default=30, help="compact: how long a note was not returned, 30 unless you choose")
+    sub.add_argument("--query", default="", help="fixes: the new report. preflight: the task that you plan")
+    sub.add_argument("--note", default="", help="fixes: a saved note as the new report")
+    sub.add_argument("--version", default="", help="fixes, preflight: the version that you use, such as 3.2")
+    sub.add_argument("--leave-out", action="append", default=[], metavar="ID", help="preflight: a warning that you dismissed for this task")
+    sub.add_argument("--repo", default="", help="reviews: OWNER/NAME")
+    sub.add_argument("--pull", type=int, action="append", default=[], help="reviews: a pull request; repeat it")
+    sub.add_argument("--on", action="store_true", help="fixes: name recorded fixes after a save. preflight: warn when a task of --project is taken")
+    sub.add_argument("--off", action="store_true", help="fixes, preflight: stop that")
+    sub.add_argument("--task", default="", help="preflight: the task of --dismiss")
+    sub.add_argument("--discard", default="", metavar="URL", help="reviews: do not show the item of this thread again")
+    sub.add_argument("--forget-discards", dest="forget", action="store_true", help="reviews: show the discarded items of --project again")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -571,12 +625,32 @@ def run(name, arguments, confirmed, seen=None):
         return read_mailbox(**arguments)
     if name == "notion_pages":
         return notion_pages.notion_pages(**arguments, show=lambda report: print(render(report), file=sys.stderr, flush=True))
+    if name == "branch":
+        if arguments["scope"] or arguments["promote"]:
+            at_terminal("It asks before it changes a note.")
+        return scope.command(**arguments, agree=agreed)
+    if name == "versions":
+        return manifests.command(**arguments)
+    if name == "subscribe":
+        if arguments["source"]:
+            at_terminal("It asks before it changes what a project gets.")
+        return subscriptions.command(**arguments, agree=agreed)
+    if name == "cleanup":
+        if any(arguments[k] for k in ("save", "apply", "disable", "enable")):
+            at_terminal("It asks before it writes.")
+        return cleanup.command(**arguments, agree=agreed)
     if name == "team":
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")
         return team.command(**arguments, agree=agreed)
     if name in ("share", "unshare"):
         return dict(share=share.share, unshare=share.unshare)[name](**arguments)
+    if name == "model_rerank":
+        if arguments["action"] == "on":
+            at_terminal("It asks before it downloads the model.")
+        return rerank.command(**arguments, agree=agreed)
+    if name == "phone_copy":
+        return phone_copy.phone_copy(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":

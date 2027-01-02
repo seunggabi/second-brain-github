@@ -25,8 +25,10 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import access
 import activity
 import choices
+import contacts
 import dates
 import guard
 import memo
@@ -56,7 +58,17 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            with access.answer(), contextlib.nullcontext() if by_user else contacts.answer():
+                try:
+                    result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+                    if access.HIDDEN.get():
+                        result = contacts.result(result, access.scrubbed)
+                    if contacts.TABLE.get() is not None:
+                        result = contacts.result(result)
+                except ToolError as error:
+                    if (said := contacts.mask(access.scrubbed(str(error)))) != str(error):
+                        raise ToolError(said) from None
+                    raise
             returned.answered(name, arguments, result)
             return result
         finally:
@@ -68,6 +80,7 @@ class Server(FastMCP):
             operation = operations.Operation(key, name, arguments)
             operation.resumes = name == "move_project"
             if known := operation.earlier():
+                known = access.repeated(known)
                 texts = [TextContent(type="text", text=t) for t in known["texts"]]
                 return texts if known["data"] is None else (texts, known["data"])
         except (RuntimeError, ValueError) as error:
@@ -513,7 +526,7 @@ def view(row):
 
 def glimpse(row, limit=300):
     """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
-    return dict(text=digests.masked(row)["text"][:limit], **store.mark(row))
+    return dict(text=contacts.mask(digests.masked(row)["text"])[:limit], **store.mark(row))
 
 
 def hidden_mark(snapshot, row):
@@ -876,7 +889,10 @@ def search(records, query, project, mode, drop_weak=False, explain=False):
 def save_memory(text: str, project: str = "default") -> dict:
     """Save a memory at the user's request. Secrets are rejected."""
     # The result has no place for a hold, so orders are refused and notes of a burst are only listed.
-    return outbox.save(*clean(text, project), dict(checked=True, burst="list"))
+    import suggest
+
+    text, project = clean(text, project)
+    return suggest.hinted(outbox.save(text, project, dict(checked=True, burst="list")), text, project)
 
 
 def save_approved(text, project, **fields):
@@ -977,6 +993,13 @@ def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written=
     return store.mutate(change, "Save memory", **way or {})
 
 
+def for_this_caller(rows):
+    """Leave notes of one Git branch out of what an AI client asks for. This server does not know the folder of its session."""
+    import scope
+
+    return scope.visible(rows) if store.WRITER.get() == store.CLIENT else rows
+
+
 @server.tool()
 def search_memories(query: str = "", project: str = "", limit: int = 10,
                     mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
@@ -991,7 +1014,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
         raise ValueError("Limit must be between 1 and 100.")
     snapshot = store.load()
     project = named_project(snapshot, project)
-    rows = [r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)]
+    rows = for_this_caller([r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)])
     if not project:
         rows = unarchived(snapshot, rows)
     found, used = search(rows, query, project, mode)
@@ -1016,6 +1039,8 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
                and not digests.is_digest(r) for r in live(snapshot)):
             raise ValueError("This memory already exists.")
         if (row["text"], row["project"]) != (expected_text, expected_project):
+            if contacts.MARK.search(expected_text + expected_project):
+                raise ValueError(contacts.BACK)
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         return True, {memory_id: store.revise(row, "update", text=text, project=project)}
     return store.mutate(change, "Update memory")
@@ -1070,7 +1095,9 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
     sure = dates.certain(text, today()) if offer else None
-    return outbox.save(text, project, way, when_kind=when_kind, offer=offer, sure=sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    import suggest
+
+    return suggest.hinted(outbox.save(text, project, way, when_kind=when_kind, offer=offer, sure=sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end), text, project)
 
 
 @server.tool()
@@ -1383,7 +1410,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
     project = known_project(snapshot, project)
-    usable = live(snapshot)
+    usable = for_this_caller(live(snapshot))
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
     replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
     rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
@@ -1391,11 +1418,15 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     if not project:
         rows = unarchived(snapshot, rows)
     settle_ties(rows)
-    period, asked = None if after or before or as_of else dates.asked(query, on), {}
+    period, asked, normal_order = None if after or before or as_of else dates.asked(query, on), {}, None
     if period:
         ranked, used, asked = search_days(rows, query, project, period, topK)
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
+        if used == "hybrid":
+            import rerank
+
+            ranked, normal_order = rerank.ranked(query, ranked)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
     top = ranked[:topK]
     # Notes of the days that a question names stay first.
@@ -1429,7 +1460,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {}), **noted.said(snapshot, allowed[r["id"]])) for r in results]
-    found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
+    found, failed = dict(mode=used, semantic_model=model_state(), results=results, **(dict(second_pass=normal_order) if normal_order else {})), []
 
     def by_meaning(texts):
         try:
@@ -1452,6 +1483,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
+    import subscriptions
+
+    if shared := [dict(rule, source=source) for source, theirs in subscriptions.shared(snapshot, project)
+                  for rule in decisions.fitting(theirs, source, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers)]:
+        found["shared_instructions"] = shared
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
         used = used if any(in_project(r, project) for r in rows) else "keyword"
@@ -1529,7 +1565,7 @@ def list_recent(n: int = 10, project: str = "", tag: str = "", in_trash: bool = 
         raise ValueError("n must be between 1 and 100.")
     snapshot = store.load()
     project = known_project(snapshot, project, also=[r for r in snapshot.entries.values() if in_trash and r.get("deleted_at")])
-    return listed(snapshot, project, tag, in_trash, after, before, kind)[:n]
+    return for_this_caller(listed(snapshot, project, tag, in_trash, after, before, kind))[:n]
 
 
 @server.tool()
@@ -1879,6 +1915,10 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
         # Sessions that wait on this computer follow, see hook.followed.
         hook.record_rename(source, target)
+    if "proposal" not in step:
+        import subscriptions
+
+        subscriptions.renamed(found["source"], found["target"])
     return dict(step if "proposal" in step else found, applied="proposal" not in step, notes=count)
 
 
@@ -2142,7 +2182,10 @@ def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "
 @server.tool()
 def move_task(id: str, state: Literal["todo", "in_progress", "in_review", "blocked", "done"]) -> dict:
     """Move a memory to a task board column."""
-    return edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
+    import suggest
+
+    moved = edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
+    return suggest.task_warnings(moved, id) if state == "in_progress" else moved
 
 
 @server.tool()
@@ -2413,7 +2456,8 @@ def identity() -> dict:
         account = os.environ.get("BRAIN_GH_USER") or store.api("user")["login"]
     except RuntimeError:
         account = "the account gh uses"
-    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none")
+    limited = access.effective(store.load()) if access.rules() is not None else None
+    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none", **(dict(rights=limited) if limited else {}))
 
 
 explorer.register(sys.modules[__name__])

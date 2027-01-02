@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from difflib import get_close_matches
 
+import access
 import brain
 import digest as digests
 import store
@@ -206,10 +207,17 @@ def excluded(names, snapshot=None):
                          "projects to leave out. Fix the file first.") from None
 
 
+def quotes_hidden(snapshot, row, hidden):
+    """Tell whether a digest was written from a note of one of these projects, which its text can repeat."""
+    return digests.is_digest(row) and any(k in snapshot.entries and hidden & set(brain.projects_of(snapshot.entries[k]))
+                                          for k in digests.drawn_from(row))
+
+
 def permitted(snapshot):
     """Return the notes that a bulk change may show."""
     hidden = left_out(snapshot)
-    return {r["id"]: r for r in brain.live(snapshot) if not hidden & set(brain.projects_of(r))}
+    return {r["id"]: r for r in brain.live(snapshot)
+            if not hidden & set(brain.projects_of(r)) and not quotes_hidden(snapshot, r, hidden)}
 
 
 def dependents(snapshot, keys):
@@ -458,6 +466,10 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
     # The result shows the project as it is from now on, so its note of a burst is only listed.
     way = dict(owns=(brain.PROFILE, brain.ARCHIVED, brain.ALIAS), burst="list")
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
+
+    if wanted is not None and access.rules() is not None:
+        # Before any name is looked up, so that no answer tells which projects there are.
+        raise ValueError(access.NO_MOVE)
 
     def plan(snapshot):
         hidden = left_out(snapshot)

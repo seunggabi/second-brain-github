@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 import choices
+import contacts
 import dates
 import guard
 from search_text import FILLER, PARTICLE, fold
@@ -158,7 +159,7 @@ RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", 
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
-                      r"|volatility|owed-by|owed-to|claim|handoff|evidence):|review:burst$")
+                      r"|volatility|owed-by|owed-to|claim|handoff|evidence):|review:burst$|git-branch:[^/:]+/[^/:]+:[^:\s]+$")
 OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
 
 
@@ -507,7 +508,7 @@ def changed_on(row):
 
 def excerpt(text, limit):
     # Redacting first keeps a cut from leaving half of a secret that no longer matches.
-    text = guard.redact(text)
+    text = contacts.mask(guard.redact(text))
     return dict(text=text[:limit], **(dict(truncated=True) if len(text) > limit else {}))
 
 

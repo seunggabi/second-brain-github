@@ -175,7 +175,11 @@ class FetchTest(MailboxCase):
                 start = time.monotonic()
                 self.refused("took too long", self.server({1: message("<1@x>")}, **{step: "drip"}))
                 self.assertLess(time.monotonic() - start, 5)
-        self.assertFalse([t for t in threading.enumerate() if isinstance(t, threading.Timer)])
+        timers = [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+        # The answer can arrive a moment before the thread of the timer ends.
+        for timer in timers:
+            timer.join(5)
+        self.assertFalse([t for t in timers if t.is_alive()])
 
     def test_one_answer_has_a_limit(self):
         one = {1: message("<1@x>")}

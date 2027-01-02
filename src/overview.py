@@ -29,7 +29,7 @@ def may_show(snapshot):
     """Return the check for notes that these lists may name. Those in the trash pass, because an AI tool may have put them there."""
     left_out = organize.left_out(snapshot)
     return lambda row: not (digest.is_held(row) or digest.hidden_reason(snapshot, row)
-                            or left_out & set(brain.projects_of(row)))
+                            or left_out & set(brain.projects_of(row)) or organize.quotes_hidden(snapshot, row, left_out))
 
 
 def in_view(snapshot, rows, project):

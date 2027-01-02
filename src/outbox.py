@@ -9,6 +9,7 @@ import re
 import subprocess
 import uuid
 
+import access
 import activity
 import profiles
 import store
@@ -224,8 +225,13 @@ def send(key):
         way["owns"] = tuple(way["owns"])
     token = store.WRITER.set(store.CLIENT if item["client"] else store.USER)
     try:
-        with store.checked(sending):
-            made = brain._save(way=way, written=item["at"], key=item["key"], **note)
+        # The user sends it, whatever the client may do now.
+        lifted = access.LIFTED.set(True)
+        try:
+            with store.checked(sending):
+                made = brain._save(way=way, written=item["at"], key=item["key"], **note)
+        finally:
+            access.LIFTED.reset(lifted)
     except hook.REFUSED as error:
         # GitHub surely did not get it, so the next try has nothing to look for.
         if type(error) in hook.REFUSED and not before:

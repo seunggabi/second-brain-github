@@ -486,7 +486,7 @@ class HiddenEverywhereTest(DigestCase):
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
     FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "notion", "notion_pages", "vault", "calendar",
-             "check_cache", "check_backup", "disk", "drill", "remote", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
+             "check_cache", "check_backup", "disk", "drill", "remote", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models", "model_rerank",
              "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import", "phone_shortcut",
              # test_handoff looks at when it gives its text.
              "get_handoff",
@@ -494,7 +494,7 @@ class HiddenEverywhereTest(DigestCase):
              "team",
              # It asks in a terminal before it writes. Its lists are for the user and mark a digest that is hidden from recall, see test_evidence.
              "evidence",
-             "share", "unshare"}
+             "share", "unshare", "phone_copy"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -524,7 +524,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]], proposed_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], report=[["compare", "--project", "a", "--from", "2026-01-01", "--to", "2027-01-01"], ["quality"], ["topics"], ["closeout", "--project", "a"]], vote_preview=[["zebra"]],
+            activity=[[]], branch=[[]], cleanup=[["tag notes for review"]], subscribe=[["a"]], versions=[[str(events.parent)]], recalled=[[]], privacy_scan=[[]], votes=[[]], report=[["compare", "--project", "a", "--from", "2026-01-01", "--to", "2027-01-01"], ["quality"], ["topics"], ["closeout", "--project", "a"], ["guide", "--project", "a"], ["lessons", "--among", "a", "--among", "b"], ["faq", "--project", "a"], ["compact", "--project", "a"], ["changes", "--project", "a"], ["documents", "--project", "a"], ["fixes", "--project", "a", "--query", "zebra crossing"], ["preflight", "--project", "a", "--query", "zebra"], ["reviews", "--project", "a", "--repo", "acme/tools", "--pull", "1", "--pull", "2"]], vote_preview=[["zebra"]],
             suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]], outbox=[[]], watch=[[]], calendar_import=[[str(events)]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 

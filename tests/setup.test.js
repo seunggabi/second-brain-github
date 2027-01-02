@@ -111,6 +111,17 @@ test("package, Python and registry versions match", () => {
   assert.match(read(path.join(REPO, "pyproject.toml")), new RegExp(`^version = "${json(path.join(REPO, "package.json")).version}"$`, "m"));
 });
 
+test("the name that the user gave a registration stays", (t) => {
+  const box = sandbox(t), file = box.file(".cursor", "mcp.json");
+  fs.writeFileSync(file, "{}");
+  box.ok(["--yes"]);
+  const data = json(file);
+  data.mcpServers["second-brain"].env.BRAIN_REGISTRATION = "cursor";
+  fs.writeFileSync(file, JSON.stringify(data));
+  box.ok(["--yes"]);
+  assert.deepEqual(servers(box)["second-brain"].env, { BRAIN_REPO: DATA, BRAIN_GH_USER: LOGIN, BRAIN_REGISTRATION: "cursor" });
+});
+
 test("fresh install, repeated install, settings and uninstall", (t) => {
   const box = sandbox(t);
   fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
@@ -138,6 +149,13 @@ test("fresh install, repeated install, settings and uninstall", (t) => {
   const before = snapshot(box.home);
   assert.match(box.ok(["--yes"]), /Cursor: already connected/);
   assert.deepEqual(snapshot(box.home), before);
+  const uv = () => read(path.join(box.bin, "uv.log")).trim().split("\n").at(-1);
+  assert.doesNotMatch(uv(), /extra/);
+  // An update must not take away what the second model of recall needs.
+  fs.writeFileSync(box.file(".second-brain-github", "rerank.json"), "{}");
+  box.ok(["repair", "--yes"]);
+  assert.match(uv(), /--extra rerank/);
+  fs.rmSync(box.file(".second-brain-github", "rerank.json"));
   assert.match(box.ok(["doctor"]), /ok {4}Codex: connected, recall off, capture off/);
 
   assert.match(box.ok(["uninstall", "--yes"]), /Removed/);

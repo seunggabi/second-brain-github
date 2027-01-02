@@ -29,6 +29,8 @@ import traceback
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import access
+import contacts
 import digest
 import excluded
 import guard
@@ -260,12 +262,21 @@ hidden_projects = excluded.hidden_projects
 
 # ---- start ----
 
+def load_for(client):
+    """Return the notes that a client may read, by the name that its hook has."""
+    token = access.HOOK.set(client)
+    try:
+        return store.load()
+    finally:
+        access.HOOK.reset(token)
+
+
 def start(client, payload, folders):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
     sent = []
-    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent)["text"]
+    text = compose(project_for(folders[0]), load_for(client), budgets().get(client), sent, folders[0])["text"]
     if not text:
         return None
     import returned
@@ -315,14 +326,18 @@ def estimate(text):
     return sum(max(1, len(piece.encode("utf-8", "replace")) - 1) if piece > "\x7f" else 1 for piece in PIECES.findall(text))
 
 
-def compose(project, snapshot, budget=None, sent=None):
+@contacts.answer()
+def compose(project, snapshot, budget=None, sent=None, folder=""):
     """Choose the notes and write the text that recall sends. The hook and its preview both use this, so they cannot differ.
 
     budget: the most tokens by estimate, if the user set one. Entries stay whole and in their order, so what does not fit ends the text.
     sent: a list that gets the ID, the revision and the estimated tokens of each entry in the text.
+    folder: the folder of the session, for notes of one branch.
     why: the reason when there is no text. entries: how many the text holds. skipped: how many more did not fit into it.
     """
     import brain
+    import organize
+    import scope
 
     on, nothing = brain.today(), dict(text="", entries=0, skipped=0)
     rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)
@@ -333,8 +348,11 @@ def compose(project, snapshot, budget=None, sent=None):
     # A note that is also in a project that is left out must not come along.
     if excluded.leaves_out(names=excluded.other_names(project, brain.about_projects(snapshot))):
         return dict(nothing, why=LEFT_OUT)
-    hidden = excluded.hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - {project})
-    rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
+    # Also the projects of what a digest was written from: one of them can have been left out since it was confirmed.
+    quoted = [snapshot.entries[k] for r in rows if digest.is_digest(r) for k in digest.drawn_from(r) if k in snapshot.entries]
+    hidden = excluded.hidden_projects(snapshot, {p for r in [*rows, *quoted] for p in brain.projects_of(r)} - {project})
+    rows = [r for r in rows if not hidden & set(brain.projects_of(r)) and not organize.quotes_hidden(snapshot, r, hidden)]
+    rows = scope.visible(rows, folder)
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {brain.tasks.said(r)}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"{'event' if brain.is_event(r) else 'due'} {brain.tasks.said(r)}", r, 300) for r in plan["upcoming"][:10]]
@@ -342,12 +360,15 @@ def compose(project, snapshot, budget=None, sent=None):
     shown = {r["id"] for _, r, _ in lines}
     notes = [r for r in rows if r["id"] not in shown and not r.get("task") and (r.get("snoozed_until") or "") <= on]
     notes.sort(key=lambda r: ("canonical", "active", "draft").index(r["status"]))
+    import collect
+
+    notes = collect.substitute(notes, rows)
     lines += [("unreviewed draft" if r["status"] == "draft" else "note", r, 700) for r in notes[:5]]
     if not lines:
         return dict(nothing, why=NOTHING)
 
     def plain(text, limit):
-        text = " ".join(guard.redact(text).split())
+        text = " ".join(contacts.mask(guard.redact(text)).split())
         # Escaped so that a note cannot close the wrapper.
         return (text[:limit] + ("…" if len(text) > limit else "")).replace("<", "&lt;")
 
@@ -368,7 +389,7 @@ def compose(project, snapshot, budget=None, sent=None):
             sent.append([row["id"], row["revision"], estimate(line)])
     if not entries:
         return dict(nothing, why=TOO_SMALL, skipped=len(lines))
-    return dict(text=text + end, why="", entries=entries, skipped=len(lines) - entries)
+    return dict(text=text + end, why="", entries=entries, skipped=len(lines) - entries, **(dict(masked=True) if contacts.TABLE.get() else {}))
 
 
 def preview(client, folder):
@@ -396,8 +417,8 @@ def preview(client, folder):
     why, known = judged(project)
     if not why:
         # Outside of judged, because a failed connection is no answer about the folder.
-        snapshot = store.load()
-        why, found = judged(compose, known[0], snapshot, known[1])
+        snapshot = load_for(client)
+        why, found = judged(compose, known[0], snapshot, known[1], None, folder)
     found = dict(text="", why=why, entries=0, skipped=0) if why else found
     return dict(found, tokens=estimate(found["text"]), budget=known and known[1])
 

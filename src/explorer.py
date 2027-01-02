@@ -4,6 +4,7 @@ from pathlib import Path
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
+import contacts
 import store
 
 URI = "ui://second-brain-github/explorer"
@@ -13,6 +14,7 @@ PAGE_SIZE, PREVIEW, FULL, QUERY, CHOICES = 10, 300, 8000, 500, 100
 
 
 def short(value, limit):
+    value = contacts.mask(value)
     return value if len(value) <= limit else value[:limit] + "…"
 
 

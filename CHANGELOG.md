@@ -14,10 +14,25 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py cleanup` turns a sentence in English, Korean or Spanish into a previewed cleanup that can be saved as a rule and undone. (#443)
+- `cli.py subscribe` shares the standing instructions of one project with chosen other projects. (#481)
+- `cli.py versions` shows which notes of a project fit the versions in its manifests and lock files, and warns for another version. (#466)
+- `cli.py branch` limits a note to one Git branch and gives it back to the project. Automatic recall sends it only on that branch. (#436)
 - `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
 - `cli.py report quality` lists each note to review once, with its reasons, and shows how the counts changed on the days on which it ran. (#442)
 - `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
 - `cli.py report closeout` says what is still open in a project before you archive it. It archives nothing. (#468)
+- `cli.py report guide` writes a source-linked onboarding guide of one project as Markdown, after a preview. (#455)
+- `cli.py report lessons` suggests notes that several projects you name each recorded. It writes no note. (#456)
+- `cli.py report faq` drafts a FAQ from notes tagged `question` and the notes linked to them. It waits for your approval. (#480)
+- `cli.py report compact` suggests a short summary of notes that were not returned for a while. Approved, it stands for them at session start until a source changes. (#482)
+- `cli.py phone_copy` writes the notes of chosen projects to one encrypted page that a phone can search without a network, after a preview. The page shows its date and stops opening after its end date. Nothing is sent, and a copy that was handed out cannot be called back. (#434)
+- `cli.py report changes` lists notes whose watched files changed in a GitHub repository, and proposes a new text that you accept yourself. (#445)
+- `cli.py report documents` shows a patch for the Markdown section that a confirmed note feeds, after the note changed. (#457)
+- `cli.py report fixes` finds recorded failures like a new one, and `cli.py report preflight` warns before a task that failed before. (#454, #458)
+  Turned on with `--on`, a save of a symptom names the confirmed fixes, and taking a task names the warnings.
+- `cli.py report reviews` shows review requests that came back in several pull requests, as checklist items that you save yourself. (#463)
+- `cli.py model_rerank on` lets a second model on your computer put the first 20 results of `recall` in a better order. It is off until you turn it on, and it shows the download, the memory and the time before it asks. (#431)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
@@ -199,6 +214,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
 - `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
 - `draft_handoff` and `get_handoff` pass work from one AI client to another. You read and confirm the text first, it ends by itself, and it stays hidden when a note behind it may not be shown any more. An older version treats it as a digest. (#437)
+- `settings client_rights` says for each registered AI client which projects it may not see, may read or may change. It holds for every tool, link and count. (#460)
+- `settings local_copy off` deletes the copy of your notes and the vectors of their text on this computer, and keeps them only in memory. (#453)
+- `settings mask_contacts on` gives AI clients placeholders for email addresses and phone numbers, in every answer and in automatic recall. The notes stay as they are, and a client cannot write a placeholder back into one. (#450)
 
 ### Changed
 

@@ -11,6 +11,10 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
+[project.optional-dependencies]
+# Only for cli.py model_rerank on. Intel Macs have no package of it.
+rerank = ["onnxruntime==1.32.0; sys_platform != 'darwin' or platform_machine == 'arm64'"]
+
 [dependency-groups]
 dev = [
     "playwright>=1.66.1",

@@ -4,6 +4,7 @@ import unicodedata
 from bisect import bisect_right
 
 import choices
+import contacts
 
 FILLER = {"방법", "법", "하는", "것", "관련", "대한", "위한", "절차", "요령",
           "how", "to", "a", "an", "the", "of", "in", "is", "with", "for"}
@@ -139,7 +140,7 @@ SNIPPET = 200
 
 def snippet(query, text, size=SNIPPET):
     """Return the line of the note that holds most of the query, cut to size around the first match."""
-    wanted = compared(query)
+    wanted, text = compared(query), contacts.mask(text)
     # Composed letters, so that the size counts syllables and a cut never splits one.
     line = max((part for part in unicodedata.normalize("NFC", text).split("\n") if part.strip()),
                key=lambda part: sum(g in fold(part) for g in wanted), default="")

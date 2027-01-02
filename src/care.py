@@ -12,10 +12,12 @@ import time
 from pathlib import Path
 
 import brain
+import local_copy
 import memo
 import operations
 import outbox
 import portability
+import rerank
 import store
 
 # ---- the local copy ----
@@ -72,7 +74,7 @@ def leftover(path):
         if time.time() - os.lstat(path).st_mtime < 3600:
             return False
         with path.open("rb") as file:
-            return file.read(23) in (b'{"version": 1, "repo": ', b'{"vectors": 1, "repo": ')
+            return local_copy.holds_text(file.read(100))
     except OSError:
         return False
 
@@ -94,6 +96,7 @@ def disk_use(clear=False, apply=False):
                   browser="Drafts, unsaved changes, saved searches and templates of the dashboard are in your browser. "
                           "They cannot be measured from here.",
                   import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"), unsent_notes=size_of(outbox.path()),
+                  second_model=size_of(rerank.folder()),
                   search_model=size_of(Path(constants.HF_HUB_CACHE, f"models--{brain.MODEL.replace('/', '--')}")))
     if not clear:
         return report
@@ -109,8 +112,9 @@ def disk_use(clear=False, apply=False):
         # It may be the last copy of a deleted repository, so GitHub has to answer for it first.
         store.repository_info(store.repository())
         chosen.append(copy)
-        # The answers of repeated requests hold text of the same notes, and vectors are made from it.
-        chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
+    # The answers of repeated requests hold text of the same notes, and vectors are made from it. They can be made again, so
+    # they go also without a copy here, as after a run that could not delete everything.
+    chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
     # It holds no text of a note, so it goes also without a copy here.
     if spare.is_file() and not spare.is_symlink():
         chosen.append(spare)

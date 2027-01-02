@@ -65,13 +65,21 @@ def state(data):
         return None
     first = (date.fromisoformat(store.today()) - timedelta(days=days - 1)).isoformat()
     rows = found.get("rows")
-    return dict(days=days, rows=[r for r in rows if valid(r) and r["day"] >= first] if isinstance(rows, list) else [])
+    # since: from which day on no row was dropped. A record of an earlier version has none.
+    since = found.get("since")
+    covered = dict(since=max(since, (date.fromisoformat(first) - timedelta(days=1)).isoformat())) if isinstance(since, str) else {}
+    return dict(days=days, rows=[r for r in rows if valid(r) and r["day"] >= first] if isinstance(rows, list) else [], **covered)
 
 
 def save(path, data, record):
     """The caller holds the lock. None ends the record."""
     while record and len(json.dumps(record["rows"])) > SIZE:
         record["rows"] = record["rows"][max(1, len(record["rows"]) // 2):]
+        # The day of the oldest row that stays can have lost rows.
+        record["since"] = record["rows"][0]["day"] if record["rows"] else store.today()
+    # A record of an earlier version is covered from today on.
+    if record:
+        record.setdefault("since", store.today())
     rest = {k: v for k, v in data.items() if k != "returned"}
     activity.replace(path, [dict(rest, **(dict(returned=record) if record else {}))])
 
@@ -89,7 +97,8 @@ def switch(record=None, keep_days=None):
             raise ValueError("The record of returned notes is off. Turn it on with recalled --record on.")
         else:
             now = now or dict(days=KEEP, rows=[])
-            now = dict(days=keep_days or now["days"], rows=[] if record == "clear" else now["rows"])
+            since = now.get("since") if record != "clear" else None
+            now = dict(days=keep_days or now["days"], rows=[] if record == "clear" else now["rows"], since=since or store.today())
             now = state(dict(returned=now))
         save(path, data, now)
     return dict(recording=bool(now), **(dict(keep_days=now["days"]) if now else {}))

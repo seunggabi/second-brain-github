@@ -59,7 +59,7 @@ WRITERS = {
     # It changes tags only.
     "evidence.py": {"mark"}, "derived.py": {"wrong", "settle"}, "facts.py": {"apart"},
     # It changes who owes a task.
-    "team.py": {"hand_over"},
+    "scope.py": {"command"}, "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
     "share.py": {"put", "trash", "set_mark", "to_trash"},
     # The workflow file, no note.
@@ -413,7 +413,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "mail", "notion", "notion_pages", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "mail", "notion", "notion_pages", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models", "model_rerank",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
@@ -424,7 +424,9 @@ class Commands:
              # It changes who owes a task and no text. test_team shows that the preview leaves out the text of what waits.
              "team",
              # test_share answers their questions and sends orders and secrets.
-             "share", "unshare"}
+             "share", "unshare",
+             # It brings nothing in. test_phone_copy looks at what goes out.
+             "phone_copy"}
 
     def __init__(self, case, k):
         file, events = case.home / "out", case.home / "empty.ics"
@@ -437,7 +439,7 @@ class Commands:
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=["--show", "history"], report=["compare", "--project", "p", "--from", "2026-01-01", "--to", "2026-02-01"], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            outbox=[], watch=[], evidence=["conflicts"], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            outbox=[], watch=[], branch=[], cleanup=["tag notes for review"], subscribe=["p"], versions=[str(case.home)], evidence=["conflicts"], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 
@@ -480,7 +482,8 @@ class OutTest(GateCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)
             self.judge(name, json.loads(out.getvalue()))
-        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"]):
+        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"], ["guide", "--project", "p"], ["lessons", "--among", "p", "--among", "q"],
+                     ["faq", "--project", "p"], ["compact", "--project", "p"]):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main(["report", *argv, "--json"]), 0, argv)
             self.judge("report", json.loads(out.getvalue()))

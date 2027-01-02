@@ -1,4 +1,4 @@
-"""Reports about one project that only read. None changes a note, and none is a tool of an AI client."""
+"""Reports about one project that only read, and the command of collect.py. None is a tool of an AI client."""
 import hashlib
 import json
 import re
@@ -14,6 +14,7 @@ import limits
 import organize
 import overview
 import store
+import suggest
 
 # One comparison reads at most this many old files, 250 in each request.
 OLD_FILES = 500
@@ -352,9 +353,32 @@ def closeout(project, seen=""):
 
 # ---- the command ----
 
-def run(kind, project="", first="", second="", period=(), seen=""):
+def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False, among=(), dismiss="", days=30, query="", note="", version="", leave_out=(), repo="", pull=(), on=False, off=False, task="", discard="", forget=False):
+    # lessons has a --dismiss of its own.
+    if any((on, off, task, discard, forget)) or dismiss and kind != "lessons":
+        return suggest.choose(kind, project, on, off, dismiss, task, discard, forget)
+    if kind == "guide":
+        import collect
+
+        return collect.guide(project, sections, out, apply, seen)
+    if kind in ("lessons", "faq", "compact"):
+        import collect
+
+        if kind == "lessons":
+            return collect.lessons(among, dismiss)
+        return collect.faq(project, apply, seen) if kind == "faq" else collect.compact(project, days, apply, seen)
+    if kind == "reviews":
+        return suggest.reviews(project, repo, pull)
+    if kind == "fixes":
+        return suggest.fixes(project, query, note, version)
+    if kind == "preflight":
+        return suggest.preflight(project, query, version, leave_out)
     if kind == "compare":
         return compare(project, first, second)
+    if kind == "changes":
+        return suggest.changes(project)
+    if kind == "documents":
+        return suggest.documents(project)
     if kind == "quality":
         return quality(project)
     if kind == "topics":
