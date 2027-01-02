@@ -1,7 +1,10 @@
 import contextlib
 import io
+import json
+import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import brain
@@ -9,6 +12,8 @@ import cli
 import derived
 import evidence
 import facts
+import organize
+import portability
 import store
 from tests.test_brain import RepositoryTest
 
@@ -229,6 +234,80 @@ class FactsTest(RepositoryTest):
         self.assertEqual(self.listed(), [{one, two}])
         for call in (lambda: facts.apart(one, two, 1, revision(one)), lambda: facts.apart(one, two, 2, 1), lambda: facts.apart(one, self.fact("x", about="c | d"), 1, revision(one))):
             self.assertRaises(ValueError, call)
+
+
+class ReviewTest(RepositoryTest):
+    """What the review of the first version found."""
+
+    def setUp(self):
+        super().setUp()
+        self.one, self.two = (noted(f"Fact: gate | color | {c}. SECRET") for c in ("blue", "red"))
+
+    def left(self, *names):
+        return patch.object(organize, "left_out", lambda snapshot: {*names})
+
+    def test_a_project_that_is_left_out_shows_nowhere(self):
+        brain.link(self.two, self.one, "drawn_from")
+        evidence.mark(self.two, "checked", self.one, 1, revision(self.two))
+        derived.wrong(self.one, 1, revision(self.one))
+        self.assertEqual((len(facts.conflicts()["items"]), len(derived.trace(self.one)["open"])), (1, 1))
+        with self.left("p"):
+            self.assertEqual(facts.conflicts(), dict(items=[], omitted=0))
+            with self.assertRaisesRegex(ValueError, "not found"):
+                derived.trace(self.one)
+            self.assertEqual(brain.get(self.two)["evidence"][0]["recheck"], ["source_not_available"])
+        brain.update(self.two, tags=[brain.MEMBER + "secret-place"])
+        with self.left("secret-place"):
+            self.assertEqual(facts.conflicts()["items"], [])
+            self.assertEqual(derived.trace(self.one)["open"], [])
+            with self.assertRaises(ValueError):
+                evidence.mark(self.one, "checked", self.two, 1, revision(self.one))
+
+    def test_an_undo_by_a_client_leaves_the_mark_of_the_person(self):
+        for state in ("checked", "disputed"):
+            evidence.mark(self.two, state, self.one, 1, revision(self.two))
+        writer = store.WRITER.set(store.CLIENT)
+        try:
+            brain.undo(self.two)
+            self.assertEqual([e["state"] for e in brain.get(self.two)["evidence"]], ["disputed"])
+            brain.undo(self.two, to_revision=1)
+            self.assertEqual([e["state"] for e in brain.get(self.two)["evidence"]], ["disputed"])
+        finally:
+            store.WRITER.reset(writer)
+        brain.undo(self.two, to_revision=1)
+        self.assertNotIn("evidence", brain.get(self.two))
+
+    def test_an_import_brings_no_judgement_and_says_so(self):
+        evidence.mark(self.two, "checked", self.one, 1, 1)
+        derived.wrong(self.one, 1, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            file = str(Path(folder) / "notes.json")
+            portability.export_notes(file)
+            self.assertEqual(len(portability.import_notes(file)["identical"]), 2)
+            for key in (self.one, self.two):
+                del self.github.files[store.entry_path(key)]
+            self.github.commits += 1
+            self.assertEqual(portability.import_notes(file)["evidence_not_kept"], 2)
+            portability.import_notes(file, True)
+            self.assertEqual(len(portability.import_notes(file, True)["identical"]), 2)
+        self.assertEqual([e["state"] for e in brain.get(self.two)["evidence"]], ["unverified"])
+        self.assertEqual([m for m in evidence.marks(brain.get(self.one))], [])
+
+    def test_a_long_chain_and_many_pairs_stay_small(self):
+        snapshot = store.load()
+        root = snapshot.entries[self.one]
+        root = store.revise(root, "evidence", tags=evidence.tagged(root, "wrong", self.one, 1, root, "2027-01-02"))
+        snapshot.entries.update({self.one: root})
+        last = self.one
+        for n in range(4000):
+            row = dict(store.new_entry(f"Fact: port | number | {n}", "p"), links=[dict(target=last, type="drawn_from")])
+            snapshot.entries[row["id"]], last = row, row["id"]
+        with patch.object(store, "load", return_value=snapshot):
+            found, listed = derived.trace(self.one), facts.conflicts()
+        self.assertEqual((len(found["open"]), found["omitted"]), (50, dict(open=3950)))
+        self.assertEqual((len(found["open"][-1]["chain"]), found["open"][-1]["chain_left_out"]), (9, 42))
+        self.assertEqual((len(listed["items"]), listed["omitted"], "more" in listed), (50, 1950, True))
+        self.assertLess(len(json.dumps([found, listed])), 200_000)
 
 
 class LegacyTest(RepositoryTest):

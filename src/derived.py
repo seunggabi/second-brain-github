@@ -13,6 +13,8 @@ import store
 
 DECISIONS = dict(zip(("confirm", "correct", "dismiss"), evidence.DECIDED))
 LEAST_COPIED = 12
+# The most notes of each list, and the most steps of a way after its start.
+MOST, STEPS = 50, 8
 
 
 def wrong(id, revision, expected_revision):
@@ -47,33 +49,36 @@ def sentences(text):
     return {s for part in re.split(r"(?<=[.!?])\s+|\n", text) if len(s := " ".join(part.split())) >= LEAST_COPIED}
 
 
-def found(snapshot, root, mark):
-    """Return the notes that draw on this revision, the nearest first. A circle ends where it meets a note again."""
-    # Not brain.live: a digest leaves recall when its source is corrected, and that one has to be found.
-    children = drawn(r for r in brain.stored(snapshot) if r["project"] == root["project"])
-    version = next((v for v in (root, *(h["before"] for h in root["history"])) if digest.fingerprint(v) == mark["about"]), None)
-    false = sentences(version["text"]) if version else set()
-    if digest.fingerprint(root) != mark["about"]:
-        false -= sentences(root["text"])
-    out, seen, queue = [], {root["id"]}, deque([(root, {mark["about"]}, [dict(id=root["id"], revision=mark["revision"])])])
+def found(snapshot, root, mark, rows):
+    """Return {id: (note, decision, cites a known revision, parent)} for what draws on it, the nearest first. rows: the notes that may be named.
+
+    A circle ends where it meets a note again.
+    """
+    children = drawn(r for r in rows if r["project"] == root["project"])
+    out, queue = {}, deque([(root, {mark["about"]})])
     while queue:
-        parent, bad, chain = queue.popleft()
+        parent, bad = queue.popleft()
         for row, cited in children[parent["id"]]:
-            if row["id"] in seen or bad and cited and not bad & cited:
+            if row["id"] in out or row["id"] == root["id"] or bad and cited and not bad & cited:
                 continue
-            seen.add(row["id"])
-            state, steps = decision(row, root, mark), [*chain, dict(id=row["id"], revision=row["revision"])]
-            text = brain.shown(snapshot, row)["text"]
-            if row["status"] != "deprecated":
-                said = " ".join(text.split())
-                out.append(dict(id=row["id"], revision=row["revision"], state=state or "open", chain=steps, copied=any(s in said for s in false),
-                                cites_revision="known" if cited else "unknown", **digest.excerpt(text, 300), **brain.hidden_mark(snapshot, row), **store.mark(row)))
+            state = decision(row, root, mark)
+            out[row["id"]] = row, state or "open", bool(cited), parent["id"]
             if state == "dismissed":
                 continue
             # What was written from the corrected text does not hold the error. Before that, every version may.
             older = {digest.fingerprint(h["before"]) for h in row["history"]} - {digest.fingerprint(row)}
-            queue.append((row, older if state == "corrected" else None, steps))
+            queue.append((row, older if state == "corrected" else None))
     return out
+
+
+def chained(snapshot, root, mark, drawing, key):
+    """Return the steps from the wrong revision to a note. Of a long way only the start and the end."""
+    steps = []
+    while key != root["id"]:
+        steps.append(dict(id=key, revision=drawing[key][0]["revision"]))
+        key = drawing[key][3]
+    left = len(steps) - STEPS
+    return dict(chain=[dict(id=root["id"], revision=mark["revision"]), *reversed(steps[:STEPS])], **(dict(chain_left_out=left) if left > 0 else {}))
 
 
 def marked(snapshot, id, revision=0):
@@ -87,16 +92,34 @@ def marked(snapshot, id, revision=0):
 def trace(id, revision=0):
     """List what draws on a wrong revision. related: linked in another way, which says nothing about the claim, so not followed."""
     snapshot = store.load()
+    # Not brain.live: a digest leaves recall when its source is corrected, and that one has to be found.
+    rows = evidence.listed(snapshot)
+    names = {r["id"]: r for r in rows if r["project"] == snapshot.entries.get(id, {}).get("project")}
+    if id not in names:
+        raise ValueError("Memory not found.")
     root, mark = marked(snapshot, id, revision)
-    rows, listed = found(snapshot, root, mark), {}
-    for one, other, kind in [(root, e["target"], e["type"]) for e in root["links"]] + [
-            (root, r["id"], e["type"]) for r in digest.kept(snapshot) for e in r["links"] if e["target"] == id]:
-        if kind != "drawn_from" and evidence.visible(snapshot, one, other):
-            listed[other] = dict(id=other, type=kind)
-    drawing = {r["id"] for r in rows}
-    return dict(id=id, wrong_revision=mark["revision"], open=[r for r in rows if r["state"] == "open"], settled=[r for r in rows if r["state"] != "open"],
-                related=[v for k, v in listed.items() if k not in drawing],
-                note="Only notes of this project that are in use are followed, not those in the trash or held for review.")
+    drawing = found(snapshot, root, mark, rows)
+    version = next((v for v in (root, *(h["before"] for h in root["history"])) if digest.fingerprint(v) == mark["about"]), None)
+    false = sentences(version["text"]) if version else set()
+    if digest.fingerprint(root) != mark["about"]:
+        false -= sentences(root["text"])
+
+    def item(key):
+        row, state, known, _ = drawing[key]
+        text = brain.shown(snapshot, row)["text"]
+        said = " ".join(text.split())
+        return dict(id=key, revision=row["revision"], state=state, **chained(snapshot, root, mark, drawing, key), copied=any(s in said for s in false),
+                    cites_revision="known" if known else "unknown", **digest.excerpt(text, 300), **brain.hidden_mark(snapshot, row), **store.mark(row))
+    links = [*((e["target"], e["type"]) for e in root["links"]), *((r["id"], e["type"]) for r in names.values() for e in r["links"] if e["target"] == id)]
+    lists = dict(open=[], settled=[], related=[dict(id=k, type=v) for k, v in {k: v for k, v in links if v != "drawn_from" and k in names and k not in drawing}.items()])
+    for key, (row, state, *_) in drawing.items():
+        # One that is replaced is only a step on the way.
+        if row["status"] != "deprecated":
+            lists["open" if state == "open" else "settled"].append(key)
+    omitted = {k: len(v) - MOST for k, v in lists.items() if len(v) > MOST}
+    return dict(id=id, wrong_revision=mark["revision"], open=[item(k) for k in lists["open"][:MOST]], settled=[item(k) for k in lists["settled"][:MOST]],
+                related=lists["related"][:MOST], **(dict(omitted=omitted) if omitted else {}),
+                note="Only notes of this project that are in use are followed, not those in the trash, held for review or left out.")
 
 
 def settle(id, how, source, revision, expected_revision, text=""):
@@ -108,7 +131,7 @@ def settle(id, how, source, revision, expected_revision, text=""):
     def change(snapshot):
         before = evidence.expected(snapshot, id, expected_revision)
         root, mark = marked(snapshot, source, revision)
-        if id not in {r["id"] for r in found(snapshot, root, mark)}:
+        if id not in found(snapshot, root, mark, evidence.listed(snapshot)):
             raise ValueError("This memory does not draw on that revision, or not any more. List them again.")
         if text and digest.is_digest(before):
             raise ValueError("A digest is not corrected here. Write a new digest instead.")

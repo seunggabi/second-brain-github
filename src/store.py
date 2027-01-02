@@ -824,6 +824,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
         raise ValueError(UNCONFIRMED)
     row = keep_mark(row, before, snapshot, writer)
+    if owns == ANY and writer == CLIENT and before:
+        # An undo by a client: what a person found out stays as it is now, or disputed would turn into checked again.
+        mine = lambda t: digest.fold(t).startswith("evidence:")
+        row = dict(row, tags=[*(t for t in row["tags"] if not mine(t)), *(t for t in before["tags"] if mine(t))])
+        if len(row["tags"]) > 64:
+            raise ValueError("Use at most 64 tags of 128 characters each.")
     # An undo never brings an approval back.
     if owns != ANY:
         row = keep_reach(row, before, writer)

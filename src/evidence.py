@@ -22,10 +22,35 @@ def marks(row):
     return [dict(tag=m[0], kind=m[1], source=m[2], revision=int(m[3]), about=m[4], own=m[5], on=m[6]) for m in found if m]
 
 
+def listed(snapshot):
+    """Return the notes that a list may name: in use, not held, and in no project that the user leaves out."""
+    import organize
+
+    left = organize.left_out(snapshot)
+    return [r for r in brain.stored(snapshot) if left.isdisjoint(brain.projects_of(r))]
+
+
 def visible(snapshot, row, key):
-    """Return another note if it may be named beside this one: in use, not held and in the same project."""
+    """Return another note if it may be named beside this one: one that a list may name, in the same project."""
+    import organize
+
     other = snapshot.entries.get(key)
-    return other if other and not other.get("deleted_at") and not digest.is_held(other) and other["project"] == row["project"] else None
+    if not other or other.get("deleted_at") or digest.is_held(other) or other["project"] != row["project"]:
+        return None
+    try:
+        return other if organize.left_out(snapshot).isdisjoint(brain.projects_of(other)) else None
+    except ValueError:
+        # It is unknown what is left out, and this must not stop a recall.
+        return None
+
+
+def reset(row):
+    """Return a note of a file without what a person decided, because nobody can know who wrote that into the file."""
+    def plain(tags):
+        found = {m["tag"]: m for m in marks(dict(tags=tags))}
+        return list(dict.fromkeys(t if t not in found else t.replace(f":{found[t]['kind']}:", ":unverified:", 1) for t in tags
+                                  if t not in found or found[t]["kind"] in STATES))
+    return dict(row, tags=plain(row["tags"]), history=[dict(h, before=dict(h["before"], tags=plain(h["before"]["tags"]))) for h in row["history"]])
 
 
 def at(row, revision):

@@ -344,7 +344,8 @@ Mark a note after you compared it with its source:
 - The source is another note of the same project. `--revision` is the one that you looked at, and `--on` is the day of the review.
 - `recall`, `get` and the command line show the state in `evidence`. `recheck` names what changed since: `note`, `source` or `source_not_available`. A source in the trash, held for review or in another project is not named there.
 - A change of the text, the dates or the project counts. A new link, a tag or a moved task does not.
-- The mark is a tag that begins with `evidence:`. An older version shows it as a plain tag and does not ask for a new check. `undo` takes the mark back.
+- The mark is a tag that begins with `evidence:`. An older version shows it as a plain tag and does not ask for a new check. `undo` by you takes the mark back, and one by an AI client leaves it as it is.
+- A JSON import cannot know who wrote a mark into the file. A state comes in as `unverified`, every other mark is dropped, and `evidence_not_kept` counts these notes in the preview.
 
 ### What draws on a wrong revision
 
@@ -362,7 +363,8 @@ An error can live on in notes that were written from it. Mark the revision that 
 - `copied: true` means that the note holds a sentence of the wrong revision word for word. `cites_revision: unknown` means that the link does not say which revision the note was written from.
 - A digest or a checked note that cites another revision than the wrong one is left out.
 - `confirm` only records that the note holds the error too. `correct` replaces its text with yours. `dismiss` takes the note, and what draws only on it, off the list. Each counts until the text of the note changes.
-- Only notes in use of the same project are followed. The trail ends at one that is in the trash or held for review.
+- Only notes in use of the same project are followed. The trail ends at one that is in the trash, held for review or in a project that you leave out.
+- Each list holds up to 50 notes, and `omitted` counts the rest. A `chain` shows its start and its last 8 steps, and `chain_left_out` counts those between.
 
 ### Facts that cannot both hold
 
@@ -377,7 +379,7 @@ Fact: billing-api | port | 8080
 .venv/bin/python src/cli.py evidence apart NOTE_ID --source OTHER_ID --revision 1
 ```
 
-- `conflicts` lists two notes in use of one project that give another value for the same days, with both lines and their dates. It reads no other text and uses no model, so it can miss a pair.
+- `conflicts` lists two notes in use of one project that give another value for the same days, with both lines and their dates. It reads no other text and uses no model, so it can miss a pair. Projects that you leave out are not read. It shows up to 50 pairs, counts up to 2,000 and says when there are more.
 - A planned change is no conflict when the dates say so: give the old note `valid_until` and the new one `valid_from`.
 - A property that has two values in one note is never listed.
 - One replaces the other: `link NEW_ID OLD_ID --type supersedes`. Both hold in different places: give each a tag such as `scope:staging`. Otherwise `apart` keeps both, until the text or the dates of one change. Nothing is changed by itself.

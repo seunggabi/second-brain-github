@@ -11,6 +11,7 @@ from typing import get_args
 
 import brain
 import digest
+import evidence
 import guard
 import limits
 import organize
@@ -267,7 +268,7 @@ def relink(note, targets):
 
 def matches(row, note, originals, lost):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
-    row = relink(row, originals)
+    row = relink(evidence.reset(row), originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
     # The mark alone is no difference. The stored note keeps its own, see store.keep_fixed.
     unmarked = lambda n: {k: v for k, v in n.items() if k != "manual_only"}
@@ -325,7 +326,7 @@ def origin(note):
 
 
 def same_note(row, note):
-    return origin(note) in map(origin, states(row))
+    return origin(note) in map(origin, states(evidence.reset(row)))
 
 
 def read_waiting(snapshot):
@@ -472,6 +473,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     run: a key under which the record names what this import adds, so that rollback_import can take back only that.
     """
     notes, refusals = read(path)
+    came, notes = notes, {key: evidence.reset(note) for key, note in notes.items()}
+    unproven = {key for key, note in notes.items() if note != came[key]}
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
     copies = {key: hashlib.sha256(canonical([note])).hexdigest()[:32] for key, note in notes.items()}
     if set(copies.values()) & set(notes):
@@ -563,6 +566,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             del fixes[key]
             if key in waiting:
                 after[key] = waiting[key]
+        if marked := len(unproven & rows.keys()):
+            found["evidence_not_kept"] = marked
         if fixes:
             found["completed_notes"] = [*fixes]
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
