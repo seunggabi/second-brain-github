@@ -523,6 +523,8 @@ def shown(snapshot, row, version=None, asked=False):
         out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
+    if not version:
+        out.update(noted.said(snapshot, row))
     if row.get("shared") and store.WRITER.get() == store.USER:
         out["shared"] = row["shared"]
     return out
@@ -1410,7 +1412,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     if not as_of:
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
-        results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
+        results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {}), **noted.said(snapshot, allowed[r["id"]])) for r in results]
     found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
 
     def by_meaning(texts):
@@ -2400,6 +2402,7 @@ if __name__ == "__main__":
     # Modules that add tools import "brain" and must get this module, not a second copy with its own server.
     sys.modules["brain"] = sys.modules[__name__]
 
+import evidence as noted  # noqa: E402
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools

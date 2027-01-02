@@ -34,6 +34,7 @@ import notion
 import notion_pages
 import organize
 import obsidian
+import evidence
 import outbox
 import phone
 import portability
@@ -209,6 +210,12 @@ def build_parser(tools):
     sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
     sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
     sub.add_argument("id", nargs="?", help="the pending ID from the list")
+    sub = command("evidence", "Mark a note as checked against one revision of its source. Asks in a terminal before it writes.")
+    sub.add_argument("action", choices=evidence.STATES)
+    sub.add_argument("id")
+    sub.add_argument("--source", required=True, metavar="ID", help="the memory that the note is checked against")
+    sub.add_argument("--revision", type=int, required=True, help="the revision of the source that you looked at")
+    sub.add_argument("--on", default="", help="the day of the review, by default today")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -539,6 +546,8 @@ def run(name, arguments, confirmed, seen=None):
         return phone.command(**arguments)
     if name == "outbox":
         return outbox_command(**arguments)
+    if name == "evidence":
+        return evidence_command(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -635,6 +644,14 @@ def read_mailbox(host, user, folder_name, port, **choice):
             return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
+
+
+def evidence_command(action, id, source, revision, on):
+    at_terminal("It asks before it writes.")
+    note, about = brain.get(id), brain.get(source, revision)
+    if not agreed(dict(note=note, source=about), f"Mark this note as {action} against revision {revision} of that source?"):
+        return dict(status="Nothing was changed.")
+    return evidence.mark(id, action, source, revision, note["revision"], on)
 
 
 def outbox_command(action, id):

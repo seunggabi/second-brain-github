@@ -490,6 +490,8 @@ class HiddenEverywhereTest(DigestCase):
              "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import", "phone_shortcut",
              # test_team looks at what its preview of a removal names.
              "team",
+             # It asks in a terminal. test_evidence looks at what it shows.
+             "evidence",
              "share", "unshare"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 

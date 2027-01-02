@@ -900,6 +900,10 @@ def keep_reserved(row, before, writer, strict, owns):
         return digest.queue_tag(tag) or (
             writer == CLIENT and digest.has_own_tool(tag) and not digest.fold(tag).startswith(owns))
 
+    if from_others(row) and "evidence:" not in owns:
+        # Only a person who looked at a note says that it was checked, never the file or page that it came from.
+        known = {t for r in (before, *(h["before"] for h in before["history"])) for t in r["tags"]} if before else ()
+        row = dict(row, tags=[t for t in row["tags"] if not digest.fold(t).startswith("evidence:") or t in known])
     undated = before and before.get("due") and not row.get("due")
     have = [t for t in before["tags"] if fixed(t) and not (undated and t == digest.EVENT)] if before else []
     if wrong := next((t for t in row["tags"] if fixed(t) and t not in have), None):

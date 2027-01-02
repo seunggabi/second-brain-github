@@ -319,6 +319,21 @@ The first command shows every setting of this computer with its range and defaul
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
+## Evidence for a note
+
+Mark a note after you compared it with its source:
+
+```bash
+.venv/bin/python src/cli.py evidence checked NOTE_ID --source SOURCE_ID --revision 3
+.venv/bin/python src/cli.py evidence disputed NOTE_ID --source SOURCE_ID --revision 3 --on 2027-01-02
+```
+
+- The states are `checked`, `disputed` and `unverified`. The command shows both texts and asks in a terminal before it writes. No AI client can set a state.
+- The source is another note of the same project. `--revision` is the one that you looked at, and `--on` is the day of the review.
+- `recall`, `get` and the command line show the state in `evidence`. `recheck` names what changed since: `note`, `source` or `source_not_available`. A source in the trash, held for review or in another project is not named there.
+- A change of the text, the dates or the project counts. A new link, a tag or a moved task does not.
+- The mark is a tag that begins with `evidence:`. An older version shows it as a plain tag and does not ask for a new check. `undo` takes the mark back.
+
 ## Notes that could not be sent
 
 When GitHub cannot be reached, a new note of `remember`, `save_memory` or the command line is lost, and the error says so. With this setting it is kept on this computer instead:
