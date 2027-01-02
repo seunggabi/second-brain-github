@@ -3747,7 +3747,11 @@ function carry() {
   const fields = [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, touched(f), ticks(f) ? f.checked : f.value, told(f)?.textContent])
   const folds = [...$('sheet').querySelectorAll('[data-fold]')].map(d => [d.dataset.fold, d.open])
   const fold = was.matches('#sheet summary') && was.parentNode.dataset.fold, name = $('sheet').contains(was) && was.dataset.draft
-  const top = was.getBoundingClientRect().top, {scrollTop, selectionStart, selectionEnd} = was
+  // A search is done again only while its words still stand in the field. Who pressed a button of it, or has no focus, gets Find.
+  const words = find('draft', 'link-words'), sought = words && words.form.sought?.words === words.value
+  const height = sought && words.form.querySelector('ul').offsetHeight
+  const pressed = sought && (was === document.body || was === $('detail') || words.form.contains(was) && was.matches('button'))
+  const top = (pressed ? words.form.querySelector('button') : was).getBoundingClientRect().top, {scrollTop, selectionStart, selectionEnd} = was
   return () => {
     for (const [name, open] of folds) if (find('fold', name)) find('fold', name).open = open
     for (const [name, changed, value, error] of fields) {
@@ -3760,7 +3764,14 @@ function carry() {
       // What hangs on a choice follows it.
       if (field.options || ticks(field)) field.dispatchEvent(new Event('change', {bubbles:true}))
     }
-    const next = name ? find('draft', name) : fold && find('fold', fold)?.firstElementChild
+    const search = find('draft', 'link-words')
+    // With a project chosen the same form would link.
+    if (sought && search && !search.disabled) {
+      // The results keep their place until they are back, so that nothing scrolls.
+      search.form.querySelector('ul').style.minHeight = height + 'px'
+      search.form.requestSubmit()
+    }
+    const next = name ? find('draft', name) : fold ? find('fold', fold)?.firstElementChild : pressed && search?.form.querySelector('button')
     if (!next) return
     redrawn = true
     next.focus({preventScroll:true})
@@ -4206,6 +4217,7 @@ function connections(note, links) {
       // The form has done its work, unless the next link was begun in it.
       if (action === 'link' && now() === sent) {
         form.reset()
+        form.sought = null
         form.parentNode.open = false
       }
       if (here()) await view(note.id)
@@ -4227,6 +4239,8 @@ function connections(note, links) {
     whole.hidden = !chosen
     search.hidden = words.disabled = chosen
     find.textContent = chosen ? 'Link to this project' : 'Find'
+    form.sought = null
+    found.style.minHeight = ''
     found.replaceChildren()
     state.textContent = ''
   }
@@ -4249,15 +4263,19 @@ function connections(note, links) {
     if (type.value === 'part_of_project') return change('link', about, 'Linked.')(find)
     found.replaceChildren()
     state.textContent = 'Searching…'
+    // Only the latest search may draw.
+    const mine = form.sought = {words:words.value}
     try {
       const {rows} = await request('load', {query:words.value, mode:'keyword', project:'', tag:''})
+      if (form.sought !== mine) return
       const others = rows.filter(r => r.id !== note.id)
       state.textContent = others.length ? '' : 'No other memory has these words.'
       grow(found, others, r => el('li', {}, el('p', {}, shorten(r.text, 160)),
         button('Link to this', event => change('link', {target:r.id, type:type.value}, 'Linked.')(event.target))), 5)
-      const name = words.value.trim()
+      const name = mine.words.trim()
       if (type.value === 'about_person') found.append(el('li', {}, button(`Save “${shorten(name, 60)}” as a person and link`, event => change('link', person(name), 'Linked.')(event.target))))
-    } catch (error) { state.textContent = sentence(error) }
+    } catch (error) { if (form.sought === mine) state.textContent = sentence(error) }
+    if (form.sought === mine) found.style.minHeight = ''
   }}, el('div', {className:'fields'}, el('label', {}, 'This memory', type), search, whole), find, state, found)
   return el('section', {}, el('h3', {}, 'Links'),
     links.length ? el('ul', {}, links.map(l => {
