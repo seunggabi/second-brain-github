@@ -3199,7 +3199,7 @@ function backup() {
     save.disabled = false
     save.focus()
   })
-  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${worded(r.reason ?? '')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${[r.project, r.reason && r.created_at && show(r.created_at), r.reason && worded(r.reason)].filter(Boolean).join(' · ')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
   const read = async () => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()

@@ -199,7 +199,7 @@ class ImportTest(PortabilityTest):
         for apply in (False, True):
             report = self.load(apply)
             self.assertEqual(self.counts(report), [1, 0, 0, 2])
-            self.assertEqual({r["id"] for r in report["refused"]}, {b, c})
+            self.assertEqual({r["id"]: (r["project"], r["created_at"]) for r in report["refused"]}, {k: (notes[k]["project"], notes[k]["created_at"]) for k in (b, c)})
             self.assertEqual(report["removed_links"], 2)
             self.assertNotIn("hunter", json.dumps(report))
         self.assertNotIn("hunter", json.dumps(self.github.files))

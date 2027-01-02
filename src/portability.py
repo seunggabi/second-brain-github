@@ -199,6 +199,10 @@ def states(note):
     return [note, *(h["before"] for h in note["history"])]
 
 
+# How the reason of a note begins that is whole and was refused by the secret filter.
+FILTERED = "looks like it contains a "
+
+
 def refusal(note):
     """Explain why a note cannot be stored. store.mutate rejects a whole commit and does not look at history."""
     if (len(note["text"].encode()) > store.NOTE_LIMIT or max(len(note["project"]), len(note.get("source", ""))) > 200
@@ -207,7 +211,15 @@ def refusal(note):
     texts = {text for state in states(note) for text in store.written_text(state, {})}
     texts.update(h[k] for h in note["history"] for k in ("action", "client", "reason") if k in h)
     kinds = sorted({kind for text in texts for kind in guard.find(text)})
-    return f"looks like it contains a {', '.join(kinds)}" if kinds else None
+    return f"{FILTERED}{', '.join(kinds)}" if kinds else None
+
+
+def about_refused(key, reason, note=None):
+    """Return what a report says about a refused note, so that the user can find it. Never its text, and no project that may say too much."""
+    if not note:
+        return dict(id=key, reason=reason)
+    project = digest.NOT_SHOWN if store.unsafe(note["project"]) else note["project"]
+    return dict(id=key, project=project, created_at=note["created_at"], reason=reason)
 
 
 def unapproved(note):
@@ -363,10 +375,10 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 found["identical"].append(item)
             elif not all(sources.allowed(provider, p, given) for s in states(note) for p in brain.projects_of(s)):
                 targets[key] = None
-                found["refused"].append(dict(id=key, reason=sources.NOT_ALLOWED))
+                found["refused"].append(about_refused(key, sources.NOT_ALLOWED, note))
             elif key in refusals:
                 targets[key] = None
-                found["refused"].append(dict(id=key, reason=refusals[key]))
+                found["refused"].append(about_refused(key, refusals[key], note))
             else:
                 targets[key] = copies[key] if row else key
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
