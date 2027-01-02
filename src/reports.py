@@ -58,10 +58,14 @@ def tree_of(snapshot, commit, paths):
     return {path: files[path] for path in paths if path in files}
 
 
+def safe(value, limit):
+    """Cut a text of an old version, with secrets masked. One that reads like orders is not shown."""
+    return dict(text=digest.NOT_SHOWN) if digest.waits(value) else digest.excerpt(value, limit)
+
+
 def then(row, now):
     """Show the text that a note had, with the marks of then and now. Text that reads like orders stays out, and a secret that was removed since is masked."""
-    text = dict(text=digest.NOT_SHOWN) if digest.waits(row["text"]) else digest.excerpt(row["text"], 500)
-    return dict(project=digest.excerpt(row["project"], 200)["text"], status=row["status"], **text,
+    return dict(project=safe(row["project"], 200)["text"], status=row["status"], **safe(row["text"], 500),
                 **{**store.mark(now), **store.mark(row)})
 
 
