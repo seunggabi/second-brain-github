@@ -3,16 +3,29 @@
 The token of the integration is asked for at each run, and only this process knows it.
 """
 import contextlib
+import getpass
 import http.client
 import json
 import re
 import socket
+import sys
+import tempfile
 import threading
 import time
+import warnings
 from collections import Counter
+from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+import brain
+import digest
+import guard
 import notion
+import obsidian
+import portability
+import sources
+import store
+import sync
 
 # The version that the official reference named on 2027-01-02.
 HOST, VERSION = "api.notion.com", "2026-12-01"
@@ -353,3 +366,132 @@ def read(api, chosen, with_children):
             queue += [p for p in dict.fromkeys(page.below) if p not in queue]
     unread = len(queue) - len(pages) - len(missing) - len(refused)
     return pages, dict(missing=missing, left_out=dict(left_out), **(dict(over_the_limit=unread) if unread else {})), refused
+
+
+# ---- the notes ----
+
+CHANGED = "The note was edited or approved here, or it is no longer in use, and the page has another text. Nothing is overwritten."
+
+
+def untouched(row):
+    """Tell whether nobody changed the text here. A note from an export has no checksum, so there its history says it."""
+    known = row.get("source_checksum")
+    same = sync.checksum(row["text"]) == known if known else all(h["before"]["text"] == row["text"] for h in row["history"])
+    return same and not sync.trusted(row) and row["status"] != "deprecated" and not row.get("deleted_at")
+
+
+def renew(revised, apply):
+    """Bring the new text of a page to its note, by the rule of sync.py. Return {ID: the note}."""
+    rules, done = sources.rules(), {}
+
+    def change(snapshot):
+        changed = {}
+        for key, (_, text) in revised.items():
+            row = snapshot.entries.get(key)
+            if key not in done and row and row["text"] != text and untouched(row) and all(
+                    sources.allowed("import", p, rules) for p in brain.projects_of(row)):
+                changed[key] = store.admit(store.revise(row, "update", text=text, source_checksum=sync.checksum(text)), row, snapshot, store.OTHERS)
+        batch = portability.first_batch(changed) if apply else changed
+        return batch, batch if apply else {}
+
+    if not apply:
+        return change(store.load())[0]
+    while batch := store.mutate(change, "Sync notes", writer=store.OTHERS):
+        done.update(batch)
+    return done
+
+
+def ids(values):
+    found = [page_id(v) for v in values]
+    # The value is not repeated: somebody may have pasted the token here.
+    if None in found:
+        raise ValueError("A page ID has 32 characters, 0 to 9 and a to f, with or without hyphens. Nothing was read.")
+    if len(set(found)) > PAGES:
+        raise ValueError(f"Choose up to {PAGES} pages at a time.")
+    return list(dict.fromkeys(found))
+
+
+def tell(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def ask(question):
+    """Ask on standard error, so that standard output holds only the report."""
+    print(question, end="", file=sys.stderr, flush=True)
+    try:
+        return input().strip()
+    except EOFError:
+        return ""
+
+
+def token():
+    with warnings.catch_warnings():
+        # Without a terminal that can hide it, getpass would show what is typed.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass("Token of the integration (not shown, not saved): ").strip()
+        except (EOFError, getpass.GetPassWarning):
+            raise ValueError("This terminal cannot hide the token, so it was not asked for.") from None
+
+
+def listing(api):
+    """Show the pages that the integration may see. Others wrote the titles."""
+    rows, more = api.search()
+    for row in rows:
+        if key := page_id(row.get("id")):
+            title = "".join(c if c.isprintable() else " " for c in title_of(row))[:80]
+            tell(f"{key}  {str(row.get('last_edited_time'))[:16]:16}  {digest.NOT_SHOWN if digest.waits(title_of(row)) else obsidian.shown(title)}")
+    tell(f"{len(rows)} pages{', the newest ones. Name an older one with --page' if more else ''}.")
+
+
+def saved(folder, apply, refused, about, **options):
+    """Preview or save the pages in the folder. A page whose note has another text brings that to the note, if nobody changed it here."""
+    revised = {}
+    before = obsidian.import_vault(folder, notion=True, refused_before=refused, revised=revised, **options)
+    new = renew(revised, apply)
+    report = obsidian.import_vault(folder, notion=True, refused_before=refused, apply=True, **options) if apply else before
+    updated, changed = ([name for key, (name, _) in revised.items() if (key in new) == there] for there in (True, False))
+    for name in updated:
+        # The second look finds the new text in the note.
+        if apply and name in report["unchanged"]:
+            report["unchanged"].remove(name)
+    held = [name for key, (name, _) in revised.items() if digest.is_held(new.get(key) or {})]
+    report.pop("missing"), report.pop("changed_reason", None)
+    summary = ", ".join(f"{len(found)} {word}" for found, word in (
+        (report["new"], "new"), (updated, "updated"), (report["unchanged"], "unchanged"), (changed, "changed here and left alone"),
+        (about["missing"], "gone or not shared, their notes stay"), (report["refused"], "refused"), (report["skipped"], "skipped"),
+        (report.get("deleted_before", ()), "deleted for good before and left out (--include-deleted saves them)")) if found or word == "new")
+    return dict(report, updated=updated, changed=changed, **(dict(changed_reason=CHANGED) if changed else {}), **about, summary=summary,
+                **(dict(held=[*report.get("held", ()), *held]) if held or report.get("held") else {}),
+                status="done" if apply else "preview, nothing was saved", note=store.FROM_OTHERS)
+
+
+def notion_pages(pages=None, with_children=False, project="default", include_deleted=False, show=tell):
+    """Ask for the token, let the person choose pages, show what would be saved and save it after a yes."""
+    # An AI client can run a command, but it has no terminal. The token and the yes come from a person.
+    if not sys.stdin.isatty():
+        raise ValueError("Run this at a terminal yourself. It asks for a token and for a yes.")
+    chosen = ids(pages or [])
+    api = Notion(token())
+    if not chosen:
+        listing(api)
+        chosen = ids(re.split(r"[\s,]+", given) if (given := ask("IDs of the pages to read, with spaces between them: ")) else [])
+        # The time to choose does not count.
+        api.end = time.monotonic() + TIME_LIMIT
+    if not chosen:
+        return dict(status="nothing was chosen, nothing was saved")
+    found, about, refused = read(api, chosen, with_children)
+    del api
+    with tempfile.TemporaryDirectory() as folder:
+        for key, (title, text) in found.items():
+            # A cut could leave the half of a secret.
+            name = "" if guard.find(title) else re.sub(r"[/\\:\0-\x1f]", " ", title)[:50].strip(" .")
+            Path(folder, f"{name} {key}.md".strip()).write_text(text, encoding="utf-8")
+        options = dict(project=project, include_deleted=include_deleted)
+        preview = saved(folder, False, refused, about, **options)
+        show(preview)
+        if not preview["new"] and not preview["updated"]:
+            return preview
+        if ask("Save this? [y/N] ").lower() != "y":
+            return dict(status="nothing was saved")
+        return saved(folder, True, refused, about, **options)

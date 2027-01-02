@@ -27,6 +27,7 @@ import github_capture
 import links
 import mail
 import notion
+import notion_pages
 import obsidian
 import phone
 import portability
@@ -273,6 +274,11 @@ def build_parser(tools):
     sub.add_argument("--exclude", action="append", help="skip matching names or paths, for example 'Private*'")
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("notion_pages", "Read chosen pages from Notion itself. Asks for a token and for a yes, so it works only at a terminal.")
+    sub.add_argument("--page", action="append", dest="pages", metavar="ID", help="read this page without the list. Can be repeated")
+    sub.add_argument("--with-children", action="store_true", help="also read the pages below the chosen ones")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -407,6 +413,8 @@ def run(name, arguments, confirmed):
         return chats.chats(**arguments)
     if name == "mail":
         return mail.save_mail(**arguments)
+    if name == "notion_pages":
+        return notion_pages.notion_pages(**arguments, show=lambda report: print(render(report), file=sys.stderr, flush=True))
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -555,8 +563,8 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or result.get("deleted_before")
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
         or name == "mail" and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 
