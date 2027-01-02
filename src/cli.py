@@ -38,6 +38,7 @@ import preferences
 import privacy
 import profiles
 import proposals
+import share
 import sources
 import store
 import tasks
@@ -245,6 +246,15 @@ def build_parser(tools):
     sub.add_argument("new_role", nargs="?", choices=team.ROLES, metavar="ROLE", help="read, write or admin, for role")
     sub.add_argument("--role", choices=team.ROLES, help="for add")
     sub.add_argument("--tasks-to", metavar="USER", help="with remove: who gets the open tasks")
+    sub = command("share", "Copy one note to the repository of another profile, after a preview. Only in a terminal.")
+    sub.add_argument("id")
+    sub.add_argument("--to", required=True, metavar="PROFILE", help="the profile of the other repository")
+    sub.add_argument("--project", default="", help="the project there; default if not given")
+    sub.add_argument("--move", action="store_true", help="put your note into the trash once the copy was compared")
+    sub = command("unshare", "Put the shared copy of a note into the trash of the other repository, after a preview. Only in a terminal.")
+    sub.add_argument("id", help="the ID of your own note")
+    sub.add_argument("--to", default="", metavar="PROFILE", help="needed only when the note is shared more than once")
+    sub.add_argument("--changed-too", action="store_true", help="also when someone changed the copy there")
     sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
     sub.add_argument("action", choices=["release", "reject"])
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
@@ -466,6 +476,8 @@ def run(name, arguments, confirmed):
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")
         return team.command(**arguments, agree=agreed)
+    if name in ("share", "unshare"):
+        return dict(share=share.share, unshare=share.unshare)[name](**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":

@@ -162,6 +162,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py calendar_import --address` reads one calendar from the private address that Google, Outlook or iCloud gives for it, without an exported file. It asks for the address at a terminal and does not save it. It was not tried with the real services. (#40)
 - `cli.py notion_pages` reads the pages you choose straight from Notion, read only, and asks for the token each time. A page that you imported from an export before stays the same note. Not tried with the real service yet. (#39)
 - A [team profile](docs/team.md): `cli.py team` shows who can use the private repository of each profile, and adds, changes and removes people after a preview. Open tasks can go to another member first. After GitHub ended the access, nothing of this profile is shown any more, also not from the copy on the computer. (#34, #87)
+- `cli.py share` copies one note to the private repository of another profile after a preview, and `cli.py unshare` puts that copy into the trash there. A stopped run goes on without a second copy. See [Share one note](docs/share.md). (#35)
 
 ### Changed
 

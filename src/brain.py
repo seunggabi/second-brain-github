@@ -490,7 +490,7 @@ FROM_OTHERS = store.FROM_OTHERS
 
 def view(row):
     # part is for the server: search_memories has a fixed result.
-    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as") and v not in ([], None)}
+    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as", "shared") and v not in ([], None)}
     # A time without a day, or one that cannot be read, counts as none.
     out.pop("due_time", None)
     if at := tasks.due_at(row):
@@ -520,6 +520,8 @@ def shown(snapshot, row, version=None, asked=False):
         out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
+    if row.get("shared") and store.WRITER.get() == store.USER:
+        out["shared"] = row["shared"]
     return out
 
 

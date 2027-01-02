@@ -583,6 +583,7 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 - For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
 - A program keeps the profile it started with. To switch, restart it with another one.
 - When other people use the repository too, see [A team profile](team.md): who has access, and how to add and remove people.
+- To copy a single note to the repository of another profile, see [Share one note with others](share.md).
 - Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
 
 ## Confirm a permanent delete

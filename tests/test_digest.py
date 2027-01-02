@@ -489,7 +489,8 @@ class HiddenEverywhereTest(DigestCase):
              "check_cache", "disk", "drill", "remote", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
              "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import",
              # test_team looks at what its preview of a removal names.
-             "team"}
+             "team",
+             "share", "unshare"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
