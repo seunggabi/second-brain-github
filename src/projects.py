@@ -100,8 +100,9 @@ def empty(project, apply=False, seen=None):
         standing = [k for k, r in rows.items() if store.in_force(r)]
         rows = {k: r for k, r in rows.items() if k not in standing}
         found = organize.dependents(snapshot, rows)
-        # Of the revisions of the chosen notes and of what depends on them, so that a change of either asks again.
-        return rows, len(standing), found, found.pop("seen")
+        mark = found.pop("seen")
+        # With dependents, of the revisions of both, so that a change of either asks again. Without, of the chosen notes.
+        return rows, len(standing), found, mark if found["count"] else hashlib.sha256(" ".join(sorted(rows)).encode()).hexdigest()
 
     rows, standing, found, mark = chosen(first)
     report = dict(project=name, count=len(rows), held=sum(map(digest.is_held, rows.values())), standing=standing, applied=False,

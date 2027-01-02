@@ -2485,6 +2485,9 @@ async function act(note, action, fields, message, pressed) {
       going.delete(note.id)
       controls.forEach(c => c.disabled = false)
       redraw()
+      // The row was drawn again, and the focus had gone to its neighbour.
+      const back = inSheet ? pressed : box && document.querySelector(`[data-rows="${box.dataset.rows}"] > [data-row="${note.id}"] .item`)
+      ;(back || row.querySelector('.item'))?.focus()
       return say('')
     }
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)

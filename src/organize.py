@@ -219,10 +219,14 @@ def dependents(snapshot, keys):
     of the chosen notes and of their dependents.
     """
     gone = {k for k in keys if k in snapshot.entries and not snapshot.entries[k].get("deleted_at")}
-    hidden, found, marks = left_out(snapshot), dict(digests=[], tasks=[], links=[]), []
+    hidden, found, marks = None, dict(digests=[], tasks=[], links=[]), []
     for row in brain.stored(snapshot):
         types = {e["type"] for e in row["links"] if e["target"] in gone}
-        if not types or row["id"] in gone or hidden & set(brain.projects_of(row)):
+        if not types or row["id"] in gone:
+            continue
+        # Read only now, so that a broken hooks.json does not stop the delete of a note that nothing depends on.
+        hidden = left_out(snapshot) if hidden is None else hidden
+        if hidden & set(brain.projects_of(row)):
             continue
         if "drawn_from" in types and digests.is_digest(row):
             # One that has lost a source already cannot become more invalid.

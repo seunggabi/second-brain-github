@@ -420,7 +420,18 @@ def dependents(page):
     move.click()
     expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
     page.locator("#toast").get_by_role("button", name="Undo").click()
-    expect(article(page, "Morning walks")).to_have_count(1)
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back.")
+    # On a card the row goes away before the question, so a no brings the focus back to it.
+    draft = brain.remember("Captured aside", "home", ["auto-capture"])["id"]
+    brain.set_status(draft, "draft")
+    brain.link(walks["id"], draft)
+    page.reload()
+    card = page.locator("#needs [data-row]").filter(has_text="Captured aside")
+    page.once("dialog", lambda d: d.dismiss())
+    card.get_by_role("button", name="Delete").click()
+    answered(page)
+    expect(card.locator(".item")).to_be_focused()
+    assert not store.load().entries[draft].get("deleted_at"), "deleted without a yes"
 
 
 def board(page):
