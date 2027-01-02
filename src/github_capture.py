@@ -1,4 +1,5 @@
 """Save a chosen GitHub issue or pull request as a note, with its address and the revision that was read."""
+import itertools
 import re
 
 import brain
@@ -8,6 +9,8 @@ import store
 import sync
 
 LIMIT = 100
+# Comments in one note, and so at most a handful of pages in one run.
+MOST = 500
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
 # The lines that end a copy. The user may quote other threads below it.
@@ -18,18 +21,59 @@ CHANGED_HERE = ("The copied part of note {} was changed here, or its end cannot 
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
-def fetch(repo, number, comments):
+def ranges(spec):
+    """Read "101-150,last:20" as pairs of comment numbers. A negative first number counts from the end."""
+    pairs = []
+    for part in spec.split(",") if spec else ():
+        found = re.fullmatch(r"\s*(?:last:(\d{1,9})|(\d{1,9})(?:-(\d{1,9}))?)\s*", part, re.ASCII)
+        latest, first, last = found.groups() if found else (None, "0", None)
+        first, last = (-int(latest), -1) if latest else (int(first), int(last or first))
+        if not (0 < -first <= MOST if latest else 0 < first <= last < first + MOST):
+            raise ValueError(f"Choose comments by number, such as 101-150 or last:20, at most {MOST} in one note.")
+        pairs.append((first, last))
+    return pairs
+
+
+def numbers(pairs, total):
+    """Return the chosen comment numbers of a thread with this many comments, in the order of the thread."""
+    chosen = set()
+    for first, last in pairs:
+        first, last = (max(total + first, 0) + 1, total) if first < 0 else (first, min(last, total))
+        chosen.update(range(first, last + 1))
+    if len(chosen) > MOST:
+        raise ValueError(f"Choose at most {MOST} comments for one note.")
+    if not chosen and total:
+        raise ValueError(f"This thread has {total} comments. Choose numbers up to {total}.")
+    return sorted(chosen)
+
+
+def spans(chosen):
+    runs = (list(run) for _, run in itertools.groupby(enumerate(chosen), lambda pair: pair[1] - pair[0]))
+    return ", ".join(f"{run[0][1]}-{run[-1][1]}" if len(run) > 1 else str(run[0][1]) for run in runs)
+
+
+def fetch(repo, number, comments, pairs=()):
+    """Return the thread, the chosen comments with their numbers, and how many comments the thread has."""
     if not re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII) or number < 1:
         raise ValueError("Enter OWNER/NAME and a positive number.")
     try:
         item = store.api(f"repos/{repo}/issues/{number}")
-        replies = store.api(f"repos/{repo}/issues/{number}/comments?per_page={LIMIT}") if comments else []
+        total, replies = item.get("comments", 0), {}
+        if comments:
+            # shortcut: a comment deleted between two pages moves the later ones up by one; compare IDs if that happens.
+            chosen = numbers(pairs, total) if pairs else None
+            path = f"repos/{repo}/issues/{number}/comments?per_page={LIMIT}"
+            for page in sorted({(n - 1) // LIMIT + 1 for n in chosen}) if pairs else (1,):
+                rows = store.api(path if page == 1 else f"{path}&page={page}")
+                replies.update(enumerate(rows, (page - 1) * LIMIT + 1))
+            if pairs:
+                replies = {n: replies[n] for n in chosen if n in replies}
     except store.Conflict:
         raise
     except RuntimeError as error:
         raise RuntimeError(f"Could not read this thread. Check the name and that your GitHub account may see it. "
                            f"{error}") from None
-    return item, replies
+    return item, replies, max([total, *replies])
 
 
 def border(row):
@@ -47,19 +91,22 @@ def border(row):
     return next((len(c) for c in forms(first) if text.startswith(c) and not text[len(c):][:1].strip()), None) if whole else None
 
 
-def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False):
+def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False, comments=""):
     """Preview a thread, or save it with apply. Only the chosen fields are copied, with the address and revision."""
     chosen = {f.strip() for f in fields.split(",") if f.strip()}
     if not chosen or chosen - set(FIELDS):
         raise ValueError(f"Choose fields from: {', '.join(FIELDS)}.")
-    item, replies = fetch(repo, number, "comments" in chosen)
+    pairs = ranges(comments)
+    if pairs:
+        chosen.add("comments")
+    item, replies, total = fetch(repo, number, "comments" in chosen, pairs)
     kind = "Pull request" if "pull_request" in item else "Issue"
     parts = [f"{kind}: {item['title']}" if "title" in chosen else "",
              f"State: {item['state']}" if "state" in chosen else "",
              f"Labels: {', '.join(label['name'] for label in item.get('labels', []))}" if "labels" in chosen else "",
              (item.get("body") or "").strip() if "body" in chosen else "",
              # Without the login: other people's account names do not belong in the notes.
-             *(f"Comment: {(r.get('body') or '').strip()}" for r in replies)]
+             *(f"Comment: {(r.get('body') or '').strip()}" for r in replies.values())]
     # GitHub sends CRLF, and an edit in a browser turns it into LF, which would look like a change of the copy.
     content = "\n\n".join(p for p in parts if p).replace("\r\n", "\n")
     redacted = guard.find(content)
@@ -81,7 +128,7 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         # What the user added below the copy stays.
         text += found["text"][end:]
     if len(text.encode()) > store.NOTE_LIMIT:
-        raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
+        raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields or, with --comments, fewer comments.")
     if found and found.get("deleted_at"):
         status = "in the trash"
     elif found and not end:
@@ -90,7 +137,12 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         status = "unchanged" if found["text"] == text else "changed"
     else:
         status = "new"
-    result = dict(status=status, redacted=redacted, more_comments=len(replies) == LIMIT, saved=False)
+    left_out = "comments" in chosen and total > len(replies)
+    result = dict(status=status, redacted=redacted, more_comments=left_out, saved=False)
+    if left_out:
+        result["left_out"] = (f"This copy has {len(replies)} of the {total} comments"
+                              f"{f' (numbers {spans(replies)})' if replies else ''}. Choose others with --comments, "
+                              f"such as last:20, at most {MOST} in one note.")
     if found:
         waits = brain.tagged(found, digest.HELD) if not found.get("deleted_at") else []
         result.update(id=found["id"], **digest.held_result(", ".join(waits)))

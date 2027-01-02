@@ -182,7 +182,9 @@ def build_parser(tools):
     sub.add_argument("repo", help="OWNER/NAME")
     sub.add_argument("number", type=int)
     sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
-                     help="comma-separated: title, body, comments (up to 100), labels, state")
+                     help="comma-separated: title, body, comments (the first 100), labels, state")
+    sub.add_argument("--comments", default="", metavar="RANGE",
+                     help=f"copy these comments, such as 101-150 or 1-20,last:20, at most {github_capture.MOST}")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("save_page", "Preview the page that the bookmark copied, and save it. Writes only with --apply.")

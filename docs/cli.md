@@ -777,7 +777,18 @@ Save a thread that you choose as one note, with its address and the date of the 
 .venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
-`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body.
+
+`comments` copies the first 100. For a longer thread, choose by number with `--comments`, at most 500 in one note. Only the pages that hold your choice are read, and the preview shows them:
+
+```sh
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --comments 101-180
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments --comments 1-20,last:20
+```
+
+When comments are left out, the answer says how many and which were copied, under `left_out`. A page that cannot be read stops the run and nothing is written. Give the same `--comments` again when you update the note; without it the update holds the first 100.
+
+ Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
 ## Web pages
 
