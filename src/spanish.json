@@ -127,6 +127,8 @@
   "'Something went wrong.'": "'Algo salió mal.'",
   "'This try saved nothing. '": "'Este intento no guardó nada. '",
   "'This try changed nothing. '": "'Este intento no cambió nada. '",
+  "'This session has a new part. It is being read…'": "'Esta sesión tiene una parte nueva. Se está leyendo…'",
+  "'This session has a new part, but it could not be read. '": "'Esta sesión tiene una parte nueva, pero no se pudo leer. '",
   "'It may have been saved. '": "'Puede que se haya guardado. '",
   "'Saving…'": "'Guardando…'",
   "'Undo'": "'Deshacer'",
