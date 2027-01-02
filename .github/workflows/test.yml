@@ -51,9 +51,8 @@ jobs:
       # test_care then also runs a drill with the real program, and test_cli tries completion in fish.
       - if: matrix.os == 'ubuntu-latest' && matrix.python == ''
         run: sudo apt-get update && sudo apt-get install -y restic fish && fish --version | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: uv run --locked python -m unittest -v
-      - if: hashFiles('package.json') != ''
-        run: npm test
+      # Every test file and `npm test`, several at once.
+      - run: uv run --locked python -u -m tests.run_all
       - name: Unsigned test archive, from install to uninstall
         if: matrix.os == 'macos-latest' && matrix.python == ''
         timeout-minutes: 2
