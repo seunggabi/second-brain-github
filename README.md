@@ -8,19 +8,31 @@ Your AI memory, version-controlled. See what an AI changed, and [take it back](d
 
 **Your AI client sends the notes it reads to its AI provider**, such as Anthropic or OpenAI. With automatic recall on, this happens at the start of every session.
 
-Only programs on this computer connect to this memory: AI apps on the web or a phone cannot, and nothing answers them while the computer is off. A phone can still [send a note](docs/cli.md#notes-from-a-phone), and [reminders](docs/reminders.md#while-the-computer-is-off) can run on GitHub, if you turn these on.
+[Try the demo](#try-the-demo) · [Install](#install) · [Save and find your first note](#save-and-find-your-first-note) · [Everyday examples](#everyday-examples) · [FAQ](#faq)
 
 ![An AI client changes the note “Water the tomatoes in the morning, not at noon” to “Water the tomatoes at noon”. In the dashboard, the user opens the note, reads in its history who changed it and the text before, and clicks Restore this version. The first text is back.](docs/images/demo.gif)
 
+## Try the demo
+
+To try the tomato example above with sample notes, you need Git and [uv](https://docs.astral.sh/uv/). You can skip GitHub sign-in and AI client setup.
+
+```sh
+git clone https://github.com/seunggabi/second-brain-github.git
+cd second-brain-github
+uv run --locked --no-dev python src/demo.py
+```
+
+Open the local address it prints. Search for `tomatoes`, open the note and expand **History**. Choose **Restore this version** beside the morning watering instructions. Stop the demo with Ctrl+C to discard the sample notes.
+
 ## Install
+
+If you just tried the demo, stay in the same folder and run only the last command.
 
 ```sh
 git clone https://github.com/seunggabi/second-brain-github.git
 cd second-brain-github
 node bin/second-brain-github.js
 ```
-
-To look around first, without a GitHub account, you need [uv](https://docs.astral.sh/uv/): run `uv run --locked --no-dev python src/demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
 
 <!-- Before the npm release: remove this note and replace the commands in this file. -->
 > **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
@@ -36,7 +48,44 @@ Setup goes through four steps. It asks before it creates a repository, connects 
 3. **Clients.** It finds Claude Code, Codex, Cursor and, on macOS, Claude Desktop, shows the settings it will add and connects the ones you accept.
 4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes. Read [what they save and send](docs/hooks.md) first.
 
-Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 530 MB downloads on first use.
+## Save and find your first note
+
+Restart the AI clients you connected. You can leave automatic recall and capture off for this exercise. The following steps save a real note in your private repository.
+
+1. **Save a fact.** Try this in a connected client such as Claude Code.
+
+   > Use Second Brain to save this note in project `orchard`: “The pear harvest starts in September.” Show me the note ID.
+
+2. **Find it in a fresh chat.** Open a new conversation, or switch to a second connected client such as Codex.
+
+   > Use Second Brain to search project `orchard` for `pear`. Quote the note and show its ID.
+
+   Look for **September** and the same ID. The second client can read the saved note without seeing the first conversation.
+
+3. **Change the note.** Continue in the chat that found it.
+
+   > Update that same Second Brain note to read “The pear harvest starts in October.” Keep its ID.
+
+4. **Undo the edit.** Run `node bin/second-brain-github.js dashboard` in the project folder. Open the address it prints, search for `pear` and open the note. Under **History**, choose **Restore this version** beside the September text. Repeat step 2 to check the result.
+
+## Everyday examples
+
+| Goal | Ask your connected AI client |
+| --- | --- |
+| Pick up a project | Use Second Brain to list open tasks and upcoming deadlines for `orchard`. |
+| Remember a decision | Record a decision in Second Brain for `orchard`: we chose reusable crates because cardboard gets wet. |
+| Find the reason later | Search Second Brain for `crates` in `orchard` and quote the reason we chose them. |
+| Check an unexpected edit | Show the Second Brain history of the pear harvest note. Who changed it and what did it say before? |
+
+## FAQ
+
+**Do I need to ask every time?** Explicit requests work with automatic memory off. [Session hooks](docs/hooks.md) let you turn on recall at session start and capture of selected session text separately. In Codex, approve new hooks with `/hooks`. Claude Desktop supports explicit requests only.
+
+**Why can't another client find my note?** Ask both clients to run the Second Brain `identity` tool and compare the account, repository and profile. Check the project name and **Held for review** in the dashboard. Keyword search works immediately. Search by meaning needs a model download of about 530 MB on first use.
+
+**What if the client cannot see Second Brain?** Restart the client after setup. Run `node bin/second-brain-github.js doctor` from the repository folder to check the connection.
+
+**Does my computer have to be on?** By default, clients connect locally. [Remote access](docs/remote.md) requires a running server and your own HTTPS proxy. You can also [send a note from a phone](docs/cli.md#notes-from-a-phone) or run [reminders on GitHub](docs/reminders.md#while-the-computer-is-off) while the computer is off.
 
 ## Commands
 
