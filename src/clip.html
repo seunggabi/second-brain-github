@@ -75,19 +75,23 @@ async function clip(apply) {
 
 /* A page could open or move this window right below a double click, so a click counts only when the window had the focus for a second. */
 const place = () => [screenX, screenY, innerWidth, innerHeight].join()
-let stood = place(), early = false, ended = 0, told = false
+let stood = place(), early = false, ended = 0, told = false, first = ''
+const small = () => innerWidth < 300 || innerHeight < 300
 function missed() {
   told = true
-  say('The window just changed, so this press did not count. Wait a second without pressing, then press Save this note.')
+  say(small() ? 'This window is too small to save from. Make it larger, then press Save this note.'
+    : 'The window just changed, so this press did not count. Wait a second without pressing, then press Save this note.')
 }
 function arm() {
   clearTimeout(armed)
   stood = place()
   $('save').disabled = true
+  if (told && small()) missed()
   // In a smaller window the button can be all that is seen of what it saves.
-  if (shown && !busy && !saved && document.hasFocus() && innerWidth >= 300 && innerHeight >= 300) armed = setTimeout(() => {
+  if (shown && !busy && !saved && document.hasFocus() && !small()) armed = setTimeout(() => {
     $('save').disabled = false
-    if (told) say('You can press Save this note now.')
+    // The first line can hold the warning about a secret.
+    if (told) say(first + ' ' + 'You can press Save this note now.')
     told = false
   }, 1000)
 }
@@ -118,7 +122,8 @@ async function preview() {
     $('text').textContent = found.text
     $('found').hidden = false
     shown = true
-    say(found.redacted.length ? 'Check the text. What looked like a secret was replaced. Nothing is saved yet.' : 'Check the text. Nothing is saved yet.')
+    first = found.redacted.length ? 'Check the text. What looked like a secret was replaced. Nothing is saved yet.' : 'Check the text. Nothing is saved yet.'
+    say(first)
   } catch (error) {
     say(error.error)
   }

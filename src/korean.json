@@ -1055,6 +1055,7 @@
   "'The dashboard is not running. Start it, then try again.'": "'대시보드가 실행되고 있지 않습니다. 시작한 뒤 다시 시도하세요.'",
   "'Check the text. What looked like a secret was replaced. Nothing is saved yet.'": "'내용을 확인하세요. 비밀값처럼 보이는 부분은 바꿨습니다. 아직 저장하지 않았습니다.'",
   "'The window just changed, so this press did not count. Wait a second without pressing, then press Save this note.'": "'창이 방금 바뀌어 이번 누름은 반영되지 않았습니다. 1초 동안 누르지 말고 기다린 뒤 이 기억 저장을 누르세요.'",
+  "'This window is too small to save from. Make it larger, then press Save this note.'": "'창이 너무 작아 여기서 저장할 수 없습니다. 창을 키운 뒤 이 기억 저장을 누르세요.'",
   "'You can press Save this note now.'": "'이제 이 기억 저장을 누를 수 있습니다.'",
   "'Check the text. Nothing is saved yet.'": "'내용을 확인하세요. 아직 저장하지 않았습니다.'",
   "'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'": "'저장했습니다. AI에게 하는 지시처럼 읽혀서 대시보드에서 검토를 기다립니다.'",

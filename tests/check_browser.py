@@ -5429,7 +5429,7 @@ def clip(page):
     expect(status).to_have_text(missed)
     assert world.github.commits == commits, "a press in a rhythm saved something"
     small.wait_for_timeout(1100)
-    expect(status).to_have_text("You can press Save this note now.")
+    expect(status).to_have_text("Check the text. Nothing is saved yet. You can press Save this note now.")
     small.mouse.click(spot["x"] + 5, spot["y"] + 5)
     expect(status).to_have_text("Saved. You can close this page.")
     assert len([r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]) == 1
@@ -5498,6 +5498,32 @@ def clip(page):
     # A page that names another site, sends no text, or changes the text after it was shown.
     send = "const w = open('%s/clip'); let n = 0; const i = setInterval(() => { n++ > 20 ? clearInterval(i) : w.postMessage(%s, '%s') }, 100)"
     said = lambda text: send % (here, text, here)
+    # A press on the button while it is off says why, and then the first line with its warning comes back.
+    small = opened(said("{title:'T', url:location.href, text:'%s'}" % ("ghp_" + "PLANT" * 8)))
+    button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+    warned = "Check the text. What looked like a secret was replaced. Nothing is saved yet."
+    expect(status).to_have_text(warned)
+    expect(button).to_be_enabled()
+    # Without the focus the button stays off, so the message cannot be gone before it is read here.
+    small.evaluate("document.hasFocus = () => false; dispatchEvent(new Event('blur'))")
+
+    def press():
+        button.scroll_into_view_if_needed()
+        spot = button.bounding_box()
+        small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+    press()
+    expect(status).to_have_text(missed)
+    small.evaluate("delete document.hasFocus")
+    small.evaluate("dispatchEvent(new Event('focus'))")
+    expect(status).to_have_text(warned + " You can press Save this note now.")
+    for narrow in (dict(width=250, height=600), dict(width=600, height=250)):
+        small.set_viewport_size(narrow)
+        expect(button).to_be_disabled()
+        press()
+        expect(status).to_have_text("This window is too small to save from. Make it larger, then press Save this note.")
+        small.set_viewport_size(size)
+        expect(status).to_have_text(warned + " You can press Save this note now.")
+    small.close()
     small = opened(said("{title:'T', url:'https://bank.example/', text:'x'}"))
     expect(small.locator("[data-id=status]")).to_have_text("The page named an address of another site, so nothing was taken.")
     expect(small.locator("[data-id=found]")).to_be_hidden()
@@ -5698,23 +5724,32 @@ def extension_steps(context, here, link, port, other):
     failed("Text inside a frame cannot be read.")
     site.wait_for_timeout(500)
     assert len(context.pages) == pages
-    # The small page moves to another port right before the text is handed over.
+    # The small page moves to another port after its address was seen, and right before the text is handed over.
     context.route("http://127.0.0.1:45679/", lambda route: route.fulfill(content_type="text/html", body="<script>function take(page) { window.got = page }</script>"))
-    worker.evaluate("""() => { const run = self.run = chrome.scripting.executeScript
-        chrome.scripting.executeScript = async what => {
-          if (what.args) {
-            await chrome.tabs.update(what.target.tabId, {url: 'http://127.0.0.1:45679/'})
-            for (let t; t?.status !== 'complete' || !t.url.includes(':45679/');) t = await chrome.tabs.get(what.target.tabId)
-          }
+    worker.evaluate("""() => {
+        const run = self.run = chrome.scripting.executeScript, get = self.get = chrome.tabs.get
+        self.move = async id => {
+          await chrome.tabs.update(id, {url: 'http://127.0.0.1:45679/'})
+          for (let t; t?.status !== 'complete' || !t.url.includes(':45679/');) t = await get(id)
+        }
+        self.early = async id => {
+          const seen = await get(id)
+          if (seen.status === 'complete' && seen.url.endsWith('/clip')) await move(id)
+          return seen
+        }
+        self.late = async what => {
+          if (what.args) await move(what.target.tabId)
           return run(what)
         } }""")
-    small = opened()
-    small.wait_for_url("http://127.0.0.1:45679/")
-    failed("The dashboard was not found at ")
-    assert worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => chrome.action.getBadgeText({tabId: t.id}))") == "!"
-    assert small.evaluate("typeof take === 'function' && window.got === undefined")
-    worker.evaluate("() => { chrome.scripting.executeScript = run }")
-    small.close()
+    for moment in ("chrome.tabs.get = early", "chrome.scripting.executeScript = late"):
+        worker.evaluate(f"() => {{ {moment} }}")
+        small = opened()
+        small.wait_for_url("http://127.0.0.1:45679/")
+        failed("The dashboard was not found at ")
+        assert worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => chrome.action.getBadgeText({tabId: t.id}))") == "!"
+        assert small.evaluate("typeof take === 'function' && window.got === undefined"), moment
+        worker.evaluate("() => { chrome.scripting.executeScript = run; chrome.tabs.get = get }")
+        small.close()
     # A page of the browser itself cannot be read.
     site.goto("chrome://version/")
     press()
