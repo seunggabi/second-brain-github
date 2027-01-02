@@ -8,6 +8,7 @@ import brain
 import cli
 import derived
 import evidence
+import facts
 import store
 from tests.test_brain import RepositoryTest
 
@@ -166,6 +167,60 @@ class DerivedTest(RepositoryTest):
                      lambda: derived.settle(self.b, "dismiss", self.a, self.wrong, 99), lambda: derived.trace(self.b)):
             self.assertRaises(ValueError, call)
         self.assertEqual(self.github.commits, commits)
+
+
+class FactsTest(RepositoryTest):
+    def fact(self, value, project="p", about="billing-api | port", **more):
+        return brain.remember(f"Seen in {len(self.github.files)} files.\nFact: {about} | {value}", project=project, **more)["id"]
+
+    def listed(self, project=""):
+        return [{n["id"] for n in i["notes"]} for i in facts.conflicts(project)["items"]]
+
+    def test_two_values_of_today_are_listed_with_both_lines_and_the_days(self):
+        one, two = self.fact("8080", valid_from="2026-01-01"), self.fact("9090", about="Billing-API | Port", valid_until="2030-01-01")
+        commits = self.github.commits
+        [item] = facts.conflicts()["items"]
+        self.assertEqual({n["id"]: n["text"] for n in item["notes"]}, {one: "Fact: billing-api | port | 8080", two: "Fact: Billing-API | Port | 9090"})
+        self.assertEqual((item["both_from"], item["both_until"]), ("2026-01-01", "2030-01-01"))
+        self.assertEqual(self.github.commits, commits)
+
+    def test_a_planned_move_another_project_and_the_same_value_are_no_conflict(self):
+        self.fact("8080", valid_until="2027-06-01")
+        self.fact("9090", valid_from="2027-06-01")
+        self.fact("7070", project="q")
+        for value in ("10 GB", "10gb", "10GB."):
+            self.fact(value, about="disk | size")
+        for value in ("8,080", "8080.0"):
+            self.fact(value, about="web | port")
+        self.assertEqual(self.listed(), [])
+
+    def test_what_is_not_certain_is_not_listed(self):
+        self.fact("English", about="Kim | language")
+        brain.remember("Fact: Kim | language | Korean\nFact: Kim | language | French", project="p")
+        brain.remember("The billing-api uses port 8080.", project="p")
+        brain.remember("The billing-api uses port 9090.", project="p")
+        self.fact("1", about="a | b")
+        brain.set_status(self.fact("2", about="a | b"), "draft")
+        self.assertEqual(self.listed(), [])
+
+    def test_the_user_replaces_one_or_gives_each_a_scope(self):
+        one, two = self.fact("8080"), self.fact("9090")
+        self.assertEqual(self.listed("p"), [{one, two}])
+        brain.update(one, tags=["scope:staging"])
+        self.assertEqual(self.listed(), [])
+        brain.undo(one)
+        self.assertEqual(self.listed(), [{one, two}])
+        brain.link(two, one, "supersedes")
+        self.assertEqual(self.listed(), [])
+
+    def test_a_pair_that_was_kept_comes_back_when_one_changes(self):
+        one, two = self.fact("8080"), self.fact("9090")
+        facts.apart(one, two, 1, 1)
+        self.assertEqual(self.listed(), [])
+        brain.update(two, content="Fact: billing-api | port | 9091")
+        self.assertEqual(self.listed(), [{one, two}])
+        for call in (lambda: facts.apart(one, two, 1, revision(one)), lambda: facts.apart(one, two, 2, 1), lambda: facts.apart(one, self.fact("x", about="c | d"), 1, revision(one))):
+            self.assertRaises(ValueError, call)
 
 
 class LegacyTest(RepositoryTest):

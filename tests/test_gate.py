@@ -57,7 +57,7 @@ WRITERS = {
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # It changes tags only.
-    "evidence.py": {"mark"}, "derived.py": {"wrong", "settle"},
+    "evidence.py": {"mark"}, "derived.py": {"wrong", "settle"}, "facts.py": {"apart"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
@@ -408,8 +408,6 @@ class Commands:
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
     APART = {"chats", "mail", "notion", "notion_pages", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
-             # It asks in a terminal and changes tags, and a text only to what the user typed. test_evidence.py covers it.
-             "evidence",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
              # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
@@ -432,7 +430,7 @@ class Commands:
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            outbox=[], evidence=["conflicts"], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 

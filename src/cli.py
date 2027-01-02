@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import facts
 import feed
 import walkthrough
 import webpage
@@ -212,13 +213,14 @@ def build_parser(tools):
     sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
     sub.add_argument("id", nargs="?", help="the pending ID from the list")
     sub = command("evidence", "Mark a note as checked against one revision of its source, or find what draws on a wrong one. Asks in a terminal before it writes.")
-    sub.add_argument("action", choices=(*evidence.STATES, "wrong", "trace", *derived.DECISIONS),
-                     help="wrong: mark a revision of this note as wrong; trace: list what draws on it; confirm, correct, dismiss: decide on one of these")
-    sub.add_argument("id")
+    sub.add_argument("action", choices=(*evidence.STATES, "wrong", "trace", *derived.DECISIONS, "conflicts", "apart"),
+                     help="wrong: mark a revision of this note as wrong; trace: list what draws on it; confirm, correct, dismiss: decide on one of these; conflicts: list facts that cannot both hold; apart: keep both of a pair")
+    sub.add_argument("id", nargs="?", default="")
     sub.add_argument("--source", default="", metavar="ID", help="the memory that the note is checked against or draws on")
     sub.add_argument("--revision", type=int, default=0, help="the revision of the source that you looked at, or the wrong one")
     sub.add_argument("--on", default="", help="the day of the review, by default today")
     sub.add_argument("--text", default="", help="the corrected text, for correct")
+    sub.add_argument("--project", default="", help="only the facts of this project, for conflicts")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -649,7 +651,11 @@ def read_mailbox(host, user, folder_name, port, **choice):
             care.finish()
 
 
-def evidence_command(action, id, source, revision, on, text):
+def evidence_command(action, id, source, revision, on, text, project):
+    if action == "conflicts":
+        return facts.conflicts(project)
+    if not id:
+        raise ValueError("Give the ID of the note.")
     if action == "trace":
         return derived.trace(id, revision)
     if not revision or bool(source) == (action == "wrong"):
@@ -657,11 +663,13 @@ def evidence_command(action, id, source, revision, on, text):
     at_terminal("It asks before it writes.")
     note, about = brain.get(id), brain.get(source or id, revision)
     question = dict(wrong=f"Mark revision {revision} of this note as wrong?", confirm="Confirm that this note holds the error too?", correct="Replace the text of this note?",
-                    dismiss="Dismiss this note, because the error does not reach it?").get(action, f"Mark this note as {action} against revision {revision} of that source?")
+                    dismiss="Dismiss this note, because the error does not reach it?", apart="Keep both, and list this pair again only when one of them changes?").get(action, f"Mark this note as {action} against revision {revision} of that source?")
     if not agreed(dict(note=note, source=about, **(dict(new_text=text) if text else {})), question):
         return dict(status="Nothing was changed.")
     if action == "wrong":
         return derived.wrong(id, revision, note["revision"])
+    if action == "apart":
+        return facts.apart(id, source, revision, note["revision"])
     if action in derived.DECISIONS:
         return derived.settle(id, action, source, revision, note["revision"], text)
     return evidence.mark(id, action, source, revision, note["revision"], on)

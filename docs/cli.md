@@ -352,6 +352,24 @@ An error can live on in notes that were written from it. Mark the revision that 
 - `confirm` only records that the note holds the error too. `correct` replaces its text with yours. `dismiss` takes the note, and what draws only on it, off the list. Each counts until the text of the note changes.
 - Only notes in use of the same project are followed. The trail ends at one that is in the trash or held for review.
 
+### Facts that cannot both hold
+
+Write a fact on a line of its own, as subject, property and value. Such a line says that the property has this one value:
+
+```text
+Fact: billing-api | port | 8080
+```
+
+```bash
+.venv/bin/python src/cli.py evidence conflicts --project work
+.venv/bin/python src/cli.py evidence apart NOTE_ID --source OTHER_ID --revision 1
+```
+
+- `conflicts` lists two notes in use of one project that give another value for the same days, with both lines and their dates. It reads no other text and uses no model, so it can miss a pair.
+- A planned change is no conflict when the dates say so: give the old note `valid_until` and the new one `valid_from`.
+- A property that has two values in one note is never listed.
+- One replaces the other: `link NEW_ID OLD_ID --type supersedes`. Both hold in different places: give each a tag such as `scope:staging`. Otherwise `apart` keeps both, until the text or the dates of one change. Nothing is changed by itself.
+
 ## Notes that could not be sent
 
 When GitHub cannot be reached, a new note of `remember`, `save_memory` or the command line is lost, and the error says so. With this setting it is kept on this computer instead:

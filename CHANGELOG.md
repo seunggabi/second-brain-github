@@ -179,6 +179,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 - `cli.py evidence` marks a note as checked, disputed or unverified against one revision of its source. `recall` shows the state and says when the note or the source changed since. (#439)
 - `cli.py evidence trace` lists every note that draws on a revision that you marked as wrong, also over several steps. You confirm, correct or dismiss each one. (#448)
+- `cli.py evidence conflicts` lists two notes of a project whose `Fact: subject | property | value` lines differ for the same days. (#438)
 
 ### Changed
 

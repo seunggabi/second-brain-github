@@ -1423,6 +1423,8 @@
   "Give the corrected text with correct, and with nothing else.": "correct에만 고친 글을 함께 입력하세요.",
   "This memory does not draw on that revision, or not any more. List them again.": "이 메모는 그 버전에서 나오지 않았거나, 이제는 아닙니다. 목록을 다시 확인하세요.",
   "A digest is not corrected here. Write a new digest instead.": "요약은 여기서 고치지 않습니다. 새 요약을 작성하세요.",
+  "These two memories are not listed as facts that differ.": "이 두 메모는 서로 다른 사실로 나와 있지 않습니다.",
+  "The same property of the same subject has two values on the same days.": "같은 대상의 같은 속성이 같은 기간에 두 값을 가집니다.",
   "The original format has no revisions. {}": "기존 형식에는 버전이 없습니다. {1*}",
   "To preview the conversion, run this in your second-brain-github folder: {}": "변환을 미리 보려면 second-brain-github 폴더에서 이 명령을 실행해 주세요: {1}",
   "Choose 1 to {} steps.": "1에서 {1} 단계까지 고를 수 있습니다.",

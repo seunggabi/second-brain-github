@@ -1426,6 +1426,8 @@
   "Give the corrected text with correct, and with nothing else.": "Da el texto corregido con correct, y con ninguna otra acción.",
   "This memory does not draw on that revision, or not any more. List them again.": "Esta nota no se basa en esa revisión, o ya no. Vuelve a listarlas.",
   "A digest is not corrected here. Write a new digest instead.": "Un compendio no se corrige aquí. Escribe un compendio nuevo.",
+  "These two memories are not listed as facts that differ.": "Estas dos notas no figuran como hechos que difieren.",
+  "The same property of the same subject has two values on the same days.": "La misma propiedad del mismo sujeto tiene dos valores en los mismos días.",
   "The original format has no revisions. {}": "El formato original no tiene versiones. {1*}",
   "To preview the conversion, run this in your second-brain-github folder: {}": "Para previsualizar la conversión, ejecuta esto en tu carpeta second-brain-github: {1}",
   "Choose 1 to {} steps.": "Elige de 1 a {1} pasos.",
