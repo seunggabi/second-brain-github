@@ -11,6 +11,7 @@ import brain
 import digest
 import organize
 import profiles
+import proposals
 import store
 import tasks
 
@@ -177,6 +178,7 @@ def left_behind(snapshot, user, node, to):
     held = {r["id"] for r in digest.waiting(snapshot)}
     waiting = [r for r in snapshot.entries.values() if r["id"] in held or not r.get("deleted_at") and digest.is_proposal(r)]
     # The original format has one file for all notes, so no commit names the writer of one.
+    pulls = [p["number"] for p in pages(f"repos/{snapshot.repo}/pulls") if p["head"]["ref"].startswith(proposals.PREFIX) and same((p["user"] or {}).get("login", ""), user)]
     theirs = None if snapshot.format == 1 else store.changed_by(snapshot, waiting, node)
     return dict(
         open_tasks=dict(count=len(todo), first=[dict(id=r["id"], project=r["project"], title=organize.title(r), **store.mark(r)) for r in todo[:SHOWN]],
@@ -186,6 +188,7 @@ def left_behind(snapshot, user, node, to):
         waiting_for_approval="GitHub did not say who wrote them." if theirs is None else dict(
             count=len(theirs), first=[dict(id=r["id"], project=r["project"]) for r in theirs[:SHOWN]],
             then="They stay and wait. Read them with review_held or in the dashboard." if theirs else "none"),
+        open_proposals=f"Pull requests {', '.join(map(str, pulls))} stay open. Decide with proposals." if pulls else "none",
         not_recorded=NOT_RECORDED)
 
 

@@ -31,7 +31,7 @@ class World:
 
     def add(self, name, members, **more):
         owner = name.split("/")[0]
-        self.repos[name] = dict(name=name, owner=owner, members=members, inherited={}, invitations=[], git=FakeGitHub(), authors={}, **more)
+        self.repos[name] = dict(name=name, owner=owner, members=members, inherited={}, invitations=[], pulls=[], git=FakeGitHub(), authors={}, **more)
         return self.repos[name]
 
     def role(self, repo, login):
@@ -86,6 +86,8 @@ class World:
                              owner=dict(login=owner, type=self.users[owner]))
         if rest[0] == "git":
             return 200, repo["git"].api(f"{path}?{query}")
+        if rest[0] == "pulls":
+            return 200, repo["pulls"] if "page=1" in query else []
         if role == "read" or role != "admin" and (method != "GET" or rest[0] == "invitations"):
             return 403, {}
         everybody = [n for n in self.users if self.users[n] == "User" and self.role(repo, n)]
@@ -401,8 +403,11 @@ class TeamTest(unittest.TestCase):
         with self.acting("cleo"):
             brain.remember(orders + " Now.", project="launch")
             self.assertEqual(len(brain.review_held()["items"]), 2)
+        self.corp["pulls"] = [dict(number=n, user=dict(login=who), head=dict(ref=ref)) for n, who, ref in (
+            (41, "ben", brain.proposals.PREFIX + "a"), (42, "cleo", brain.proposals.PREFIX + "b"), (43, "ben", "other"))]
         with self.acting("ann"):
             code, text = self.cli("team", "remove", "ben", answer="n")
+        self.assertIn("Pull requests 41 stay open", text)
         self.assertEqual((code, self.changes()), (0, []))
         self.assertIn(mine, text)
         self.assertIn(held, text)

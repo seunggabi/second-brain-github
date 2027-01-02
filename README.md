@@ -150,6 +150,7 @@ More ways to use your notes:
 - **[Notion import](docs/cli.md#notion).** Turn the pages and tables of a Notion export into linked notes. macOS and Linux only.
 - **[Calendar file import](docs/cli.md#events-from-a-calendar-file).** Save events of an exported `.ics` file as notes. No account needed.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
+- **[A team profile](docs/team.md).** Use one private repository with other GitHub accounts, see who has access and remove people after a preview. Your personal notes stay apart.
 - **[Access from other computers](docs/remote.md).** AI apps elsewhere can sign in when you put an HTTPS proxy of your own in front. You allow each one on your computer and can end it alone. Off by default.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
 - **[Desktop reminders](docs/reminders.md)** for due notes, as [messages of your browser](docs/reminders.md#messages-of-your-browser) if you like, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.

@@ -156,6 +156,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A browser extension for Chrome opens the selected text in the small page of the dashboard, also on sites where the bookmark does nothing or loses the connection. You load its folder yourself, it reads a page only when you press it, and nothing is saved without your click.
 - `cli.py mailbox` shows chosen days of an IMAP mailbox as notes and saves them when you say yes. It only reads the mailbox and keeps no password. It was not tried with a real provider yet. (#41)
 - `cli.py mail` no longer saves a message in a second note when a later file holds more or less of its thread and the messages name only the one before. It names the note that has the message. (#41)
+- A [team profile](docs/team.md): `cli.py team` shows who can use the private repository of each profile, and adds, changes and removes people after a preview. Open tasks can go to another member first. After GitHub ended the access, nothing of this profile is shown any more, also not from the copy on the computer. (#34, #87)
 
 ### Changed
 
