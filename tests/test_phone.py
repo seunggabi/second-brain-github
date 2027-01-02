@@ -65,6 +65,9 @@ class PhoneTest(RepositoryTest):
         self.addCleanup(item.stop)
 
     def read(self, query, values):
+        if "states:CLOSED" in query:
+            rows = [dict(i, id=k) for k, i in self.issues.items() if i["state"] == "CLOSED"]
+            return dict(data=dict(repository=dict(issues=dict(nodes=json.loads(json.dumps(rows[::-1][:30]))))))
         if "node(id:" in query:
             return dict(data=dict(node=json.loads(json.dumps(self.issues[values["id"]]))))
         if "hasIssuesEnabled" in query:
@@ -98,7 +101,7 @@ class PhoneTest(RepositoryTest):
         return list(store.load().entries.values())
 
     def said(self, issue):
-        return [c["body"] for c in issue["comments"]["nodes"]]
+        return [c["body"].partition("\n\n<!-- sbg ")[0] for c in issue["comments"]["nodes"]]
 
 
 class FormTest(PhoneTest):
@@ -461,7 +464,7 @@ class LateEditTest(PhoneTest):
         [note] = self.notes()
         self.assertEqual((note["text"], note.get("from_others"), issue["state"]), ("Buy red paint", None, "CLOSED"))
 
-    def test_a_lost_answer_of_the_closing_is_checked_by_the_next_run(self):
+    def lose_the_close_and_the_read_after_it(self):
         issue = self.issue()
         self.edit_at_close(issue, text="Buy blue paint")
         self.cut, real, down = ("closeIssue", "after"), self.read, [True]
@@ -474,17 +477,43 @@ class LateEditTest(PhoneTest):
         with patch.object(self, "read", read):
             self.assertEqual(phone.import_notes()["unfinished"], [1])
         self.assertEqual(issue["state"], "CLOSED")
+        return issue
+
+    def test_another_computer_with_an_empty_home_finds_text_that_was_lost_at_the_closing(self):
+        issue = self.lose_the_close_and_the_read_after_it()
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, HOME=home, BRAIN_CACHE_DIR=home):
+            phone.import_notes()
+        self.assertEqual((issue["state"], len(self.notes()), self.notes()[0]["text"]), ("OPEN", 1, "Buy paint"))
+        # Closed by hand after that: the same text does not open it again.
+        issue["state"] = "CLOSED"
         phone.import_notes()
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 1))
+
+    def test_a_closed_issue_without_a_saved_version_is_left_alone(self):
+        issue = self.issue()
         phone.import_notes()
-        self.assertEqual((issue["state"], len(self.notes()), sum("--update" in c for c in self.said(issue))), ("OPEN", 1, 1))
+        issue["comments"]["nodes"] = [dict(body=f"Saved as note {self.notes()[0]['id']}.")]
+        issue["body"] = body(text="Buy blue paint")
+        phone.import_notes()
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 0))
+
+    def test_a_page_of_closed_issues_that_cannot_be_read_does_not_stop_the_import(self):
+        self.issue()
+        real = self.read
+
+        def read(query, values):
+            if "states:CLOSED" in query:
+                raise store.Unconfirmed("GitHub did not respond in time.")
+            return real(query, values)
+        with patch.object(self, "read", read):
+            self.assertEqual(len(phone.import_notes()["saved"]), 1)
 
     def test_an_edit_after_a_run_that_did_not_close_is_offered_by_another_computer(self):
         issue = self.issue()
         self.cut = ("closeIssue", "before")
         phone.import_notes()
         issue["body"] = body(text="Buy blue paint")
-        with patch.object(phone, "closing_path", lambda: phone.settings_path().with_suffix(".other")):
-            phone.import_notes()
+        phone.import_notes()
         self.assertEqual((issue["state"], len(self.notes()), phone.command(update=1)["newer"]), ("OPEN", 1, "Buy blue paint"))
 
     def test_an_unchanged_issue_stays_closed_and_labels_and_comments_do_not_count(self):

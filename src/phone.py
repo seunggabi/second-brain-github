@@ -63,10 +63,13 @@ id hasIssuesEnabled label(name:$label){id}}}"""
 WAITING = """query($owner:String!,$name:String!,$label:String!,$after:String){viewer{login} repository(owner:$owner,name:$name){
 issues(first:100,after:$after,states:OPEN,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){
 nodes{id number author{__typename login}} pageInfo{hasNextPage endCursor}}}}"""
-ISSUE = """query($id:ID!){node(id:$id){...on Issue{number state title body fullDatabaseId author{__typename login}
+FIELDS = """number state title body fullDatabaseId author{__typename login}
 userContentEdits(first:100){totalCount nodes{editor{__typename login}}}
 timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{...on RenamedTitleEvent{actor{__typename login}}}}
-comments(last:100){nodes{body}}}}}"""
+comments(last:100){nodes{body}}"""
+ISSUE = """query($id:ID!){node(id:$id){...on Issue{%s}}}""" % FIELDS
+CLOSED = """query($owner:String!,$name:String!,$label:String!){repository(owner:$owner,name:$name){
+issues(first:30,states:CLOSED,labels:[$label],orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id %s}}}}""" % FIELDS
 
 
 class Refused(Exception):
@@ -293,8 +296,16 @@ def waiting(repo):
 
 # ---- text that changed while its issue was closed ----
 
+def version(issue):
+    """Return the mark of a title and body. A comment carries it, so every computer knows which text it was about."""
+    return f"<!-- sbg {sync.checksum(json.dumps([issue['title'], issue['body']]))} -->"
+
+
 def missed(issue):
     """Return why a closed issue has to be open again: its title or body is not what the note was made from."""
+    # Without a mark an older program or a person closed it. The same mark means that this text was dealt with.
+    if not said(issue, "<!-- sbg ") or said(issue, version(issue)):
+        return None
     row = store.load().entries.get(sync.digest(source_of(issue))[:32])
     if not row:
         return None
@@ -307,35 +318,24 @@ def missed(issue):
     return None
 
 
-def closing_path():
-    return store.cache_path(store.repository()).with_suffix(".phone-closing")
+def reopen_missed(key, issue, result):
+    if issue and issue["state"] == "CLOSED" and (reason := missed(issue)):
+        write("reopenIssue", issueId=key)
+        result["refused"].append(dict(issue=issue["number"], reason=reason))
+        write("addComment", subjectId=key, body=f"Not saved: {reason}\n\n{version(issue)}")
 
 
-def closing():
-    """Return the issues that were closed, or were to be, and not read again since."""
+def check_recent(repo, trusted, result):
+    """Look at the closed issues that changed last, for text that no run has read after its closing."""
+    owner, name = repo.split("/")
     try:
-        return [k for k in json.loads(closing_path().read_text("utf-8"))["issues"] if isinstance(k, str)]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return []
-
-
-def keep_closing(issues):
-    activity.replace(closing_path(), [dict(issues=issues)])
-
-
-def check_closed(key, result):
-    """Read an issue again after its closing, and open it again if its text changed. Kept for a next run until then."""
-    try:
-        issue = store.graphql(ISSUE, id=key)["node"]
-        if issue and issue["state"] == "CLOSED" and (reason := missed(issue)):
-            write("reopenIssue", issueId=key)
-            result["refused"].append(dict(issue=issue["number"], reason=reason))
-            if not said(issue, f"Not saved: {reason}"):
-                write("addComment", subjectId=key, body=f"Not saved: {reason}")
-        keep_closing([k for k in closing() if k != key])
+        page = store.graphql(CLOSED, owner=owner, name=name, label=LABEL)["repository"]["issues"]
+        for issue in filter(None, page["nodes"]):
+            if login(issue["author"]) in trusted:
+                reopen_missed(issue["id"], issue, result)
     except RuntimeError:
-        if issue_number := result["numbers"].get(key):
-            result["unfinished"].append(issue_number)
+        # The import goes on, and the next run looks again.
+        pass
 
 
 def import_notes(allow=(), me=""):
@@ -363,7 +363,8 @@ def import_waiting(allow=(), me=""):
     me = me or viewer
     trusted = trusted_logins(owner, me, allow)
     ours = [i["id"] for i in listed if login(i["author"]) in trusted]
-    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="", numbers={})
+    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="")
+    check_recent(snapshot.repo, trusted, result)
     try:
         handle(ours, me, result)
     except (RuntimeError, ValueError, OSError) as error:
@@ -371,16 +372,12 @@ def import_waiting(allow=(), me=""):
             raise
         # What was done before is still reported.
         result.update(stopped=str(error), more=True)
-    del result["numbers"]
     result["unfinished"] = list(dict.fromkeys(result["unfinished"]))
     return result
 
 
 def handle(ours, me, result):
     done = 0
-    # Left over from a run that lost GitHub's answer, or stopped, between closing and reading again.
-    for key in closing():
-        check_closed(key, result)
     for key in ours:
         # A refused issue that has its comment costs no write, so it cannot keep later ones waiting.
         if done == LIMIT:
@@ -404,17 +401,18 @@ def handle(ours, me, result):
         try:
             # An earlier run may have stopped between the two.
             if not said(issue, message):
-                write("addComment", subjectId=key, body=message)
+                write("addComment", subjectId=key, body=f"{message}\n\n{version(issue)}")
             if row:
-                result["numbers"][key] = number
-                keep_closing([*closing(), key])
                 write("closeIssue", issueId=key, stateReason="COMPLETED")
         except RuntimeError:
             # The note is safe. The next run finds it and does the rest.
             result["unfinished"].append(number)
         # Also after a lost answer: the issue can be closed with text that was not read.
-        if key in result["numbers"]:
-            check_closed(key, result)
+        if row:
+            try:
+                reopen_missed(key, store.graphql(ISSUE, id=key)["node"], result)
+            except RuntimeError:
+                result["unfinished"].append(number)
 
 
 # ---- the newer text of a saved issue ----
