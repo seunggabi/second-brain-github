@@ -175,6 +175,28 @@ class OutboxTest(RepositoryTest):
             outbox.send(key)
         self.assertEqual((self.notes(), len(outbox.waiting())), ([], 1))
 
+    def test_the_client_saved_it_again_meanwhile(self):
+        key = self.kept()
+        self.ai(content="Buy oat milk", project="home")
+        self.assertFalse(outbox.send(key)["created"])
+        self.assertEqual((len(self.notes()), outbox.waiting()), (1, []))
+
+    def test_nothing_is_sent_when_the_mark_cannot_be_written(self):
+        key = self.kept()
+        with patch.object(outbox, "write", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            outbox.send(key)
+        self.assertEqual((self.github.commits, len(outbox.waiting())), (0, 1))
+
+    def test_a_program_over_http_keeps_nothing(self):
+        with patch.object(outbox.activity, "program", return_value="http_api"):
+            self.assertNotIn("pending-", self.unsent())
+        self.assertFalse(outbox.path().exists())
+
+    def test_an_empty_list_starts_no_program(self):
+        with patch.dict(os.environ), patch.object(outbox.subprocess, "run", side_effect=AssertionError):
+            del os.environ["BRAIN_GH_USER"]
+            self.assertEqual(outbox.waiting(), [])
+
     def test_a_refused_write_leaves_the_note_as_it_was(self):
         key, real = self.kept(), self.github.api
 

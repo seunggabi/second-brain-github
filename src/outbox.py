@@ -157,8 +157,11 @@ def keep(note):
 
 def waiting():
     """Return what is kept, oldest first. Of another account or repository, or of a project that is left out, only that it is there."""
+    # The page asks at each load, and the account can take a start of gh.
+    if not (items := read()):
+        return []
     place, found = destination(), []
-    for item in read():
+    for item in items:
         row, note = dict(id=item["id"], at=item["at"]), item["note"]
         if not place or {k: item[k] for k in place} != place:
             row["state"] = "elsewhere"
