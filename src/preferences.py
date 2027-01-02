@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import brain
 import choices
+import contacts
 import dates
 import decisions
 import digest
@@ -201,6 +202,8 @@ TABLE = dict(
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
+    mask_contacts=Setting(False, ON_OFF, contacts.on, contacts.switch, TURNED_OFF,
+                          about="AI clients get placeholders such as [masked email 1] for email addresses and phone numbers. Your notes, their Git history and your own screens keep them."),
     recall_budgets=Setting([], BUDGET_RANGE, read_budgets, lambda value: hook.replace(hook.budgets_file(), json.dumps(parsed_budgets(value)) + "\n"),
                            lambda old, new: False, check_budgets, lambda: hook.budgets_file(),
                            about="Automatic recall sends a client at most this many tokens, and never more than 6,000 characters. The tokens are an estimate that counts rather too many, because no client tells its exact count."),

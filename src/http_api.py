@@ -31,6 +31,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 import brain
+import contacts
 import dashboard
 import operations
 import overview
@@ -360,6 +361,10 @@ async def answer(request, work):
         return await work(), 200
     except Exception as error:
         body, status = await run_in_threadpool(dashboard.failure, error)
+        try:
+            body = contacts.cleaned(body)
+        except RuntimeError:
+            body["error"] = contacts.UNREADABLE
         if store.REMOTE.get():
             body["error"] = without_paths(body["error"])
         if status == 500:
@@ -411,7 +416,7 @@ def tool_route(method, path, name, fixed):
                 await run_in_threadpool(lambda: store.repository_info(store.repository()))
             # The result can hold the text of notes, and the account can have changed or lost access.
             denied, status = await answer(request, access)
-            return JSONResponse(denied, status) if status != 200 else JSONResponse(*result, {"Idempotency-Replayed": "true"})
+            return JSONResponse(denied, status) if status != 200 else JSONResponse(contacts.cleaned(result[0]), result[1], {"Idempotency-Replayed": "true"})
         if len(keys) >= REMEMBERED_KEYS:
             # Forgetting a running request would let its repeat run a second time.
             finished = next((k for k, (_, result) in keys.items() if result is not None), None)
@@ -438,7 +443,8 @@ def plain_route(path, function, *names):
     def as_client(given):
         # The thread has its own copy of the context, so this ends with the request.
         store.WRITER.set(store.CLIENT)
-        found = function(**given)
+        with contacts.answer():
+            found = contacts.masked(function(**given))
         brain.returned.answered(path, given, ([], found))
         return found
 

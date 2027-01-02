@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 
 import choices
+import contacts
 import dates
 import guard
 from search_text import FILLER, PARTICLE, fold
@@ -490,7 +491,7 @@ def changed_on(row):
 
 def excerpt(text, limit):
     # Redacting first keeps a cut from leaving half of a secret that no longer matches.
-    text = guard.redact(text)
+    text = contacts.mask(guard.redact(text))
     return dict(text=text[:limit], **(dict(truncated=True) if len(text) > limit else {}))
 
 

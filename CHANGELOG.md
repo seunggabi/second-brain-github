@@ -188,6 +188,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
 - `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
 - `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
+- `settings mask_contacts on` gives AI clients placeholders for email addresses and phone numbers, in every answer and in automatic recall. The notes stay as they are, and a client cannot write a placeholder back into one. (#450)
 
 ### Changed
 

@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import activity
 import choices
+import contacts
 import dates
 import guard
 import memo
@@ -56,7 +57,13 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            with contextlib.nullcontext() if by_user else contacts.answer():
+                try:
+                    result = contacts.result(await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments)))
+                except ToolError as error:
+                    if (said := contacts.mask(str(error))) != str(error):
+                        raise ToolError(said) from None
+                    raise
             returned.answered(name, arguments, result)
             return result
         finally:
@@ -507,7 +514,7 @@ def view(row):
 
 def glimpse(row, limit=300):
     """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
-    return dict(text=digests.masked(row)["text"][:limit], **store.mark(row))
+    return dict(text=contacts.mask(digests.masked(row)["text"])[:limit], **store.mark(row))
 
 
 def hidden_mark(snapshot, row):
@@ -1008,6 +1015,8 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
                and not digests.is_digest(r) for r in live(snapshot)):
             raise ValueError("This memory already exists.")
         if (row["text"], row["project"]) != (expected_text, expected_project):
+            if contacts.MARK.search(expected_text + expected_project):
+                raise ValueError(contacts.BACK)
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         return True, {memory_id: store.revise(row, "update", text=text, project=project)}
     return store.mutate(change, "Update memory")

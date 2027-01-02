@@ -23,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import activity
+import contacts
 import digest
 import guard
 import limits
@@ -799,6 +800,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         raise ValueError("A program on another computer cannot change what describes the project default, or a project with standing "
                          "instructions. Do it on the computer of the owner.")
     strict = checked or writer == CLIENT
+    if writer == CLIENT:
+        fields = lambda r: [t for _, t in digest.screened_fields(r)] if r else []
+        contacts.refuse_back(fields(row), fields(before), written_text(row, before or {}))
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.
     if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
