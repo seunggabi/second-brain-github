@@ -37,9 +37,11 @@ NEEDS = {name: scope for scope, names in dict(
         /connections /brief /digest /prompt-capsules/core /prompt-capsules/project""",
     write="""save_memory update_memory delete_memory remember append update set_status forget undo move_project link unlink resolve
         move_task save_digest keep bulk_edit undo_bulk set_project rename_tag set_repeat finish_occurrence record_decision
-        resolve_decision add_standing_instruction set_standing_instruction
+        resolve_decision
         /capture /append /update /status /forget /undo /link /unlink /loops/resolve /loops/move""").items()
     for name in names.split()}
+# Closed on purpose, because an instruction reaches every other AI at once. store.admit() keeps the other tools from it.
+CLOSED = ("add_standing_instruction", "set_standing_instruction")
 WAIT_SECONDS, CODE_SECONDS, ACCESS_SECONDS = 600, 300, 3600
 # A session that is not used for this long ends.
 IDLE_SECONDS = 30 * 24 * 3600

@@ -165,7 +165,7 @@ class ScopesTest(unittest.TestCase):
     def test_every_tool_and_address_has_a_scope(self):
         tools = {tool.name for tool in asyncio.run(brain.server.list_tools())}
         paths = {route.path for route in http_api.create_app("token", "127.0.0.1:1").app.routes}
-        self.assertEqual(set(sign_in.NEEDS), tools | paths, "Add what is new to sign_in.NEEDS: read, or write if it can change a note.")
+        self.assertEqual(sorted([*sign_in.NEEDS, *sign_in.CLOSED]), sorted(tools | paths), "Add what is new to sign_in.NEEDS: read, or write if it can change a note.")
         for method, path, tool, _ in http_api.ROUTES:
             self.assertEqual(sign_in.NEEDS[path], sign_in.NEEDS[tool], path)
             self.assertEqual(sign_in.NEEDS[path], "write" if method == "POST" else "read", path)

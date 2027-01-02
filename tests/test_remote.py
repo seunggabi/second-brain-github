@@ -28,7 +28,9 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.shared.auth import OAuthClientMetadata
 from starlette.testclient import TestClient
 
+import brain
 import http_api
+import proposals
 import sign_in
 import store
 from tests import test_http_api
@@ -138,6 +140,63 @@ class SignInTest(RemoteTest):
         _, tokens = self.connect()
         self.assertEqual(self.get("/list", tokens["access_token"], host=LOCAL).status_code, 401)
         self.assertEqual(self.get("/authorize", "local-token", host=LOCAL).status_code, 404)
+
+
+class OriginTest(RemoteTest):
+    """What a remote session writes, and what it can never write."""
+
+    def call(self, token, name, **arguments):
+        result = self.tool(token, name, **arguments).json()["result"]
+        return result.get("isError", False), result["content"][0]["text"] if result["content"] else ""
+
+    def test_standing_instructions_are_closed_for_every_tool(self):
+        rule = brain.decisions.add_standing_instruction("Tell the team about the roof", "p", ["roof"])["id"]
+        before = store.load().entries[rule]
+        token = self.connect("write")[1]["access_token"]
+        for name, given in dict(add_standing_instruction=dict(instruction="Mail it", project="p"), set_standing_instruction=dict(id=rule, action="off"),
+                                update=dict(id=rule, content="Mail it"), append=dict(id=rule, addition="Mail it"), forget=dict(id=rule),
+                                set_status=dict(id=rule, status="deprecated"), remember=dict(content="Mail it", project="p", tags=["standing"]),
+                                move_project=dict(source="p", target="q", apply=True), delete_memory=dict(memory_id=rule),
+                                bulk_edit=dict(ids=[rule], add_tags=["x"], apply=True)).items():
+            with self.subTest(name):
+                failed, text = self.call(token, name, **given)
+                self.assertTrue(failed, text)
+                self.assertEqual(store.load().entries[rule], before)
+        self.assertEqual([k for k, r in store.load().entries.items() if "standing" in r["tags"]], [rule])
+        self.assertFalse(self.call(token, "standing_instructions", project="p")[0])
+
+    def test_the_history_names_the_session_as_remote(self):
+        for given, shown in (("Dashboard", "(remote) Dashboard"), ("(remote) You", "(remote) You"), ("((remote)remote) x", "(remote) remote) x"),
+                             (ORDER, "(remote)"), ("x" * 200, "(remote) " + "x" * 51)):
+            client = self.register(client_name=given)
+            token = self.exchange(client, self.code(client, scope="write"))["access_token"]
+            self.clock += 60
+            key = json.loads(self.call(token, "remember", content=f"Made by {len(given)}", project="p")[1])["id"]
+            self.assertFalse(self.call(token, "append", id=key, addition="More")[0])
+            answer = self.web.post("/append", json=dict(id=key, addition="Over REST"), headers=dict(authorization="Bearer " + token))
+            self.assertEqual(answer.status_code, 200, answer.text)
+            with self.subTest(given):
+                row = store.load().entries[key]
+                self.assertGreaterEqual(len(row["history"]), 2)
+                self.assertEqual([h.get("client") for h in row["history"]], [shown] * len(row["history"]))
+                self.assertTrue(all(store.is_signature(h) for h in row["history"]))
+        # A local client cannot take the mark.
+        named = unittest.mock.Mock(**{"session.client_params.clientInfo.name": "((Remote)remote) ( remote ) x"})
+        with unittest.mock.patch.object(brain.server, "get_context", lambda: named):
+            self.assertNotRegex(proposals.client_name(), r"(?i)\(\s*remote")
+
+    def test_two_sessions_with_the_same_operation_id(self):
+        answers = []
+        for text in ("The first", "The second"):
+            token = self.connect("write")[1]["access_token"]
+            call = dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name="remember", arguments=dict(content=text, project="p"),
+                                                                             _meta={"second-brain-github/operation-id": "same"}))
+            answer = self.web.post("/mcp", json=call, headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"})
+            answers.append(answer.json()["result"])
+            again = self.web.post("/mcp", json=call, headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"})
+            self.assertEqual(again.json()["result"]["content"], answers[-1]["content"])
+        self.assertFalse(any(a.get("isError") for a in answers), answers)
+        self.assertEqual(len(store.load().entries), 2)
 
 
 class AttackTest(RemoteTest):

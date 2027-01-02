@@ -177,6 +177,7 @@ class RemoteGate(Gate):
             return 503, "The sessions on the server cannot be read or written. Its owner has to look.", "busy"
         scope["state"]["session"] = found[0]
         GRANTED.set(frozenset(found[1]["access_scopes"]))
+        store.REMOTE.set((found[0], found[1]["name"]))
         # An address without an entry is unknown or was forgotten in the table. Neither is open.
         return self.too_narrow(sign_in.NEEDS[path]) if path in sign_in.NEEDS else (404, "Unknown path.", "not_found")
 
@@ -207,11 +208,12 @@ class RemoteGate(Gate):
         return None
 
     async def __call__(self, scope, receive, send):
-        token = GRANTED.set(())
+        token, remote = GRANTED.set(()), store.REMOTE.set(None)
         try:
             await super().__call__(scope, receive, send)
         finally:
             GRANTED.reset(token)
+            store.REMOTE.reset(remote)
 
 
 async def call_tool(name, arguments):
@@ -222,7 +224,8 @@ async def call_tool(name, arguments):
 
 async def remote_tool(name, arguments):
     if sign_in.NEEDS.get(name) not in GRANTED.get():
-        raise ToolError("This session was not allowed to use this tool.")
+        raise ToolError("Programs on other computers cannot use this tool." if name in sign_in.CLOSED
+                        else "This session was not allowed to use this tool.")
     return await call_tool(name, arguments)
 
 

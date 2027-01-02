@@ -579,17 +579,23 @@ def described(snapshot, changed, who, reason, overlaps, replaces):
 
 
 def client_name():
-    """Return the name that the client gave itself, or "". Only plain characters of it are used, and no orders or secrets."""
+    """Return the name that the client gave itself, or "". Only plain characters of it are used, and no orders or secrets.
+
+    One on another computer goes by the name of its session, with (remote) in front, which no other client can have.
+    """
     import brain
 
-    name = ""
+    remote = store.REMOTE.get()
+    name = remote[1] if remote else ""
     with contextlib.suppress(LookupError, ValueError, AttributeError):
-        name = brain.server.get_context().session.client_params.clientInfo.name
+        name = name or brain.server.get_context().session.client_params.clientInfo.name
     given = str(name)[:1000]
     shown = store.plain(given)
-    name = " ".join(re.sub(r"[^\w .()-]", " ", shown).split())[:store.CLIENT_CHARS].strip()
+    name = re.sub(r"[(\s]*\(\s*remote[\s)]*", " ", re.sub(r"[^\w .()-]", " ", shown), flags=re.IGNORECASE)
+    mark = "(remote) " if remote else ""
+    name = " ".join(name.split())[:store.CLIENT_CHARS - len(mark)].strip()
     # Without its punctuation a secret may no longer look like one.
-    return "" if store.unsafe(given, shown, name) else name
+    return (mark + ("" if store.unsafe(given, shown, name) else name)).strip()
 
 
 def client():
