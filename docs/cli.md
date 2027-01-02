@@ -468,7 +468,7 @@ These names are from the help pages of the three services. The import was tested
 
 - One address is one calendar. The program sees no other one, signs in nowhere and cannot change anything there. Everything that the service puts at the address is downloaded; events outside your selection are dropped on this computer.
 - The rules of a file apply: the same window, private events, left out details and review. A calendar that you read once as a file and once by its address gives no second note if the service uses the same event IDs in both.
-- Only `https` is used, and `webcal://` is read as `https://`. The address and up to three redirects must lead to a public server with a valid certificate. A download ends after one minute or at 50 MB.
+- Only `https` is used, and `webcal://` is read as `https://`. The address and up to three redirects must lead to a public server with a valid certificate. A download ends after one minute or at 50 MB. Looking up the name of the server is not part of that minute and can take longer.
 - An answer that is no calendar, such as a page to sign in, changes nothing. An event that is missing from an answer, also from an empty calendar, keeps its note.
 
 ## Tasks that wait for others
