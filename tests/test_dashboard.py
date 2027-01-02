@@ -47,7 +47,7 @@ NO_PAGE_FIXED = {
     **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
                      "github_capture", "http_api", "jobs", "mail", "notion", "obsidian", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "sync", "vault",
                      "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
-                     "proposals.merge", "proposals.pick", "sources.show", "tasks.export_calendar"), "no action of the page"),
+                     "proposals.merge", "proposals.pick", "sign_in", "sources.show", "tasks.export_calendar"), "no action of the page"),
     # Only a tool of an AI client comes here, or the explorer in one.
     **dict.fromkeys(("brain.list_recent", "brain.owing", "brain.recall", "brain.resolve.owed_to_user", "brain.review_held",
                      "brain.review_stale", "brain.search_memories", "brain.suggest_links", "brain.suggest_merges",
@@ -59,6 +59,8 @@ NO_PAGE_FIXED = {
 CAUGHT = {"PermissionError", "Repeated", "broken"}
 # The page says its own words for these, by their kind.
 OWN_WORDS = {"This link is missing or old.", "The dashboard now uses another repository."}
+# store.admit says these only to a remote session, and its other errors reach the page.
+REMOTE_ONLY = "A program on another computer cannot "
 
 
 # What these return, or put in a list of refused or kept notes, reaches the page as a reason.
@@ -109,7 +111,7 @@ def fixed_errors():
 
     for module, tree in trees.items():
         visit(module, tree, module)
-    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS}
+    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS and not text.startswith(REMOTE_ONLY)}
 
 
 def shapes(nodes):
