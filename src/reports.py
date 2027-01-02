@@ -353,7 +353,9 @@ def closeout(project, seen=""):
 
 # ---- the command ----
 
-def run(kind, project="", first="", second="", period=(), seen="", query="", note="", version="", leave_out=()):
+def run(kind, project="", first="", second="", period=(), seen="", query="", note="", version="", leave_out=(), repo="", pull=()):
+    if kind == "reviews":
+        return suggest.reviews(project, repo, pull)
     if kind == "fixes":
         return suggest.fixes(project, query, note, version)
     if kind == "preflight":

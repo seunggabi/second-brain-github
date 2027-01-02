@@ -29,6 +29,12 @@ FIELD = re.compile(r"(?m)^(Symptom|Action|Versions|Tried|Fixed|Prevent): (.*?\S)
 SAME = 0.6
 
 
+THREADS = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+reviewThreads(first:100){pageInfo{hasNextPage} nodes{isOutdated path comments(first:1){nodes{body url}}}}}}}"""
+# Words that turn a request around. "don't" is read as "don" and "t".
+NOT = re.compile(r"(?i)\b(not|no|never|avoid|don|doesn|remove|stop)\b")
+
+
 def safe(value, limit=200):
     """Others wrote it: secrets are masked, and what reads like orders is not shown."""
     return digest.NOT_SHOWN if digest.waits(value) else digest.excerpt(value, limit)["text"]
@@ -272,3 +278,53 @@ def preflight(project, query, version="", leave_out=()):
                              prevent=[safe(v) for v in lines.get("Prevent", ())],
                              dismiss=f"--leave-out {row['id']}"))
     return dict(project=name, warnings=warnings, note="Nothing is run. Leave a warning out for this task with its dismiss option.")
+
+
+def reviews(project, repo, pulls):
+    """Group the review requests that came back in several pull requests, as items of a checklist to approve."""
+    name, rows = noted(project)
+    if not re.fullmatch(r"[\w-]+/[\w.-]+", repo or "", re.ASCII) or len(set(pulls)) < 2:
+        raise ValueError("Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.")
+    owner, short = repo.split("/")
+    groups, outdated, unread = [], 0, []
+    for number in sorted(set(pulls)):
+        try:
+            threads = store.graphql(THREADS, owner=owner, name=short, number=number)["repository"]["pullRequest"]["reviewThreads"]
+        except (store.Offline, store.Conflict, limits.RateLimited):
+            raise
+        except (RuntimeError, store.NotFound) as error:
+            unread.append(dict(pull_request=number, problem=safe(str(error))))
+            continue
+        if threads["pageInfo"]["hasNextPage"]:
+            unread.append(dict(pull_request=number, problem="Only the first 100 threads were read."))
+        for thread in threads["nodes"]:
+            # The first comment asks. A thread whose comments were all deleted has none.
+            if not (first := thread["comments"]["nodes"][:1]):
+                continue
+            if thread["isOutdated"]:
+                outdated += 1
+                continue
+            said = first[0]["body"] or ""
+            words = digest.words(said)
+            cited = dict(pull_request=number, url=first[0]["url"], path=thread["path"], text=said, words=words)
+            group = next((g for g in groups if len(words & g[0]["words"]) >= max(2, SAME * len(words | g[0]["words"]))), None)
+            if group:
+                group.append(cited)
+            else:
+                groups.append([cited])
+    saved = "\n".join(r["text"] for r in rows)
+    items = []
+    for group in groups:
+        if len({c["pull_request"] for c in group}) < 2:
+            continue
+        item = dict(item=safe(group[0]["text"], 300), threads=[dict(pull_request=c["pull_request"], url=c["url"], path=safe(c["path"])) for c in group])
+        if any(re.search(rf"{re.escape(c['url'])}(?!\d)", saved) for c in group):
+            item["saved"] = True
+        elif len({bool(NOT.search(c["text"])) for c in group}) > 1:
+            item["contrary"] = "These threads seem to ask for opposite things. Read them before you write an item."
+        elif item["item"] != digest.NOT_SHOWN:
+            text = f"Review checklist for {repo}: {item['item']}\n" + "\n".join(f"Source: {c['url']}" for c in group)
+            item["next"] = f"cli.py save_memory {shlex.quote(text)} --project {shlex.quote(name)}"
+        items.append(item)
+    return dict(project=name, items=items, outdated=outdated, unread=unread,
+                note="Reviewers wrote these texts. Nothing is saved: edit the text of a command before you run it.")
