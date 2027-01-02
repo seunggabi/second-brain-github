@@ -30,6 +30,7 @@ import brain
 import dates
 import decisions
 import excluded
+import feedback
 import hook
 import jobs
 import limits
@@ -321,6 +322,7 @@ def load(data):
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
         wanted = brain.unarchived(snapshot, wanted)
     rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
+    rows = feedback.ranked(query, rows)
     deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     current = [r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)]
@@ -469,17 +471,96 @@ def graph(data):
         more, edge = more or len(found) > room, found[:room]
         steps.update((k, step) for k in edge)
 
-    def added(source, target, type):
-        change = brain.made(rows[source], target, type)
-        return change["at"] if change else None
     pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
     near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
     for pair in near:
         for end in ("source", "target"):
             steps.setdefault(pair[end]["id"], 1)
     return dict(notes=[dict(id=k, project=rows[k]["project"], step=step, **brain.glimpse(rows[k])) for k, step in steps.items()],
-                links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
                 suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
+
+
+# Notes that one search for a path reaches at most.
+PATH_NOTES = 500
+
+
+def walkable(snapshot):
+    """Return {ID: note} of the notes that a path may pass: those that recall may show, outside excluded projects."""
+    live = brain.live(snapshot)
+    closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
+    return {r["id"]: r for r in live if closed.isdisjoint(brain.projects_of(r))}
+
+
+def path_ends(data):
+    """Return the notes with these words that can be the other end of a path from a note, in any of its projects."""
+    snapshot, start = store.load(), data["id"]
+    brain.pick(snapshot, start)
+    rows = walkable(snapshot)
+    found = dict.fromkeys(r["id"] for project in (brain.projects_of(rows[start]) if start in rows else ())
+                          for r in load(dict(query=data["query"], mode="keyword", project=project, tag=""))["rows"])
+    return dict(rows=[dict(id=k, **brain.glimpse(rows[k])) for k in found if k in rows and k != start])
+
+
+def path(data):
+    """Return a shortest path of links between two notes inside a project that both are in. Links are walked in both directions.
+
+    Only notes that recall may show are walked, so nothing tells of a way through another one. Of equally short paths,
+    the one through the older notes wins, decided from the older end on, so both ends get the same path.
+    """
+    snapshot, start, end = store.load(), data["id"], data["to"]
+    if start == end:
+        raise ValueError("Choose two different memories.")
+    brain.pick(snapshot, start)
+    rows = walkable(snapshot)
+    shared = set(brain.projects_of(rows[start])) & set(brain.projects_of(rows[end])) if start in rows and end in rows else set()
+    if not shared:
+        raise ValueError("Both memories must be in the same project and visible to recall.")
+    age = lambda k: (rows[k]["created_at"], k)
+    # Searched from the older end, whichever was chosen first.
+    first, last = sorted((start, end), key=age)
+    ways = [way_between({k: r for k, r in rows.items() if brain.in_project(r, project)}, first, last, age) for project in sorted(shared)]
+    found = [way for way in ways if way]
+    if not found:
+        return dict(status="limit", limit=PATH_NOTES) if None in ways else dict(status="none")
+    way = min(found, key=lambda way: (len(way), [age(k) for k in way]))
+    if way[0] != start:
+        way.reverse()
+    steps = [{a, b} for a, b in zip(way, way[1:])]
+    links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
+    return dict(status="found",
+                notes=[dict(id=k, project=rows[k]["project"], **brain.glimpse(rows[k])) for k in way],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in links])
+
+
+def way_between(rows, first, last, age):
+    """Return the IDs from first to last, [] when no links join them, or None when the limit stopped the search."""
+    beside = {}
+    for key, row in rows.items():
+        for e in row["links"]:
+            if e["target"] in rows and e["target"] != key:
+                beside.setdefault(key, set()).add(e["target"])
+                beside.setdefault(e["target"], set()).add(key)
+    came, queue = {first: None}, [first]
+    for key in queue:
+        for other in sorted(beside.get(key, ()), key=age):
+            if other in came:
+                continue
+            if other != last and len(came) >= PATH_NOTES:
+                return None
+            came[other] = key
+            if other == last:
+                way = [last]
+                while came[way[-1]]:
+                    way.append(came[way[-1]])
+                return way[::-1]
+            queue.append(other)
+    return []
+
+
+def linked_on(row, target, type):
+    change = brain.made(row, target, type)
+    return change["at"] if change else None
 
 
 def seen(row, expected):
@@ -498,6 +579,12 @@ def as_seen(action):
         with store.checked(check if "seen" in data else None):
             return action(data)
     return run
+
+
+def confirmed_delete(data, delete):
+    """Return a preview instead, with applied false, while other notes depend on this one and the user has not agreed."""
+    preview, done = organize.deleting([data["id"]], data.get("agreed"), lambda: delete(data["id"]))
+    return preview or done
 
 
 # {key: (the request, the text that was refused), both as a hash}. In memory only, and each key works once.
@@ -658,27 +745,36 @@ def refused_names(waiting):
     return found
 
 
-def capturing():
-    """Return for each client that is used here whether its settings hold the hook that captures: on, off or unknown.
+def hook_state(client, event="end"):
+    """Return whether the settings of a client hold the hook for this event: on, off, unknown, or None when nobody uses the client here.
 
     Nothing else of these files leaves here, because they can hold keys.
     """
-    def state(client):
-        file = hook.capture_file(client)
-        try:
-            # Without its folder nobody uses this client here. OpenCode gets a file one folder deeper.
-            if not file.parents[client == "opencode"].is_dir():
-                return None
-            text = file.read_text("utf-8")
-            # The file of OpenCode is a program.
-            if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
-                return "unknown"
-        except FileNotFoundError:
-            return "off"
-        except (OSError, ValueError, RecursionError):
+    file = hook.capture_file(client)
+    try:
+        # Without its folder nobody uses this client here. OpenCode and Copilot get a file one folder deeper.
+        if not file.parents[client in ("opencode", "copilot")].is_dir():
+            return None
+        text = file.read_text("utf-8")
+        # The file of OpenCode is a program.
+        if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
             return "unknown"
-        return "on" if hook.capture_on(client) else "off"
-    return {name: found for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY and (found := state(client))}
+    except FileNotFoundError:
+        return "off"
+    except (OSError, ValueError, RecursionError):
+        return "unknown"
+    return "on" if hook.capture_on(client, event) else "off"
+
+
+def capturing():
+    """Return hook_state of the hook that captures for each client that can have it and is used here."""
+    return {name: found for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY and (found := hook_state(client))}
+
+
+def recall_preview(data):
+    """Return the exact text that automatic recall would send. Nothing is sent, changed or logged."""
+    client = known(data["client"], tuple(hook.CLIENTS))
+    return dict(hook.preview(client, os.path.expanduser(data["folder"].strip())), on=hook_state(client, "start") or "off")
 
 
 def captures(data=None):
@@ -843,6 +939,8 @@ ACTIONS = dict(
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
+    path=path,
+    path_ends=path_ends,
     save=by_hand(save),
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
@@ -865,11 +963,14 @@ ACTIONS = dict(
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=by_hand(annotate),
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
-    delete=lambda d: brain.delete_memory(d["id"]),
-    forget=as_seen(lambda d: brain.forget(d["id"])),
+    # It is no edit, so the page offers no undo.
+    manual_only=lambda d: dict(brain.set_manual_only(d["id"], d["on"] is True, d["seen"]), changed=False),
+    delete=lambda d: confirmed_delete(d, brain.delete_memory),
+    forget=as_seen(lambda d: confirmed_delete(d, brain.forget)),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),
+    recall_preview=recall_preview,
     set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
     undo=undo,
     resolve=by_hand(resolve),

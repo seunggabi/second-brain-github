@@ -31,6 +31,7 @@ import links
 import mail
 import notion
 import notion_pages
+import organize
 import obsidian
 import phone
 import portability
@@ -106,6 +107,10 @@ def build_parser(tools):
             else:
                 sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,
                                  **settings)
+        if tool.name in ("search_memories", "recall"):
+            sub.add_argument("--no-votes", dest="_plain", action="store_true", help="the order without your votes")
+        if tool.name in ("forget", "delete_memory"):
+            sub.add_argument("--seen", dest="_seen", help="delete although the notes that the preview with this value named depend on it")
         if tool.name == "delete_memory":
             sub.add_argument("--yes", dest="_yes", action="store_true",
                              help="confirm a permanent delete in the original format")
@@ -139,8 +144,9 @@ def build_parser(tools):
     sub.add_argument("id")
     sub.add_argument("verdict", choices=feedback.VOTES)
     sub.add_argument("--query", required=True, help="the query that showed it. Only its fingerprint is kept")
-    command("votes", "Review the votes. Add --json to export them.").add_argument(
-        "--reset", action="store_true", help="delete all votes")
+    sub = command("votes", "Review the votes. Add --json to export them.")
+    sub.add_argument("--reset", action="store_true", help="delete all votes")
+    sub.add_argument("--yes", dest="_yes", action="store_true", help="confirm the delete")
     command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
         "query")
     sub = command("chats", "List and save threads of a ChatGPT or Claude export file. Writes only with --apply.")
@@ -442,7 +448,24 @@ def import_from_address(arguments):
     return calendar_import.import_calendar(**dict(arguments, apply=True), data=data)
 
 
-def run(name, arguments, confirmed):
+def delete_shown(name, arguments, seen):
+    """Delete a note only after the user saw what depends on it. The tools of the AI client do not come here."""
+    key = arguments.get("id", arguments.get("memory_id"))
+    while True:
+        preview, done = organize.deleting([key], seen, lambda: call(name, arguments))
+        if not preview:
+            return done
+        seen = preview.pop("seen")
+        del preview["applied"]
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            why = "other notes depend on this one" if preview["count"] else "this note changed since it was shown"
+            raise ConfirmationRequired(f"Nothing was deleted, because {why}.\n{render(preview)}\n"
+                                       f"Pass --seen {seen} to delete it anyway.")
+        if not agreed(preview, "Delete it anyway?" if preview["count"] else "It changed since it was shown. Delete it?"):
+            return dict(status="Nothing was deleted.")
+
+
+def run(name, arguments, confirmed, seen=None):
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":
@@ -463,6 +486,8 @@ def run(name, arguments, confirmed):
         return action(**arguments)
     if name == "compare_models":
         return compare.compare(**arguments)
+    if name == "votes" and arguments["reset"] and not confirmed:
+        raise ConfirmationRequired("This deletes all votes on this computer. Pass --yes to delete them.")
     if name in ("vote", "votes", "vote_preview"):
         return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
     if name == "chats":
@@ -507,6 +532,8 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
+    if name in ("forget", "delete_memory"):
+        return delete_shown(name, arguments, seen)
     if name not in ("settle_held", "proposed_links", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "calendar_import", "import", "rollback", "obsidian", "notion"):
         return call(name, arguments)
     if name == "calendar_import":
@@ -630,7 +657,8 @@ def main(argv=None):
     Parser.as_json = "--json" in argv
     arguments = vars(parser.parse_args(argv))
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
-    confirmed = arguments.pop("_yes", False)
+    confirmed, seen = arguments.pop("_yes", False), arguments.pop("_seen", None)
+    plain = feedback.PLAIN.set(arguments.pop("_plain", False))
     try:
         if name in ("profile", "profile_add"):
             found = profiles.show() if name == "profile" else profiles.add(**arguments)
@@ -646,7 +674,7 @@ def main(argv=None):
         if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
-        result = run(name, arguments, confirmed)
+        result = run(name, arguments, confirmed, seen)
         print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
         wait_for_download()
     except ConfirmationRequired as error:
@@ -667,6 +695,8 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
+    finally:
+        feedback.PLAIN.reset(plain)
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
     return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (

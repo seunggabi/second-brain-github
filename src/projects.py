@@ -93,17 +93,33 @@ def empty(project, apply=False, seen=None):
     if first.format == 1:
         raise ValueError(f"The original format has no trash. {store.MIGRATE_HINT}")
     name = exact(first, project)
-    rows = {k: r for k, r in first.entries.items() if r["project"] == name and not r.get("deleted_at") and brain.PROFILE not in r["tags"]}
-    # The history does not hold an approval, so no undo brings one back.
-    standing = [k for k, r in rows.items() if store.in_force(r)]
-    rows = {k: r for k, r in rows.items() if k not in standing}
-    report = dict(project=name, count=len(rows), held=sum(map(digest.is_held, rows.values())), standing=len(standing), applied=False,
-                  seen=hashlib.sha256(" ".join(sorted(rows)).encode()).hexdigest())
-    if not apply or seen != report["seen"]:
+
+    def chosen(snapshot):
+        rows = {k: r for k, r in snapshot.entries.items() if r["project"] == name and not r.get("deleted_at") and brain.PROFILE not in r["tags"]}
+        # The history does not hold an approval, so no undo brings one back.
+        standing = [k for k, r in rows.items() if store.in_force(r)]
+        rows = {k: r for k, r in rows.items() if k not in standing}
+        found = organize.dependents(snapshot, rows)
+        mark = found.pop("seen")
+        # With dependents, of the revisions of both, so that a change of either asks again. Without, of the chosen notes.
+        return rows, len(standing), found, mark if found["count"] else hashlib.sha256(" ".join(sorted(rows)).encode()).hexdigest()
+
+    rows, standing, found, mark = chosen(first)
+    report = dict(project=name, count=len(rows), held=sum(map(digest.is_held, rows.values())), standing=standing, applied=False,
+                  dependents=found, seen=mark)
+    if not apply or seen != mark:
         return report
     stamp, left, back, planned = store.now(), list(rows), [], []
 
+    asked = []
+
     def change(snapshot):
+        # Only the first commit asks: the later ones find fewer notes by design.
+        now = None if back else chosen(snapshot)
+        # Without dependents, a note that changed only stays behind, as below.
+        if now and now[3] != mark and (found["count"] or now[2]["count"]):
+            asked[:] = [True]
+            return [], {}
         # Only what the user was asked about. One that somebody changed or moved in the meantime stays.
         changed = {}
         for key in left:
@@ -131,6 +147,8 @@ def empty(project, apply=False, seen=None):
                 if not back:
                     raise
                 return dict(report, applied=True, count=len(back), undo=back, stopped=str(error))
+        if asked:
+            return empty(project)
         if not moved:
             break
         back += moved

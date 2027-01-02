@@ -37,8 +37,8 @@ class SettingsTest(HistoryCase):
 
     def test_every_setting_is_read_changed_and_set_back(self):
         wanted = dict(auto_link_confidence=80, trash_days=30, versions_kept=20, review_large_changes=True, review_captures=True, include_others=True,
-                      phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"],
-                      search_least_meaning=40, search_least_letters=60, set_clear_dates=True,
+                      phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"], recall_budgets=["claude:1500", "codex:800"],
+                      search_least_meaning=40, search_least_letters=60, set_clear_dates=True, rank_by_votes=True,
                       snippet_length=400, old_note_days=180, decision_review_days=60, trigger_least_meaning=35, burst_notes=40)
         self.assertEqual(set(wanted), set(preferences.TABLE))
         for name, value in wanted.items():

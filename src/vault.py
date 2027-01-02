@@ -16,7 +16,7 @@ from search_text import fold
 MANIFEST = "export.json"
 # As JSON values, which YAML reads too. history, approved and the trash have no place in a file that people edit.
 FIELDS = ("id", "project", "tags", "status", "created_at", "source", "task", "due", "due_time", "repeat", "valid_from",
-          "valid_until", "snoozed_until", "from_others", "source_checksum")
+          "valid_until", "snoozed_until", "from_others", "manual_only", "source_checksum")
 LISTS = ("tags", "links")
 FOOTER = "<!-- second-brain links -->"
 RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)( *\..*)?$", re.IGNORECASE)
@@ -139,8 +139,7 @@ def read(text):
     # A project called 2026 loses its quotes in some editors.
     fields = {k: v if k in LISTS or isinstance(v, str) else json.dumps(v) for k, v in fields.items()}
     # Kept as it was read: only the boolean true passes the import checks.
-    if "from_others" in fields:
-        fields["from_others"] = found["from_others"]
+    fields |= {k: found[k] for k in ("from_others", "manual_only") if k in fields}
     if not re.fullmatch(r"[0-9a-f]{32}", fields.get("id", "")) or not fields.get("project") or any(
             not isinstance(found.get(k, []), list) or not all(isinstance(v, (str, int)) for v in found.get(k, [])) for k in LISTS):
         raise ValueError("the front matter of this exported note is damaged")

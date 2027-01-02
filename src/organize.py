@@ -1,4 +1,5 @@
 """Find notes with filters, and change many notes at once after a preview."""
+import hashlib
 import re
 from dataclasses import replace
 from difflib import get_close_matches
@@ -209,6 +210,78 @@ def permitted(snapshot):
     """Return the notes that a bulk change may show."""
     hidden = left_out(snapshot)
     return {r["id"]: r for r in brain.live(snapshot) if not hidden & set(brain.projects_of(r))}
+
+
+def dependents(snapshot, keys):
+    """Return what depends on these notes, for the person who is about to move them to the trash. Reads only.
+
+    Held notes, notes in the trash and left-out projects are never named or counted. seen stands for the revisions
+    of the chosen notes and of their dependents.
+    """
+    gone = {k for k in keys if k in snapshot.entries and not snapshot.entries[k].get("deleted_at")}
+    hidden, found, marks = None, dict(digests=[], tasks=[], links=[]), []
+    for row in brain.stored(snapshot):
+        types = {e["type"] for e in row["links"] if e["target"] in gone}
+        if not types or row["id"] in gone:
+            continue
+        # Read only now, so that a broken hooks.json does not stop the delete of a note that nothing depends on.
+        hidden = left_out(snapshot) if hidden is None else hidden
+        if hidden & set(brain.projects_of(row)):
+            continue
+        if "drawn_from" in types and digests.is_digest(row):
+            # One that has lost a source already cannot become more invalid.
+            if row["status"] == "deprecated" or digests.sources_gone(digests.source_changes(snapshot, row)):
+                continue
+            group = "digests"
+        elif "depends_on" in types and row.get("task") not in (None, "done") and row["status"] != "deprecated":
+            group = "tasks"
+        else:
+            group = "links"
+        found[group].append(dict(id=row["id"], title=title(row), project=row["project"], **store.mark(row)))
+        marks.append(f"{row['id']}:{row.get('revision')}")
+    own = [f"{k}:{snapshot.entries[k].get('revision')}" for k in gone]
+    digest = lambda parts: hashlib.sha256(" ".join(sorted(parts)).encode()).hexdigest()[:16]
+    # The first half stands for the chosen notes alone, so that a yes still counts when only the dependents are gone.
+    return dict(found, count=sum(map(len, found.values())), seen=f"{digest(own)}.{digest(marks + own)}")
+
+
+def deleting(keys, agreed, act):
+    """Run act, which moves these notes to the trash, unless other notes depend on them and the user has not agreed.
+
+    agreed: seen of the preview that the user said yes to. Returns (None, the result of act), or (a preview, None)
+    when nothing was deleted.
+    """
+    new = []
+
+    def look(snapshot):
+        found = dependents(snapshot, keys)
+        gone = [snapshot.entries[k] for k in keys if k in snapshot.entries and not snapshot.entries[k].get("deleted_at")]
+        changed = agreed and str(agreed).split(".")[0] != found["seen"].split(".")[0]
+        # A note that is gone already gets the answer that it always got.
+        if gone and found["seen"] != agreed and (found["count"] or changed):
+            # Names the note in the question. Not the text of a held note, or of a digest that may repeat a deleted one.
+            named = len(keys) == 1 and not digests.is_held(gone[0]) and not digests.text_withheld(snapshot, gone[0])
+            new[:] = [dict(found, applied=False, title=title(gone[0]) if named else "", **(store.mark(gone[0]) if named else {}))]
+        return new
+
+    if look(store.load()):
+        return new[0], None
+    before = store.CHECK.get()
+
+    def check(snapshot, rows):
+        refused = before(snapshot, rows) if before else None
+        if look(snapshot):
+            raise store.Conflict("This memory changed elsewhere.")
+        return refused
+
+    try:
+        with store.checked(check):
+            return None, act()
+    except Exception:
+        # A tool wraps the error.
+        if new:
+            return new[0], None
+        raise
 
 
 def check_target(name, snapshot):

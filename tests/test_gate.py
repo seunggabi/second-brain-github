@@ -52,7 +52,7 @@ SHOWS_HELD = {"get", "review_held"}
 # The functions that write. Each says in its call to store.mutate how its text comes in, or gets the strict rules.
 WRITERS = {
     "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "appended", "update", "undo", "move_project", "link",
-                 "unlink", "save_digest", "keep", "settle_held"},
+                 "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
@@ -195,7 +195,7 @@ class GateCase(test_digest.DigestCase):
         view = dict(id=k["plain"], expected=plain)
         return dict(
             load=dict(query="", mode="hybrid", tag="", project=""), model={}, check=dict(text="x", project="p", tags=[]), detail=dict(id=k["job"]),
-            graph=dict(id=k["job"], depth=2, project=False), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
+            graph=dict(id=k["job"], depth=2, project=False), path=dict(id=k["job"], to=k["theirs"]), path_ends=dict(id=k["job"], query="garden"), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
             settle_held=dict(id=k["held"], revision=1, how="reject"), edit=dict(view, text="new", project="p", tags=[], due="", status="active", task=None),
             append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures=dict(names=True), set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
@@ -209,6 +209,7 @@ class GateCase(test_digest.DigestCase):
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""), large_changes=dict(project=""), take_back=dict(key="0" * 32, apply=True),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
+            manual_only=dict(id=k["plain"], on=True, seen=1), recall_preview=dict(client="claude", folder="/none"),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1, commit="0" * 40),
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
             delete_project=dict(project="p", target="q", seen=projects.delete("p", "q")["seen"], apply=True), undelete_project=dict(undo=dict(project="p", target="q", notes={k["plain"]: dict(tags=[], drop=[], revision=1)}, added={}, marks=[], about=[], archived=False)),
@@ -490,7 +491,7 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "path", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))

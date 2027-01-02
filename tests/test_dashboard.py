@@ -873,6 +873,80 @@ class ActionTest(RepositoryTest):
         self.assertFalse(self.call("finish", id=key, occurrence="2026-01-01")["changed"])
         self.assertIn("daily, ", self.call("detail", id=key)["facts"]["repeat"])
 
+    def test_path(self):
+        saved = []
+        # The age of each note is set, so that the tie rule decides and not the random IDs.
+        for day, text in enumerate(("start", "x", "p", "q", "y", "end", "alone", "secret"), 1):
+            with patch.object(store, "now", return_value=f"2026-01-0{day}T00:00:00+00:00"):
+                saved.append(self.save(text, "a"))
+        start, x, p, q, y, end, alone, secret = saved
+        away = self.save("away", "b")
+        # Two ways of three links, and a cycle through both. The older first step is not on the older last step.
+        for source, target, kind in ((start, p, "follows"), (p, q, "follows"), (q, end, "follows"), (start, x, "caused_by"),
+                                     (x, y, "relates_to"), (end, y, "follows")):
+            brain.link(source, target, kind)
+        path = lambda to, code=200: self.call("path", code, id=start, to=to)
+        ids = lambda found: [n["id"] for n in found["notes"]]
+        shown = path(end)
+        self.assertEqual((shown["status"], ids(shown)), ("found", [start, x, y, end]))
+        self.assertEqual(sorted((l["source"], l["target"], l["type"]) for l in shown["links"]),
+                         sorted([(start, x, "caused_by"), (x, y, "relates_to"), (end, y, "follows")]))
+        # Chosen from the other end it is the same path, and the direction of each link stays.
+        back = self.call("path", id=end, to=start)
+        self.assertEqual((ids(back), back["links"]), ([end, y, x, start], shown["links"]))
+        self.assertEqual(path(alone), dict(status="none"))
+        # Shortcuts through a trashed note, a summary that recall leaves out, an excluded project and another project.
+        summary = brain._save("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
+        closed = self.save("closed", "a")
+        self.save("the other project exists", "private")
+        import organize
+        organize.bulk_edit([closed], add_projects=["private"], apply=True)
+        excluded.configure(exclude="private")
+        self.addCleanup(excluded.configure, include="private")
+        for hidden in (secret, summary, closed, away):
+            for source, target in ((start, hidden), (hidden, end), (hidden, alone)):
+                brain.link(source, target, "relates_to")
+        brain.forget(secret)
+        brain.set_status(summary, "draft")
+        self.assertEqual(path(end), shown)
+        self.assertEqual(path(alone), dict(status="none"))
+        for key in (secret, summary, closed, away):
+            for answer in (path(key, 400), self.call("path", 410 if key == secret else 400, id=key, to=end)):
+                self.assertNotIn(key, json.dumps(answer))
+        path(start, 400)
+        # In two projects: a path inside any shared one, the same from both ends.
+        here, there = self.save("here", "c"), self.save("there", "c")
+        both = self.save("both", "d")
+        brain.link(here, both, "follows")
+        brain.link(both, there, "follows")
+        organize.bulk_edit([both, there], add_projects=["c", "d"], apply=True)
+        across = self.call("path", id=here, to=both)
+        self.assertEqual(ids(across), [here, both])
+        self.assertEqual(ids(self.call("path", id=both, to=here)), [both, here])
+        self.assertEqual(ids(self.call("path", id=there, to=both)), [there, both])
+        # A shared project that is excluded answers like no shared project.
+        unshared = self.call("path", 400, id=here, to=start)
+        one, two = self.save("one", "e"), self.save("two", "f")
+        self.save("the shared project exists", "g")
+        organize.bulk_edit([one, two], add_projects=["g"], apply=True)
+        brain.link(one, two, "follows")
+        self.assertEqual(ids(self.call("path", id=one, to=two)), [one, two])
+        excluded.configure(exclude="g")
+        self.addCleanup(excluded.configure, include="g")
+        self.assertEqual(self.call("path", 400, id=one, to=two), unshared)
+        # The search for the other end names nothing that is only in an excluded project.
+        self.save("shared words", "roads")
+        opened, only = self.save("opened", "roads"), self.save("shared words, only there", "lanes")
+        organize.bulk_edit([opened], add_projects=["lanes"], apply=True)
+        ends = lambda: {n["id"] for n in self.call("path_ends", id=opened, query="shared words")["rows"]}
+        self.assertIn(only, ends())
+        excluded.configure(exclude="lanes")
+        self.addCleanup(excluded.configure, include="lanes")
+        self.assertEqual(ends(), set())
+        with patch.object(dashboard, "PATH_NOTES", 2):
+            self.assertEqual(path(end), dict(status="limit", limit=2))
+            self.assertEqual(ids(path(x)), [start, x])
+
     def test_graph(self):
         a, b, c, d, far = (self.save(t, p) for t, p in (("start", "a"), ("second", "a"), ("third", "b"), ("gone", "a"), ("far", "a")))
         for source, target, kind in ((a, b, "caused_by"), (b, a, "caused_by"), (a, b, "relates_to"), (b, c, "follows"), (c, a, "follows"),
@@ -932,7 +1006,7 @@ class ActionTest(RepositoryTest):
             if text.endswith(" confirmed"):
                 brain.set_status(key, "active")
                 self.assertIn(key, [n["id"] for n in self.call("ask", question="roof", project="a")["evidence"]])
-        self.call("forget", id=source)
+        self.call("forget", id=source, agreed=self.call("forget", id=source)["seen"])
         found = self.call("ask", question=" roof ", project="a")
         self.assertEqual(([n["id"] for n in found["evidence"]], found["mode"], found["more"]), ([roof], "keyword", 0))
         self.assertEqual((found["evidence"][0]["snippet"], found["evidence"][0]["reason"]), ("The roof was repaired in May", "words as typed"))

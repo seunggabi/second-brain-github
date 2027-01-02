@@ -736,6 +736,8 @@ REMOTE = contextvars.ContextVar("remote", default=None)
 ANY = ("",)
 # For owns too. No tag begins like this.
 SHARED = "shared:"
+# The same for the choice of the user to keep a note out of automatic recall.
+MANUAL = "manual:"
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
@@ -768,7 +770,7 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     Any other one a caller can neither add nor remove.
     """
     writer = writer or WRITER.get()
-    row = keep_shared(row, before, owns)
+    row = keep_fixed(keep_fixed(row, before, owns, "shared", SHARED), before, owns, "manual_only", MANUAL)
     # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
     if REMOTE.get() and any("standing" in r.get("tags", ()) for r in (row, before or {})):
         raise ValueError("A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.")
@@ -848,12 +850,15 @@ def keep_mark(row, before, snapshot, writer):
     return row
 
 
-def keep_shared(row, before, owns):
-    """Keep where a note was shared, whatever a change or a file says about it. Only share.set_mark writes it."""
-    known = (before or {}).get("shared")
-    if SHARED in owns or row.get("shared") == known:
+def keep_fixed(row, before, owns, name, owner):
+    """Keep where a note was shared and whether it is manual only, whatever a change says about it.
+
+    Only share.set_mark and brain.set_manual_only write these. A file can bring a new note that is manual only.
+    """
+    known = (before or {}).get(name)
+    if owner in owns or row.get(name) == known or not before and owner == MANUAL:
         return row
-    return {**{k: v for k, v in row.items() if k != "shared"}, **(dict(shared=known) if known else {})}
+    return {**{k: v for k, v in row.items() if k != name}, **({name: known} if known else {})}
 
 
 def keep_reach(row, before, writer):
@@ -1113,15 +1118,19 @@ def versions_kept():
     return found if type(found) is int and FEWEST_VERSIONS <= found <= VERSIONS_KEPT else VERSIONS_KEPT
 
 
+# What the history of a note does not hold.
+BESIDE = ("history", "id", "approved", "shared", "manual_only")
+
+
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
     # A note that an older version kept has the mark only in its history. An undo may be taking that back.
     if action != "undo" and digest.kept_as_it_is(entry):
         entry = {**entry, "kept_as": digest.text_mark(entry["text"])}
     # The approval stays out of history, so no undo in any version can bring it back.
-    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved", "shared")}
-    # Only share.py writes where a note was shared, and no undo takes that back.
-    fields.pop("shared", None)
+    before = {k: v for k, v in entry.items() if k not in BESIDE}
+    # Only share.py writes where a note was shared, and only set_manual_only what stays out of automatic recall. No undo takes either back.
+    fields = {k: v for k, v in fields.items() if k not in ("shared", "manual_only")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
     if row.get("kept_as") and row["kept_as"] != digest.text_mark(row["text"]):
@@ -1296,6 +1305,9 @@ def left_out(snapshot, row):
         return "in the trash"
     if from_others(row):
         return "written by someone else"
+    # A digest that was written from such a note repeats it.
+    if digest.manual_only(snapshot, row):
+        return "manual only"
     # A digest with an edited source is still readable, so leaving it out would look like a lost note.
     if digest.is_proposal(row) or digest.text_withheld(snapshot, row) or digest.is_held(row):
         return "a digest or note that waits for review"
@@ -1340,6 +1352,7 @@ def restore(apply):
     out = dict(memories=len(kept), trashed_left_out=counted.count("in the trash"),
                digests_left_out=counted.count("a digest or note that waits for review"),
                from_others_left_out=counted.count("written by someone else"),
+               **(dict(manual_only_left_out=n) if (n := counted.count("manual only")) else {}),
                deprecated_active_again=sum(r["status"] == "deprecated" for r in kept),
                **(dict(written_later=sum(r["id"] not in before for r in kept), changed_later=len(changed)) if before else {}),
                left_out=reasons, loses=loses, backup=backup)

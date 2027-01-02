@@ -490,13 +490,15 @@ FROM_OTHERS = store.FROM_OTHERS
 
 def view(row):
     # part is for the server: search_memories has a fixed result.
-    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as", "shared") and v not in ([], None)}
+    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as", "shared", "manual_only") and v not in ([], None)}
     # A time without a day, or one that cannot be read, counts as none.
     out.pop("due_time", None)
     if at := tasks.due_at(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    if row.get("manual_only") and store.WRITER.get() == store.USER:
+        out["manual_only"] = True
     return out
 
 
@@ -977,7 +979,9 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
     # An empty list would read as "no such memory", although meaning was never compared.
     if not found and rows and used != mode:
         raise ValueError(NOTHING_FOUND + (model_help() or MODEL_WAIT))
-    return [view(tasks.current(r)) for r in found[:limit]]
+    import feedback
+
+    return [view(tasks.current(r)) for r in feedback.ranked(query, found[:limit])]
 
 
 @server.tool()
@@ -1137,6 +1141,23 @@ def set_status(id: str, status: Literal["active", "canonical", "draft", "depreca
     still_deprecated in the result: memories that this one had replaced and that stay out of recall too. Tell the user.
     """
     return edit(id, "status", "Set memory status", reason=reason, status=status)
+
+
+def set_manual_only(id, on, expected_revision):
+    """Keep one note out of automatic recall, or let it in again. Only the user does this, and explicit searches still find the note.
+
+    It is no edit: the revision and the history stay, so no undo meets it.
+    """
+    if store.WRITER.get() != store.USER:
+        raise ValueError("Only the user can change settings, in the dashboard or on the command line.")
+
+    def change(snapshot):
+        row = pick(snapshot, id)
+        if row["revision"] != expected_revision:
+            raise store.Conflict("This memory changed elsewhere.")
+        new = {**{k: v for k, v in row.items() if k != "manual_only"}, **(dict(manual_only=True) if on else {})}
+        return dict(id=id, manual_only=on), {id: new} if new != row else {}
+    return store.mutate(change, "Set automatic recall", owns=(store.MANUAL,))
 
 
 @server.tool()
@@ -1343,9 +1364,15 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
+    top = ranked[:topK]
+    # Notes of the days that a question names stay first.
+    if not period:
+        import feedback
+
+        top = feedback.ranked(query, top)
     numbers = choices.numbers()
     size, least = snippet_length(numbers), least_needed()
-    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size, least)) for i, r in enumerate(ranked[:topK])]
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size, least)) for i, r in enumerate(top)]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):

@@ -261,6 +261,27 @@ class CheckedTest(ProposalTest):
                     proposals.merge(proposals.again(1)["proposal"]["number"])
                 self.assertEqual([digest.is_held(self.row(k)) for k in keys], [True, False])
 
+    def test_an_open_proposal_does_not_take_back_what_is_manual_only(self):
+        for way in ("pick", "again", "merge"):
+            for on in (True, False):
+                with self.subTest(way, on=on):
+                    self.github.refs, self.github.pulls = {}, []
+                    keys = self.notes(*(f"{t} {way} {on}" for t in ("one", "two")))
+                    if not on:
+                        brain.set_manual_only(keys[0], True, 1)
+                    self.tag(keys)
+                    brain.set_manual_only(keys[0], on, 1)
+                    if way == "pick":
+                        proposals.pick(1, keys, apply=True)
+                    elif way == "again":
+                        proposals.merge(proposals.again(1)["proposal"]["number"])
+                    else:
+                        with contextlib.suppress(ValueError, RuntimeError):
+                            proposals.merge(1)
+                    self.assertEqual([self.row(k).get("manual_only") for k in keys], [on or None, None])
+                    if way != "merge":
+                        self.assertIn("new", self.row(keys[0])["tags"])
+
     def test_orders_put_on_the_branch_later_wait(self):
         """Somebody with write access can change the branch. Neither way of the program takes that text into use."""
         for way, change in (("pick", dict(text=self.ORDER)), ("again", dict(text=self.ORDER)), ("pick", dict(tags=["new", self.ORDER])), ("again", dict(tags=["new", self.ORDER]))):
