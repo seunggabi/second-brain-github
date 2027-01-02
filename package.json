@@ -63,6 +63,7 @@
     "CHANGELOG.md",
     "src/privacy.py",
     "src/profiles.py",
+    "src/share.py",
     "src/sources.py",
     "src/reminders.py",
     "src/push.py",

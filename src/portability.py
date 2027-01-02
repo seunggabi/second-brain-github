@@ -110,7 +110,7 @@ REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, te
 OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, source_checksum=is_text,
                 from_others=lambda v: v is True, kept_as=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[a-z]{24}", v)), task=lambda v: v in brain.TASKS,
                 due=is_day, due_time=lambda v: brain.tasks.is_clock(v), repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
-                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)))
+                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)), shared=lambda v: isinstance(v, list))
 
 
 def problem(row, rules):
@@ -233,7 +233,7 @@ def unapproved(note):
     Nor can it mark a note as one that the user keeps, unless its history says so by itself.
     """
     def drop(state):
-        return {k: v for k, v in state.items() if k not in ("approved", "kept_as")}
+        return {k: v for k, v in state.items() if k not in ("approved", "kept_as", "shared")}
     out = dict(drop(note), history=[dict(h, before=drop(h["before"])) for h in note["history"]])
     if "kept_as" in note and digest.kept_as_it_is(out):
         out["kept_as"] = digest.text_mark(out["text"])

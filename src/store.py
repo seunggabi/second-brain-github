@@ -1058,7 +1058,9 @@ def revise(entry, action, **fields):
     if action != "undo" and digest.kept_as_it_is(entry):
         entry = {**entry, "kept_as": digest.text_mark(entry["text"])}
     # The approval stays out of history, so no undo in any version can bring it back.
-    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
+    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved", "shared")}
+    # Only share.py writes where a note was shared, and no undo takes that back.
+    fields.pop("shared", None)
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
     if row.get("kept_as") and row["kept_as"] != digest.text_mark(row["text"]):
