@@ -86,7 +86,7 @@ def notify(body):
                         "-e", "display notification (item 1 of argv) with title (item 2 of argv)",
                         "-e", "end run", "--", body, TITLE], **options)
     elif sys.platform == "win32":
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL],
+        subprocess.run([store.program("powershell"), "-NoProfile", "-NonInteractive", "-Command", POWERSHELL],
                        env=dict(os.environ, REMINDER_TITLE=TITLE, REMINDER_BODY=body),
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options)
     else:

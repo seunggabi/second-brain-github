@@ -148,7 +148,7 @@ def restic(*arguments, output=subprocess.PIPE):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_", "GITHUB_"))}
     try:
         # Without a lock nothing is written to the repository. Without input it cannot wait for a typed password.
-        result = subprocess.run(["restic", "--no-lock", "--quiet", *arguments], stdin=subprocess.DEVNULL, stdout=output,
+        result = subprocess.run([store.program("restic"), "--no-lock", "--quiet", *arguments], stdin=subprocess.DEVNULL, stdout=output,
                                 stderr=subprocess.PIPE, env=env)
     except FileNotFoundError:
         raise ValueError("restic is not installed. Install it, or run the drill on an export file.") from None

@@ -8,7 +8,7 @@ spec = importlib.util.spec_from_file_location("check_package", Path(__file__).re
 check_package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_package)
 
-FILES = {name: b"/Users/YOU/notes" for name in check_package.REQUIRED | {"src/brain.py", "lib/cli.js", "bin/run.js"}}
+FILES = {name: b"/Users/YOU/notes" for name in check_package.REQUIRED | {"src/brain.py", "src/push_seal.cjs", "src/push_worker.js", "lib/cli.js", "bin/run.js"}}
 
 
 class ReleaseCheckTest(unittest.TestCase):

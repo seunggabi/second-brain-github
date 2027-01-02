@@ -130,6 +130,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
 - Setup from a copy of the repository for Claude Code, Codex, Cursor and Claude Desktop (macOS), with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
+- Unsigned test archives for macOS and Windows with a start file to double-click, built by `node scripts/build_test_archives.js`. They are for tests only and are not releases. Setup can now start on Windows for these tests; Windows is still not supported.
 - Opt-in session hooks that recall notes when a session starts and save a short draft when it ends.
 - Opt-in desktop reminders for notes that are due.
 - Obsidian import from a local vault, with a preview and a way back.
