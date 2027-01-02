@@ -46,6 +46,60 @@ class LocalCopyTest(HistoryCase):
         self.assertTrue(self.off()["applied"])
         self.assertEqual(self.holding(), [])
 
+    def answer(self, key):
+        operation = operations.Operation(key, "append", {})
+        operation.tries = {}
+        operation.write(dict(texts=[WORD], data=None))
+
+    def test_answers_and_vectors_go_without_a_copy_beside_them(self):
+        self.vectors()
+        self.answer("one")
+        self.copy.unlink()
+        self.assertEqual(len(self.holding()), 2)
+        self.off()
+        self.assertEqual(self.holding(), [])
+
+    def test_a_file_that_stays_is_an_error_until_a_later_try_deletes_it(self):
+        self.vectors()
+        self.answer("one")
+        real = Path.unlink
+
+        def refused(path, **given):
+            if path.suffix in (".vectors", ".operations"):
+                raise PermissionError(13, "no")
+            return real(path, **given)
+        with patch.object(Path, "unlink", refused):
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, "still in the cache folder"):
+                    self.off()
+        self.assertEqual(len(self.holding()), 2)
+        self.off()
+        self.assertEqual(self.holding(), [])
+
+    def test_a_half_written_file_and_another_repository_are_named(self):
+        self.answer("one")
+        for name, data in (("tmpabcdefgh", self.copy.read_bytes()[:80]), ("tmpabcdefgi", operations.path().read_bytes()), ("user__other.json", self.copy.read_bytes())):
+            file = self.copy.with_name(name)
+            file.write_bytes(data)
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "still in the cache folder"):
+                self.off()
+            file.unlink()
+        self.off()
+
+    def test_no_older_answer_stays_and_none_is_written_back(self):
+        self.answer("one")
+        before = operations.path().read_bytes()
+        self.off()
+        operations.path().write_bytes(before)
+        self.answer("two")
+        self.assertEqual(self.holding(), [])
+        # It is turned off just after the answer looked whether it may be written.
+        local_copy.switch(True)
+        with patch.object(local_copy, "on", side_effect=[True, False]):
+            self.answer("three")
+        self.assertEqual(self.holding(), [])
+        self.assertEqual(len(operations.records(operations.path())), 3)
+
     def test_nothing_comes_back_and_everything_works(self):
         self.off()
         for _ in range(2):

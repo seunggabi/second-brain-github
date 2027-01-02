@@ -223,8 +223,11 @@ class Operation:
 
         with store.locked(file):
             kept = {k: v for k, v in records(file).items() if k != self.key}
-            # The answer holds text of notes. Without it a repeated request is refused instead of answered.
-            result = result if local_copy.on() else None
             kept[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
                                   resumes=self.resumes, head=self.head, edit=self.edit)
-            hook.replace(file, json.dumps(newest(kept)))
+            # An answer holds text of notes. Without it a repeated request is refused instead of answered.
+            plain = {k: dict(v, result=None) for k, v in kept.items()}
+            hook.replace(file, json.dumps(newest(kept if local_copy.on() else plain)))
+            # The user can have turned the copy off while this was written, after its deletion passed.
+            if not local_copy.on():
+                hook.replace(file, json.dumps(newest(plain)))

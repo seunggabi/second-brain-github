@@ -362,9 +362,12 @@ Your notes and the vectors of their text lie in the cache folder so that each st
 
 - Every start takes longer and uses more of the hourly GitHub allowance. With many notes a session hook can run out of time and recall nothing.
 - The stored answers of repeated requests go too. A request that is sent again with the same operation ID is then refused instead of answered.
-- It counts for the repository and the [profile](#profiles-for-several-accounts) that is in use. Turn it off in each one. Copies of other repositories stay, see `disk`.
+- It counts for the repository and the [profile](#profiles-for-several-accounts) that is in use. Turn it off in each one. When the cache folder still holds a copy of another repository, or a file that could not be deleted, the command says so and ends with an error. Nothing new is written then either.
 - When `local-copy.json` cannot be read, nothing is written.
-- It does not cover the rest of `~/.second-brain-github` and the cache folder: captured sessions that wait, [unsent notes](#notes-that-could-not-be-sent), records to undo an import or a project change, exports, and the browser. Programs of an older version that still run write their copy again, so restart your AI clients. A deleted file can still be in a backup, a snapshot of the disk or the swap file. Full disk encryption, such as FileVault, BitLocker or LUKS, protects all of these when the computer is off.
+- It covers the copy of the notes, the vectors, the stored answers of repeated requests and half-written files of these.
+- It does not cover other files with text of notes or sessions: captured sessions that wait and what was typed in open ones (`hooks/`), [unsent notes](#notes-that-could-not-be-sent) (`outbox.json`, only with `keep_unsent`), the file that undoes an Obsidian import (`obsidian/` in the cache folder), exports and vaults that you write, and drafts in the browser. An import, a drill and the demo use a temporary folder that they delete at the end, so a killed one can leave it.
+- `hooks.log`, the records to undo a project change, votes and the records of activity and recalls hold no text of a note, but they can name IDs, projects, tags and folders.
+- Programs of an older version that still run write their copy again, so restart your AI clients. A deleted file can still be in a backup, a snapshot of the disk or the swap file. Full disk encryption, such as FileVault, BitLocker or LUKS, protects all of these when the computer is off.
 
 ## Contact details
 
