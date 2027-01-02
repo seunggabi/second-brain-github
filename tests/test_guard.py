@@ -260,6 +260,14 @@ class GuardTableTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertFalse(guard.name_only(f"{NAMES[0]}\n{text}"))
 
+    def test_a_jwt_with_a_very_long_first_part_is_no_name(self):
+        for size, dots, name in ((1999, True, False), (2001, True, False), (9000, True, False), (50, False, True)):
+            with self.subTest(size=size, dots=dots):
+                text = f"{NAMES[0]}\nmy_eyJ" + ("ab1" * size)[:size] + ".abcdefgh12.abcdefgh12" * dots
+                self.assertEqual(guard.JOINED["JWT"].search(text) is None, name)
+                if not name:
+                    self.assertFalse(guard.name_only(text))
+
     def test_a_long_text_is_judged_fast(self):
         """Also one in which a token could start at every sign."""
         for run in (f"{NAMES[0]} ", "_", "-", "/", "_eyJ", "_eyJaaaaaaaa", "_ghp_", "_a"):
