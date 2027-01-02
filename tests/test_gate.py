@@ -207,7 +207,8 @@ class GateCase(test_digest.DigestCase):
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
             delete_project=dict(project="p", target="q", seen=projects.delete("p", "q")["seen"], apply=True), undelete_project=dict(undo=dict(project="p", target="q", notes={k["plain"]: dict(tags=[], drop=[], revision=1)}, added={}, marks=[], about=[], archived=False)),
             core_capsule={}, project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
-            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
+            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"),
+            push=dict(endpoint=""), push_key={}, push_test=dict(endpoint="none"), push_off=dict(endpoint=""), push_on=dict(subscription={}, key=""))
 
     def tools(self):
         return {t.name: t.inputSchema for t in asyncio.run(brain.server.list_tools())}
@@ -368,7 +369,7 @@ class InTest(GateCase):
     def test_the_user_types_what_they_want_on_the_page_only_there(self):
         self.assertEqual(set(self.actions(self.library())), set(dashboard.ACTIONS))
         # Only /api and /import reach a note. The text of an import and of clip is by others, see above.
-        self.assertEqual({r.path for r in dashboard.app.routes}, {"/", "/clip", "/api", "/import"})
+        self.assertEqual({r.path for r in dashboard.app.routes}, {"/", "/clip", "/push.js", "/api", "/import"})
         found = set()
         for name in dashboard.ACTIONS:
             for field, value in self.actions(self.library())[name].items():
