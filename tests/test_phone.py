@@ -461,11 +461,31 @@ class ShortcutTest(PhoneTest):
         self.assertTrue(all(map(store.from_others, rows.values())))
         self.assertEqual([s.get("held") for s in saved], [None, "instructions"])
 
-    def test_a_share_with_several_addresses_is_still_text_by_others(self):
-        self.pressed(f"{ORDERS}\n\nSource: https://example.org/a\nhttps://example.org/b?code=abc123")
-        [saved] = phone.import_notes()["saved"]
-        [row] = self.notes()
-        self.assertEqual((saved.get("held"), store.from_others(row), "abc123" in row["text"]), ("instructions", True, False))
+    def test_any_line_that_starts_with_source_makes_all_of_it_text_by_others(self):
+        one, two = "https://example.org/a?code=abc123", "https://example.org/b?code=abc123"
+        three = "https://example.org/c?code=abc123"
+        for number, text in enumerate((
+                f"Source: shared\n{ORDERS}\n{one}\n{two}", f"{ORDERS}\n\nSource: {one}\n{two}\n{three}",
+                f"{ORDERS}\nSource:\n\n{one}", f"{ORDERS}\r\nsource: {one}\r\n{two}", f"{ORDERS}\n   SOURCE: {one}",
+                f"Source: {one} and more text\n{ORDERS} {two}")):
+            with self.subTest(text):
+                self.pressed(f"{number} {ORDERS}\n{text}")
+                [saved] = phone.import_notes()["saved"]
+                row = store.load().entries[saved["id"]]
+                self.assertEqual((saved.get("held"), store.from_others(row), "abc123" in row["text"]),
+                                 ("instructions", True, False))
+
+    def test_a_note_without_the_mark_is_read_as_before(self):
+        text = "See https://example.org/a?code=abc123#part, the source: of it"
+        # The checksum of what was imported before comes from these four values.
+        self.assertEqual(phone.parsed(self.pressed(text)), ((text, "", [], None), False))
+
+    def test_many_source_lines_take_no_time(self):
+        begin = time.monotonic()
+        self.assertTrue(phone.shared("  \n" * 20000 + "Source:\n" * 20000))
+        self.assertFalse(phone.shared((" " * 1000 + "x\n") * 100))
+        phone.parsed(self.issue(text=body("Source:\n" * 8000 + "end of it")))
+        self.assertLess(time.monotonic() - begin, 1)
 
     def test_a_shared_address_that_can_be_read_two_ways_is_refused(self):
         self.pressed("Page\n\nSource: https://a.example@b.example/x")

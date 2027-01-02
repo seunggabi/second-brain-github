@@ -19,7 +19,7 @@ Make three shortcuts. They differ only in how they get the text.
 
 | Shortcut | First actions |
 | --- | --- |
-| Share sheet (selected text or a page) | **Show in Share Sheet** on, input **Text**, **URLs**, **Safari web pages**; **Get URLs from Input**; **Text**: Shortcut Input, an empty line, `Source: ` and the URLs |
+| Share sheet (selected text or a page) | **Show in Share Sheet** on, input **Text**, **URLs**, **Safari web pages**; **Get URLs from Input**; **Text**: a first line `Source: shared`, then Shortcut Input, then the URLs on the next line |
 | Typed | **Ask for Input** (Text) |
 | Dictated | **Dictate Text** |
 
@@ -32,7 +32,7 @@ Then, in each of the three:
 
 Apple's [Shortcuts User Guide](https://support.apple.com/guide/shortcuts/welcome/ios) describes the share sheet in *Launch a shortcut from another app* and *Limit the input for a shortcut*, **Ask for Input** in *Use the Ask for Input action in a shortcut*, and **Open URL** in *Intro to URL schemes*. The input types **URLs** and **Safari web pages** and the names **Text**, **Dictate Text**, **Get URLs from Input**, **URL Encode**, **Count** and **Show Alert** were not checked there. The tests encode the text as this program does; how **URL Encode** treats `&`, `#`, `+` and `%` was not tried.
 
-Keep the last line `Source:` in the shortcut for the share sheet. A note that ends with a line starting with `Source:`, also one with addresses on the lines below it, is treated as text by others, and private fields and the part after `#` are removed from its addresses, as in the [web capture](cli.md#web-pages).
+Keep `Source: shared` as the first line in the shortcut for the share sheet. A note with any line that starts with `Source:`, also one that you typed, is treated as text by others and can wait for your review; private fields and the part after `#` are removed from all its addresses, as in the [web capture](cli.md#web-pages).
 
 ## Save, cancel, send twice
 

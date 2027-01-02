@@ -123,7 +123,7 @@ def shortcut():
         "Run phone_form --apply once, and sign in to github.com in Safari on the iPhone.",
         "In the Shortcuts app, make one shortcut for each way to get the text. Each then ends with the same actions.",
         "Share sheet: turn on Show in Share Sheet, accept Text, URLs and Safari web pages. Add Get URLs from Input, then "
-        "Text with: Shortcut Input, an empty line, Source: and the URLs.",
+        "Text with: a first line Source: shared, then Shortcut Input, then the URLs on the next line.",
         "Typed: Ask for Input, with the type Text.",
         "Dictated: Dictate Text.",
         "Then in each: URL Encode the text. Add Text with the address above, with the encoded text instead of TEXT.",
@@ -151,14 +151,8 @@ def by_others(issue, me):
 
 
 def shared(text):
-    """Tell whether the text ends as the shortcut for the share sheet ends it. Others wrote what is shared."""
-    for line in reversed(text.split("\n")):
-        if line.startswith("Source:"):
-            return True
-        # Several addresses can stand one a line below Source:.
-        if " " in line.strip():
-            break
-    return False
+    """Tell whether any line says that the text was shared, as the shortcut for the share sheet writes it. Others wrote it."""
+    return any(line.lstrip().lower().startswith("source:") for line in text.splitlines())
 
 
 def cleaned(found):
@@ -170,7 +164,7 @@ def cleaned(found):
 
 
 def parsed(issue):
-    """Return (text, project, tags, due date) as written, or refuse the issue."""
+    """Return (text, project, tags, due date) and whether the text was shared, or refuse the issue."""
     if not sync.encodable(issue["title"], issue["body"]):
         raise Refused("it holds half of a character, which cannot be saved.")
     # Stripped first: a pattern for the spaces at the end would try every one of them again and again.
@@ -185,7 +179,8 @@ def parsed(issue):
     if kinds := sorted({kind for value in (text, *given.values()) for kind in guard.find(value)}):
         raise Refused(f"this looks like it contains a {', '.join(kinds)}. Delete this issue, because GitHub keeps "
                       "earlier versions of its text.")
-    if shared(text):
+    marked = shared(text)
+    if marked:
         text = re.sub(r"https?://\S+", cleaned, text, flags=re.IGNORECASE)
     if len(text.encode()) > store.NOTE_LIMIT:
         raise Refused("the text is over 100 KB, the limit of one note.")
@@ -201,7 +196,7 @@ def parsed(issue):
         due = brain.day(given["due"], "Due date")
     except ValueError:
         raise Refused("the due date must be a real date such as 2026-01-31.") from None
-    return text, given["project"], tags, due
+    return (text, given["project"], tags, due), marked
 
 
 def known_project(snapshot, name):
@@ -221,9 +216,9 @@ def save(issue, others):
     """Save the note of an issue once, and return it. It counts as saved even if it was changed or deleted here since."""
     source = f"phone:{issue['fullDatabaseId']}"
     # The same ID on every computer. Two imports then cannot make two notes.
-    key, given = sync.digest(source)[:32], parsed(issue)
+    key, (given, marked) = sync.digest(source)[:32], parsed(issue)
     fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
-    others = others or shared(given[0])
+    others = others or marked
 
     def change(snapshot):
         try:
