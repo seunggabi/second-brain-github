@@ -68,6 +68,7 @@
     "src/push_seal.cjs",
     "src/push_worker.js",
     "src/search_text.py",
+    "src/sign_in.py",
     "src/store.py",
     "src/sync.py",
     "src/tasks.py",

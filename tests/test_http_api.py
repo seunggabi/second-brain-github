@@ -521,8 +521,8 @@ class ProcessTest(unittest.TestCase):
         self.env = dict(PATH=str(self.folder), HOME=str(self.folder), BRAIN_REPO="user/notes", HF_HUB_OFFLINE="1",
                         BRAIN_CACHE_DIR=str(self.folder / "cache"))
 
-    def start(self, port=0):
-        process = subprocess.Popen([sys.executable, "src/http_api.py", "--port", str(port)], env=self.env, text=True,
+    def start(self, port=0, *more):
+        process = subprocess.Popen([sys.executable, "src/http_api.py", "--port", str(port), *more], env=self.env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)

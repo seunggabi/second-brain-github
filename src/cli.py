@@ -210,6 +210,11 @@ def build_parser(tools):
     sub.add_argument("folder", help="a new or empty folder")
     sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
     command("profile", "Show the repository and account in use, and the profiles on this computer.")
+    sub = command("remote", "Allow a program on another computer, list what is allowed, or end it. See docs/remote.md.\n\n"
+                  "approve CODE asks at this terminal. sessions lists them. revoke ID ends one, and revoke --all ends every one.")
+    sub.add_argument("action", choices=["approve", "sessions", "revoke"])
+    sub.add_argument("target", nargs="?", default="", metavar="CODE or ID")
+    sub.add_argument("--all", action="store_true", dest="every", help="with revoke: end every session")
     sub = command("profile_add", "Create a profile with its own repository, account, local copy and settings.")
     sub.add_argument("name")
     sub.add_argument("repo", help="owner/repo")
@@ -386,6 +391,9 @@ def run(name, arguments, confirmed):
                 if off or activity.recalled(path) is None:
                     activity.save_recalled(path, None if off else {})
         return brain.most_recalled(**arguments)
+    if name == "remote":
+        import sign_in
+        return sign_in.command(**arguments)
     if name == "privacy_scan":
         return privacy.scan()
     if name in ("model_export", "model_check", "model_import"):
