@@ -1648,6 +1648,20 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "이 이슈의 기억을 업데이트할 수 없습니다. 저장된 적이 없거나, 휴지통에 있거나, 검토를 기다리거나, 제외된 기억입니다.",
   "The note or the issue changed since the preview. Run it again without --seen.": "미리보기 뒤에 기억이나 이슈가 바뀌었습니다. --seen 없이 다시 실행해 주세요.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "이 기억이 다른 곳에서 바뀌어 삭제하지 않았습니다. get으로 다시 읽고, 삭제하기 전에 사용자에게 다시 확인해 주세요.",
-  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요."
+  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요.",
+  "The record of returned notes is off. Turn it on with recalled --record on.": "보낸 기억의 기록이 꺼져 있습니다. recalled --record on으로 켜 주세요.",
+  "price must be 0 or more, for a million tokens.": "price는 토큰 100만 개의 가격이며 0 이상이어야 합니다.",
+  "Give the --session that you rate, as recalled --show history lists it.": "평가할 --session을 입력해 주세요. recalled --show history에 나옵니다.",
+  "There is no such session in the record.": "기록에 이 세션이 없습니다.",
+  "Enter the quotation, with at most 10,000 characters.": "인용문을 10,000자 이내로 입력해 주세요.",
+  "Use --correction with --problem outdated, and --apply only with both.": "--correction은 --problem outdated와 함께 쓰고, --apply는 둘 다 있을 때만 써 주세요.",
+  "Cite a note as ID:REVISION, as recalled --show history lists it.": "기억은 recalled --show history에 나오는 대로 ID:REVISION 형식으로 지정해 주세요.",
+  "This note cannot be shown now. It may be in the trash, deleted, held for review or left out.": "이 기억은 지금 볼 수 없습니다. 휴지통에 있거나, 삭제되었거나, 검토를 기다리거나, 제외된 기억일 수 있습니다.",
+  "This note is kept out of automatic recall, and a draft beside it would not be. Edit the note itself.": "이 기억은 자동으로 불러오지 않도록 설정되어 있지만, 따로 만든 초안은 그렇지 않습니다. 기억을 직접 수정해 주세요.",
+  "A memory with this text exists already. Nothing was changed.": "같은 내용의 기억이 이미 있습니다. 아무것도 바꾸지 않았습니다.",
+  "Use --record and --keep_days alone.": "--record와 --keep_days는 다른 옵션 없이 써 주세요.",
+  "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "--cite와 --quote는 함께 입력하고, 여기에는 --problem, --correction, --apply만 더할 수 있습니다.",
+  "Use --rate with --session, and nothing else with them.": "--rate는 --session과 함께 쓰고, 다른 옵션은 더하지 마세요.",
+  "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요."
  }
 }

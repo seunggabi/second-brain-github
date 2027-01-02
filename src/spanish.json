@@ -1648,6 +1648,20 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "La nota de esta incidencia no se puede actualizar: nunca se guardó, está en la papelera, espera revisión o está excluida.",
   "The note or the issue changed since the preview. Run it again without --seen.": "La nota o la incidencia cambió después de la vista previa. Ejecútalo de nuevo sin --seen.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "Esta nota cambió en otro lugar, así que no se eliminó. Léela de nuevo con get y vuelve a preguntar al usuario antes de eliminarla.",
-  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo."
+  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo.",
+  "The record of returned notes is off. Turn it on with recalled --record on.": "El registro de notas devueltas está desactivado. Actívalo con recalled --record on.",
+  "price must be 0 or more, for a million tokens.": "price debe ser 0 o más, por un millón de tokens.",
+  "Give the --session that you rate, as recalled --show history lists it.": "Indica la --session que valoras, tal como aparece en recalled --show history.",
+  "There is no such session in the record.": "No hay ninguna sesión así en el registro.",
+  "Enter the quotation, with at most 10,000 characters.": "Escribe la cita, con un máximo de 10.000 caracteres.",
+  "Use --correction with --problem outdated, and --apply only with both.": "Usa --correction con --problem outdated, y --apply solo con ambos.",
+  "Cite a note as ID:REVISION, as recalled --show history lists it.": "Cita una nota como ID:REVISION, tal como aparece en recalled --show history.",
+  "This note cannot be shown now. It may be in the trash, deleted, held for review or left out.": "Esta nota no se puede mostrar ahora. Puede estar en la papelera, eliminada, pendiente de revisión o excluida.",
+  "This note is kept out of automatic recall, and a draft beside it would not be. Edit the note itself.": "Esta nota queda fuera de la recuperación automática, pero un borrador aparte no lo estaría. Edita la propia nota.",
+  "A memory with this text exists already. Nothing was changed.": "Ya existe una nota con este texto. No se cambió nada.",
+  "Use --record and --keep_days alone.": "Usa --record y --keep_days sin otras opciones.",
+  "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "Indica --cite y --quote juntos, y con ellos solo --problem, --correction y --apply.",
+  "Use --rate with --session, and nothing else with them.": "Usa --rate con --session, sin ninguna otra opción.",
+  "Use --price with --show usage.": "Usa --price con --show usage."
  }
 }
