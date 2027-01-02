@@ -262,6 +262,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Times in the dashboard are short everywhere, without seconds and the time zone, also for a session to review. (#382)
 - In the Korean dashboard a particle is joined to the English word, number or value before it, such as "GitHub에". (#381)
 - A backup file that you choose in **Settings** before the first list of notes has come is read, and after an error the same file can be chosen again. (#397)
+- The notice of something that was saved keeps its **Undo** when the answer of an older refresh, saved search or question comes. (#400)
 
 ### Security
 

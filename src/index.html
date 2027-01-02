@@ -896,8 +896,11 @@ function said(result, text, back, open) {
   say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}), open)
 }
 
+// How many notices there were. What waits for an answer compares it, so that it does not replace a newer one and its Undo.
+let notices = 0
 /* open: the ID of a note that the message is about. */
 function say(text, undo, open) {
+  notices++
   const toast = $('toast'), home = $('detail').open ? $('detail') : document.body
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
   if (toast.parentNode !== home) home.append(toast)
@@ -942,12 +945,14 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
   if (pressed) pressed.disabled = true
   try {
     const note = await write('undo', {id, revision, expected})
-    if (unchanged && unchanged()) note.deleted_at ? close() : await view(id)
+    const here = unchanged && unchanged()
+    if (here && note.deleted_at) close()
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
+    if (here && !note.deleted_at) await view(id)
   } catch (error) {
     if (pressed) pressed.disabled = false
-    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
     say(failed('changed', error), !refusal(error) && (() => undo({id, revision:expected}, pressed, revision)))
+    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
   }
   await load()
   refocus()
@@ -1493,7 +1498,8 @@ function searches() {
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
     $('list').replaceChildren()
-    load().then(read => read && data.rows.length === 0 && goneProjects().length && say(goneProjects().map(goneText).join(' ')))
+    const before = notices
+    load().then(read => read && before === notices && data.rows.length === 0 && goneProjects().length && say(goneProjects().map(goneText).join(' ')))
   }
   const name = el('input', {required:true, maxLength:80, placeholder:'Name', aria:{label:'Name of this search'}})
   const save = el('form', {onsubmit:event => {
@@ -2163,17 +2169,17 @@ async function projectSummary(name, box) {
       do {
         if (done) { plan = done; again = 'Nothing was moved, because the project has other notes now. ' }
         if (!plan.count) return say('This project has no notes to move.')
-        if (!agreed()) return say('')
+        if (!agreed()) return done && say('')
         say('Saving…')
         done = await write('empty_project', {project:name, seen:plan.seen, apply:true})
       } while (!done.undo)
-      await load()
-      projectSummary(name, box)
       say(`${notes(done.count)} moved to the trash.` + (done.count + (done.unconfirmed || 0) < plan.count ? ` ${plan.count - done.count - (done.unconfirmed || 0)} stayed.${done.stopped ? '' : ' They changed in the meantime.'}` : '')
         + (done.unconfirmed ? ` ${done.unconfirmed} more may have been moved. Undo covers them too.` : '') + (done.stopped ? ' ' + worded(done.stopped) : ''), async () => {
         await revert(done.undo, null, 'restore_project')
         projectSummary(name, box)
       })
+      await load()
+      projectSummary(name, box)
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
   })
   const outdated = digest?.source_changes.length
@@ -2299,11 +2305,11 @@ async function week() {
     try {
       const saved = await write(action, fields)
       out.querySelector('h3').focus()
-      await load()
       say(typeof message === 'function' ? message(saved) : message, saved.changed !== false && (async () => {
         try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
         load()
       }))
+      await load()
     } catch (error) {
       event.target.disabled = false
       say(failed('changed', error))
@@ -2503,10 +2509,11 @@ addEventListener('visibilitychange', () => {
 })
 $('refresh').onclick = async () => {
   say('Refreshing…')
+  const mine = notices
   // The page says by itself what went wrong.
   const read = await load()
   overview()
-  say(read ? 'Up to date.' : '')
+  if (mine === notices) say(read ? 'Up to date.' : '')
 }
 
 /* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
@@ -2596,9 +2603,9 @@ function waiting_for(note, picked) {
     event.target.disabled = true
     try {
       await write(action, {id:note.id, target, type:'depends_on'})
+      say(message)
       await load()
       ;(document.querySelector(`[data-card="${note.id}"] .item`) || heading()).focus()
-      say(message)
     } catch (error) {
       event.target.disabled = false
       say(failed('changed', error))
@@ -2828,9 +2835,9 @@ async function preferred(given) {
         take(done.value)
         if (!since) display()
         if (form.contains(document.activeElement)) document.activeElement.blur()
+        say(done.note ? worded(done.note) : 'Saved.')
         await load()
         await preferred()
-        say(done.note ? worded(done.note) : 'Saved.')
       } catch (error) { told.textContent = sentence(error) } finally {
         event.target.disabled = false
         // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
@@ -3692,8 +3699,8 @@ function proposedDates(note, found, title = 'Dates in the text') {
     pressed.disabled = true
     try {
       const saved = await write('set_due', {id:note.id, due, kind, revision:note.revision})
-      if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
       say(`${kind === 'event' ? 'Event' : 'Due date'} set to ${show(due)}.`, () => undo(saved))
+      if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
     } catch (error) {
       pressed.disabled = false
       say(failed('changed', error))
@@ -3727,8 +3734,8 @@ function citations(note, {sources, notes, earlier}) {
     let result
     if (!await submit(form, async () => { result = await write('annotate', {id:note.id, claim:claim.value, source:source.value, kind:kind.value, note:words.value}) })) return load()
     words.value = ''
-    if (form.isConnected && $('detail').open) await view(note.id)
     say('Note added.', result.changed && (() => undo(result)))
+    if (form.isConnected && $('detail').open) await view(note.id)
     load()
   }}, el('div', {className:'fields'}, el('label', {}, 'Line of the summary', claim), el('label', {}, 'Source', source)), pair,
     el('label', {}, 'What you found', kind), el('label', {}, 'Correction or comment', words),
@@ -3969,9 +3976,9 @@ function addition(note) {
     const latest = !tried || tried.latest
     later.replaceChildren()
     open?.added.clear()
-    if (form.isConnected && $('detail').open) await view(note.id)
     say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
       : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.' + rest, upgraded() && latest && (() => undo(result)))
+    if (form.isConnected && $('detail').open) await view(note.id)
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
@@ -3988,8 +3995,8 @@ function connections(note, links) {
     const here = () => pressed.isConnected && $('detail').open
     try {
       await write(action, {id:note.id, ...typeof fields === 'function' ? await fields() : fields})
-      if (here()) await view(note.id)
       say(message)
+      if (here()) await view(note.id)
       load()
     } catch (error) {
       pressed.disabled = false
