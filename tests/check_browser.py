@@ -5851,6 +5851,104 @@ def refused_draft(page):
     assert note_with("Door code is elsewhere")
 
 
+def long_name(page):
+    """What is refused only for a long name can be saved once by the reader, in each form, and only as it was refused."""
+    name, second = "Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden-Club-Autumn-Meeting-2026-Final-Notes"
+    sent, offer = [], page.locator("[data-offer]")
+    page.on("request", lambda r: sent.append(r.post_data_json) if r.url.endswith("/api") and "not_secret" in (r.post_data or "") else None)
+    yes = page.get_by_role("button", name="This is not a secret, save it")
+    notes = lambda words: [r for r in store.load().entries.values() if words in r["text"]]
+    nowhere = lambda *words: not any(w in page.url + page.evaluate("JSON.stringify({...localStorage}) + JSON.stringify({...sessionStorage})") for w in words)
+
+    # A known kind of secret brings no offer, also beside a name.
+    for text in ("password: abcd1234", f"{name} ghp_{'a1B2' * 9}"):
+        save(page, text)
+        expect(page.locator("#capture-error")).to_contain_text("looks like it contains")
+        expect(page.locator("#capture .primary")).to_be_enabled()
+        expect(offer).to_have_count(0)
+        page.fill("#text", "")
+    save(page, f"Plan: {name}")
+    expect(offer).to_contain_text("It then stays in your private GitHub repository and its history.")
+    expect(offer.get_by_role("group", name="Taken for a random token")).to_have_text(name)
+    expect(offer.get_by_role("alert")).to_be_visible()
+    fits(page)
+    assert nowhere(name)
+    # Another text is another question, whatever it is changed into.
+    page.fill("#text", f"Plan: {name} and {second}")
+    expect(offer).to_have_count(0)
+    page.click("#capture .primary")
+    expect(offer.get_by_role("group")).to_have_text(f"{name}\n{second}", use_inner_text=True)
+    # A text that changed without a word to the page is not sent with the answer, and the server would not take it.
+    page.evaluate("text => { document.getElementById('text').value = text }", f"Plan: {second}")
+    yes.click()
+    expect(offer.get_by_role("group")).to_have_text(second)
+    assert not sent and not notes("Garden-Club"), sent
+    # With the keyboard, and pressed twice.
+    yes.focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    expect(offer).to_have_count(0)
+    expect(page.locator("#text")).to_have_value("")
+    assert len(sent) == 1 and len(notes(second)) == 1, sent
+    assert nowhere(name, second, sent[0]["not_secret"])
+    # The same words elsewhere are asked about again.
+    page.click("#capture summary")
+    page.fill("#project", "elsewhere")
+    save(page, f"Plan: {second}")
+    expect(offer).to_be_visible()
+    page.fill("#text", "")
+    page.fill("#project", "")
+
+    open_note(page, "Morning walks")
+    add = page.locator("#sheet textarea[data-draft=add]")
+    add.fill(f"See {name}")
+    page.get_by_role("button", name="Add update").click()
+    expect(offer.get_by_role("group")).to_have_text(name)
+    fits(page)
+    yes.dblclick()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(offer).to_have_count(0)
+    assert [r["text"].count(name) for r in notes(name)] == [1]
+    # Any change of this note is a text with the name again.
+    page.get_by_role("button", name="Edit", exact=True).click()
+    field = page.locator("#sheet textarea")
+    field.fill(f"{second} is over")
+    page.get_by_role("button", name="Save changes").click()
+    expect(offer.get_by_role("group")).to_have_text(second)
+    assert nowhere(second)
+    # Typed after the refusal, so the button is gone. Typed back, it takes another refusal.
+    field.press("End")
+    page.keyboard.type("!")
+    expect(offer).to_have_count(0)
+    page.keyboard.press("Backspace")
+    expect(offer).to_have_count(0)
+    page.get_by_role("button", name="Save changes").click()
+    tab_to(page, yes)
+    page.keyboard.press("Space")
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    assert len(notes(f"{second} is over")) == 1 and len(sent) == 3, sent
+    assert page.evaluate("document.activeElement !== document.body")
+    # The copy of an edit whose note is gone is a new note.
+    page.get_by_role("button", name="Edit", exact=True).click()
+    field.fill(f"Copy of {name}")
+    brain.forget(notes(f"{second} is over")[0]["id"])
+    page.get_by_role("button", name="Save changes").click()
+    page.get_by_role("button", name="Save yours as a new memory").click()
+    expect(offer.get_by_role("group")).to_have_text(name)
+    yes.dblclick()
+    expect(page.locator("#toast")).to_contain_text("Saved as a new memory.")
+    assert len(notes(f"Copy of {name}")) == 1 and len(sent) == 4, sent
+    page.get_by_role("button", name="Close", exact=True).click()
+    page.click("nav a[href='#tasks']")
+    page.get_by_label("New task in To do").fill(f"Read {name}")
+    page.get_by_role("button", name="Add to To do").click()
+    yes.click()
+    expect(page.locator("#toast")).to_contain_text("Added to To do")
+    assert len(notes(f"Read {name}")) == 1 and len(sent) == 5, sent
+
+
 def held_notes(page):
     """A held note is shown whole and as text, stays out of the list, and is released or rejected with Undo."""
     import digest as digests
@@ -7598,7 +7696,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
-              refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
+              refused_draft=refused_draft, long_name=long_name, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, session_time=session_time, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,

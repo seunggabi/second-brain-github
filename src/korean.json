@@ -1113,7 +1113,10 @@
   "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`",
   "'1 step'": "'1단계'",
   "'2 steps'": "'2단계'",
-  "'3 steps'": "'3단계'"
+  "'3 steps'": "'3단계'",
+  "'Only what is shown here was taken for a random token. If it is an ordinary name, you can save the text as it is, this one time. It then stays in your private GitHub repository and its history.'": "'여기 보이는 부분만 무작위 토큰으로 보였습니다. 평범한 이름이라면 이번 한 번만 그대로 저장할 수 있습니다. 저장한 글은 비공개 GitHub 저장소와 그 기록에 남습니다.'",
+  "'Taken for a random token'": "'무작위 토큰으로 보인 부분'",
+  "'This is not a secret, save it'": "'비밀이 아니니 저장'"
  },
  "server": {
   "The shared file {} is not valid. The profile {} goes on with the list of exclusions in it. Correct that file.": "공유 파일 {1}이(가) 올바르지 않습니다. 프로필 {2}은(는) 그 안의 제외 목록으로 계속 동작합니다. 그 파일을 고쳐 주세요.",

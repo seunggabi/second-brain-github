@@ -247,6 +247,19 @@ class ActionTest(RepositoryTest):
         self.call("append", id=key, text=name, not_secret=later["key"])
         self.assertIn(name, store.load().entries[key]["text"])
 
+    def test_a_note_with_such_a_name_can_be_used_but_not_written_again(self):
+        """docs: another change of its text asks again, an undo that brings it back is refused, and so is its import."""
+        given = dict(text="Garden-Club-Spring-Meeting-2026-Final-Notes", project="a", tags=[], due="", task=False)
+        key = self.call("save", **given, not_secret=self.call("save", 400, **given)["offer"]["key"])["id"]
+        brain.update(key, tags=["kept"])
+        brain.forget(key)
+        brain.undo(key)
+        brain.update(key, content="short")
+        with self.assertRaisesRegex(ValueError, "random token"):
+            brain.undo(key)
+        made = self.call("export")
+        self.assertEqual((made["count"], [r["id"] for r in made["refused"]]), (1, [key]))
+
     def test_the_answer_about_a_name_needs_the_secret_of_the_page_and_is_kept_nowhere(self):
         name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
         given = dict(action="save", text=name, project="a", tags=[], due="", task=False)

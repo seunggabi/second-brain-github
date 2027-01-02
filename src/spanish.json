@@ -1113,7 +1113,10 @@
   "`Write this note: ${SLOTS[slot]}`": "`Escribir esta nota: ${SLOTS[slot]}`",
   "'1 step'": "'1 paso'",
   "'2 steps'": "'2 pasos'",
-  "'3 steps'": "'3 pasos'"
+  "'3 steps'": "'3 pasos'",
+  "'Only what is shown here was taken for a random token. If it is an ordinary name, you can save the text as it is, this one time. It then stays in your private GitHub repository and its history.'": "'Solo lo que se muestra aquí se tomó por un token aleatorio. Si es un nombre corriente, puedes guardar el texto tal cual, solo esta vez. Quedará en tu repositorio privado de GitHub y en su historial.'",
+  "'Taken for a random token'": "'Tomado por un token aleatorio'",
+  "'This is not a secret, save it'": "'No es un secreto, guardar'"
  },
  "server": {
   "The rules of the base profile do not apply in this profile after this, so every source is allowed here.": "Después de esto, las reglas del perfil base no se aplican en este perfil, así que aquí se permiten todas las fuentes.",

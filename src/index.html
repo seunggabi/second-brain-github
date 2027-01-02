@@ -830,12 +830,33 @@ const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
   // Also after an error, because only the answer can be lost.
-  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+  const asked = JSON.stringify([action, {...fields, operation:undefined, again:undefined}])
+  const result = await request(action, {...fields, ...seen && {seen}, not_secret:pass?.asked === asked ? pass.key : undefined}).catch(error => {
+    if (error.offer) error.offer.asked = asked
+    throw error
+  }).finally(() => {
     for (const id of ['ai-changes', 'large-changes', 'projectbook']) $(id).old = true
   })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
+/* The answer that a refused text holds no secret: the key from the server, and the save that it is for. */
+let pass = null
+/* Show what was taken for a random token and let the reader say that it is none. The server gives this for nothing else, and checks it again. */
+function offerPass(error, offer, send) {
+  const form = error.closest('form'), box = el('div', {data:{offer:''}},
+    el('p', {role:'alert'}, 'Only what is shown here was taken for a random token. If it is an ordinary name, you can save the text as it is, this one time. It then stays in your private GitHub repository and its history.'),
+    oldText(offer.parts.join('\n'), 'Taken for a random token'),
+    button('This is not a secret, save it', () => {
+      box.remove()
+      pass = offer
+      send()
+    }))
+  form.querySelector('[data-offer]')?.remove()
+  error.after(box)
+  // The answer is for the text that was refused.
+  form.addEventListener('input', () => box.remove(), {once:true})
+}
 // The revisions that this page wrote after one that it showed. They are no change by another device.
 const own = new Map()
 function queued(job) {
@@ -852,6 +873,8 @@ async function submit(form, job, open) {
   const all = [...form.elements].filter(c => !c.disabled), focused = document.activeElement, sent = open?.value
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
   const typed = JSON.stringify(all.map(c => c.value)), controls = open ? [send] : all
+  const answer = pass
+  form.querySelector('[data-offer]')?.remove()
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
@@ -863,6 +886,8 @@ async function submit(form, job, open) {
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
+  if (pass === answer) pass = null
+  if (failure?.offer && typed === JSON.stringify(all.map(c => c.value))) offerPass(error, failure.offer, () => { send.focus(); form.requestSubmit() })
   if (failure) error.textContent = failed('saved', failure) + (open && parted(open, sent) ? lost(failure)
     ? ' The first part of this text may already be saved. Look for it before you save it again.' : ' The first part of this text was not saved. What you typed after it was not sent yet.' : '')
   if (form.isConnected && document.activeElement === document.body || !open && form.contains(focused)) focused.focus()
@@ -3759,8 +3784,12 @@ function editor() {
     button.disabled = true
     try {
       result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, due_time:due.value && clock(dueTime.value, base), task:!!task.value && task.value !== 'done'})
-    } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
-    finally { button.disabled = false }
+    } catch (error) {
+      const told = form.querySelector('.error')
+      told.textContent = failed('saved', error)
+      if (error.offer) offerPass(told, error.offer, () => { button.focus(); button.click() })
+      return
+    } finally { button.disabled = false }
     unkeep(DRAFT + note.id)
     if (form.isConnected && $('detail').open) await view(result.id)
     said(result, 'Saved as a new memory. The other one was not changed.')
