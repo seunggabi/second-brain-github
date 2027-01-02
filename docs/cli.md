@@ -583,7 +583,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail` or `calendar_import` left a note out because you deleted it for good. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `notion_pages`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail` or `calendar_import` left a note out because you deleted it for good. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -992,6 +992,34 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
 
 A page whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` saves it.
+
+### Pages straight from Notion
+
+`notion_pages` reads pages that you choose from Notion itself, without an export. It was tested only with a made-up server, not with the real service. macOS and Linux only.
+
+Notion needs a connection that may only read:
+
+1. Open [the connections of your workspace](https://app.notion.com/developers/connections) and choose **New connection**. Only an owner of the workspace can do this. Choose **API token** as the authentication method.
+2. Under the capabilities turn on only **Read content**, and choose **No user information**.
+3. Open a page in Notion, then **•••**, **Connections**, **Add connection**, and choose yours. It can then read this page and the pages below it, and nothing else.
+4. Copy the token from the **Configuration** tab when the command asks for it.
+
+```sh
+.venv/bin/python src/cli.py notion_pages --project work
+.venv/bin/python src/cli.py notion_pages --page PAGE_ID --page PAGE_ID --with-children
+```
+
+- It works only at a terminal. It asks for the token each time, does not show it and saves it nowhere. Do not write the token on the command line.
+- Without `--page` it lists the ID, the last edit and the title of up to 1,000 pages, and you type the IDs. Only the chosen pages are read, and with `--with-children` also the pages below them, up to 200 together. Then you see what would be saved, and nothing is saved without a `y`.
+- It only reads, from `https://api.notion.com` with the API version `2026-12-01`, the newest in Notion's reference on 2027-01-02: the list of pages, a page and its blocks.
+- The same page from an export and from Notion is one note, whichever came first, when both go to the same `--project`. This needs the page ID at the end of the file name in the export. Notion does not document that name.
+- A page that changed, also by a new title, brings its new text to the note and is listed under `updated`. A note that you edited or approved is left alone and listed under `changed`. After an `undo` of such an update the next run can offer it again. An update changes only the text, not the tags or links. `undo` takes one update back, and `rollback` takes back only new notes.
+- The first run after an export can list pages as `updated` that nobody changed, because Notion writes an export a little differently.
+- A chosen page that is gone or no longer shared is listed under `missing`, and its note stays. A page below another one that disappeared is only noticed when you name it with `--page`.
+- The fields of a page stand below its title, and `Tags` becomes the tags of the note. Of pictures and other files only the name is kept, because their address is a secret for an hour. The rows of a database are pages of their own in the list.
+- What cannot be read, such as meeting notes, leaves one line in the text and is counted under `left_out`.
+- When Notion limits requests, the command waits as long as Notion says. After 15 minutes of reading it stops and saves nothing.
+- Exit code 3 also means that a page is `missing`. The gate for text by others, the rule `import:PROJECT` in `sources` and `--include-deleted` work as for an export.
 
 ## Limits to know
 

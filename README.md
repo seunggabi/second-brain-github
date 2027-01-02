@@ -148,6 +148,7 @@ More ways to use your notes:
 - **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
 - **[Mail import](docs/cli.md#mail).** Save chosen threads from exported `.eml` and `.mbox` files, with addresses and phone numbers masked.
 - **[Notion import](docs/cli.md#notion).** Turn the pages and tables of a Notion export into linked notes. macOS and Linux only.
+- **[Pages straight from Notion](docs/cli.md#pages-straight-from-notion).** Choose pages from a list and read them from Notion, read only. You type a token each time, and it is not saved. Not tried with the real service yet.
 - **[Calendar file import](docs/cli.md#events-from-a-calendar-file).** Save events of an exported `.ics` file as notes. No account needed.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
 - **[Access from other computers](docs/remote.md).** AI apps elsewhere can sign in when you put an HTTPS proxy of your own in front. You allow each one on your computer and can end it alone. Off by default.
@@ -224,7 +225,8 @@ Upstream ran offline with its own evaluation code and open model weights, not on
 What upstream has and this project does not:
 
 - A model of its own answers questions from your notes, writes summaries and weekly insights, and classifies notes by itself. Here no model writes: your AI client writes the summaries, **Ask** only finds notes, and no insight is written.
-- Live connections to Notion, to Google, Outlook and iCloud calendars and to Gmail, and a plugin that keeps an Obsidian vault in step. Here only exported files are imported, and a vault when you run the command.
+- Live connections to Google, Outlook and iCloud calendars and to Gmail, and a plugin that keeps an Obsidian vault in step. Here only exported files are imported, and a vault when you run the command.
+- A connection to Notion that runs by itself. Here `cli.py notion_pages` reads the pages you choose, when you run it.
 - Push notifications in the installed web app when something is due. Here only desktop notifications, and GitHub issues while the computer is off, if you turn them on.
 - iOS shortcuts and a browser extension from a store. Here a [bookmark and an extension that you load yourself](docs/cli.md#web-pages) save selected text while the dashboard is open, and a phone writes notes as GitHub issues.
 - AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect, unless you run [an HTTPS proxy of your own](docs/remote.md).
