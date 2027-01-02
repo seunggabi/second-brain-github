@@ -108,7 +108,7 @@ class PurgedImportTest(RepositoryTest):
         return run, lambda: sorted("".join(k for k in words if words[k] in r["text"]) for r in brain.live(store.load()))
 
     def test_mail_of_a_thread_in_two_notes_when_one_or_both_are_deleted(self):
-        for deleted, left, after in (("a", ["c"], ["abc"]), ("c", ["a"], ["abc"]), ("ac", [], ["abc"])):
+        for deleted, left, after in (("a", ["c"], ["ab", "c"]), ("c", ["a"], ["abc"]), ("ac", [], ["abc"])):
             with self.subTest(deleted):
                 # Each part starts with an empty repository.
                 self.doCleanups()
@@ -133,6 +133,15 @@ class PurgedImportTest(RepositoryTest):
                 self.assertEqual(run(apply=True, include_deleted=True), shown)
                 self.assertEqual(notes(), after)
                 self.assertEqual([status for _, status in run(apply=True)], ["unchanged"])
+
+    def test_mail_that_was_saved_in_two_notes_stays_deleted(self):
+        self.chain("c")[0](apply=True)
+        (key, _), = self.chain(*"abc")[0](apply=True)
+        brain.forget(key)
+        trash.purge([brain.Source(id=key, revision=store.load().entries[key]["revision"])], True)
+        for keys in ("a", "ab", "b", "abc"):
+            run, notes = self.chain(*keys)
+            self.assertEqual((run(), run(apply=True), notes()), ([(key, "deleted before")], [(key, "deleted before")], ["c"]))
 
     def test_questions_about_deleted_mail(self):
         """A thread with nothing new needs none, and 50 messages share one."""
