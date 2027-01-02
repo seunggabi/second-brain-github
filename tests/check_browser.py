@@ -5596,11 +5596,11 @@ def found_again(page):
     place = lambda: page.evaluate("[$('detail').scrollTop, document.activeElement.dataset.draft || document.activeElement.textContent]")
     draws = iter(range(20))
 
-    def draw_again(arrive=None):
+    def draw_again(arrive=None, more=""):
         """Draw the window again. With a function in between, that runs while the reading is on its way."""
         line = f"Theirs {next(draws)}."
         # As long as the line before, so the text above does not grow.
-        brain.append(note_with("Water the ferns")["id"], line)
+        brain.append(note_with("Water the ferns")["id"], line + more)
         held, go = hold_back(page, "detail")
         page.evaluate("void view(open.note.id)")
         happens(page, lambda: held)
@@ -5690,6 +5690,40 @@ def found_again(page):
     draw_again()
     assert not searches(), searches()
     expect(words).to_have_value("")
+    # Without the focus, a reader at the top of the window stays there. The button out of sight does not pull.
+    fold.locator("summary").click()
+    words.fill("Use one commit")
+    find.click()
+    expect(results).to_have_count(1)
+    page.evaluate("document.activeElement.blur(); $('detail').scrollTop = 0")
+    assert find.bounding_box()["y"] > 500, "the button is in sight"
+    draw_again(more="\nOne more line." * 6)
+    expect(results).to_have_count(1)
+    assert page.evaluate("[$('detail').scrollTop, document.activeElement.id]") == [0, "detail-title"], place()
+    # The note is drawn again while a link is on its way. That link uses up the new form, but not the next word in it.
+    for target, meanwhile in (("Use one commit", ""), ("Renew", "a next word")):
+        if not fold.evaluate("n => n.open"):
+            fold.locator("summary").click()
+        words.fill(target)
+        find.click()
+        expect(results.first).to_be_visible()
+        links = len(note_with("Water the ferns")["links"])
+        held, arrive = hold_back(page, "link")
+        results.first.click()
+        happens(page, lambda: held)
+        page.evaluate("view(open.note.id)")
+        expect(results.first).to_be_enabled()
+        if meanwhile:
+            words.fill(meanwhile)
+        arrive()
+        page.unroute("**/api")
+        answered(page)
+        assert len(note_with("Water the ferns")["links"]) == links + 1
+        expect(words).to_have_value(meanwhile)
+        expect(results).to_have_count(0)
+        assert fold.evaluate("n => n.open") == bool(meanwhile)
+        # The window shows the new link.
+        expect(page.locator("#sheet").get_by_role("button", name="Remove link")).to_have_count(links + 1)
 
 
 def still_field(page):

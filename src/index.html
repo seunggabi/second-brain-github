@@ -3747,11 +3747,12 @@ function carry() {
   const fields = [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, touched(f), ticks(f) ? f.checked : f.value, told(f)?.textContent])
   const folds = [...$('sheet').querySelectorAll('[data-fold]')].map(d => [d.dataset.fold, d.open])
   const fold = was.matches('#sheet summary') && was.parentNode.dataset.fold, name = $('sheet').contains(was) && was.dataset.draft
-  // A search is done again only while its words still stand in the field. Who pressed a button of it, or has no focus, gets Find.
+  // A search is done again only while its words still stand in the field. Who pressed a button of it, or has no focus, gets Find if it is in sight.
   const words = find('draft', 'link-words'), sought = words && words.form.sought?.words === words.value
   const height = sought && words.form.querySelector('ul').offsetHeight
-  const pressed = sought && (was === document.body || was === $('detail') || words.form.contains(was) && was.matches('button'))
-  const top = (pressed ? words.form.querySelector('button') : was).getBoundingClientRect().top, {scrollTop, selectionStart, selectionEnd} = was
+  const place = sought && words.form.querySelector('button').getBoundingClientRect(), sight = $('detail').getBoundingClientRect()
+  const pressed = sought && words.form.parentNode.open && place.bottom > sight.top && place.top < sight.bottom && (was === document.body || was === $('detail') || words.form.contains(was) && was.matches('button'))
+  const {top} = pressed ? place : was.getBoundingClientRect(), {scrollTop, selectionStart, selectionEnd} = was
   return () => {
     for (const [name, open] of folds) if (find('fold', name)) find('fold', name).open = open
     for (const [name, changed, value, error] of fields) {
@@ -4210,15 +4211,19 @@ function connections(note, links) {
     if (!settled()) return
     pressed.disabled = true
     made = ''
-    const here = () => pressed.isConnected && $('detail').open, now = () => [type, words, project].map(f => f.value).join('\n'), sent = now()
+    // The note may be drawn again meanwhile, so this asks the form that is on the screen then.
+    const here = () => onScreen(note.id), field = name => $('sheet').querySelector(`[data-draft=link-${name}]`)
+    const now = () => [field('kind')?.value, field(field('kind')?.value === 'part_of_project' ? 'project' : 'words')?.value].join('\n'), sent = now()
     try {
       await write(action, {id:note.id, ...typeof fields === 'function' ? await fields() : fields})
       say(message)
       // The form has done its work, unless the next link was begun in it.
-      if (action === 'link' && now() === sent) {
-        form.reset()
-        form.sought = null
-        form.parentNode.open = false
+      if (action === 'link' && here() && now() === sent) {
+        const kind = field('kind')
+        kind.form.reset()
+        // This takes the results away, too.
+        kind.dispatchEvent(new Event('change'))
+        kind.form.parentNode.open = false
       }
       if (here()) await view(note.id)
       load()
