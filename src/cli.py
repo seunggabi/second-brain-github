@@ -26,6 +26,7 @@ import chats
 import compare
 import completions
 import derived
+import device
 import feedback
 import github_capture
 import imap_mail
@@ -250,6 +251,9 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    which = sub.add_mutually_exclusive_group()
+    which.add_argument("--device", action="store_true", help="only show which revision this computer last read, and whether GitHub has a newer one")
+    which.add_argument("--clear", action="store_true", help="remove the local copy and that record")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("disk", "Show the space this program uses on this computer.")
     sub.add_argument("--clear", action="store_true", help="show what can be cleared")
@@ -588,7 +592,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "export":
         return portability.export_notes(**arguments)
     if name == "check_cache":
-        return care.check_cache(**arguments)
+        shown, cleared = arguments.pop("device"), arguments.pop("clear")
+        if (shown or cleared) and arguments["repair"]:
+            raise ValueError("Use --repair alone.")
+        return device.state() if shown else device.clear() if cleared else care.check_cache(**arguments)
     if name == "drill":
         snapshot = arguments.pop("restic")
         if snapshot:

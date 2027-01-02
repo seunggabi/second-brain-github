@@ -180,6 +180,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py evidence` marks a note as checked, disputed or unverified against one revision of its source. `recall` shows the state and says when the note or the source changed since. (#439)
 - `cli.py evidence trace` lists every note that draws on a revision that you marked as wrong, also over several steps. You confirm, correct or dismiss each one. (#448)
 - `cli.py evidence conflicts` lists two notes of a project whose `Fact: subject | property | value` lines differ for the same days. (#438)
+- `cli.py check_cache --device` shows which revision this computer last read, whether GitHub has a newer one and how many notes wait to be sent. (#475)
 
 ### Changed
 

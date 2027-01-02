@@ -319,6 +319,18 @@ The first command shows every setting of this computer with its range and defaul
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
+## Is this computer up to date?
+
+```bash
+.venv/bin/python src/cli.py check_cache --device
+.venv/bin/python src/cli.py check_cache --clear
+```
+
+- `--device` shows the `revision` that this computer last read, when it did (`last_read`), and how many kept notes are not sent yet (`not_sent`). Run it on each computer and compare `revision`.
+- `state` is `current`, `behind` (GitHub has newer changes), `diverged` (the history on GitHub no longer holds that revision), `offline` or `unknown` (nothing was read here yet, or GitHub could not compare).
+- Nothing is sent and no name of a computer is stored, so one computer cannot show the state of another. An account that lost its access gets only the error.
+- `--clear` removes the local copy with the revision and the time. It works on this computer only, and the next read makes a new copy. Notes that were not sent stay.
+
 ## Evidence for a note
 
 Mark a note after you compared it with its source:
