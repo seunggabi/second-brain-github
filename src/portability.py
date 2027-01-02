@@ -12,6 +12,7 @@ from typing import get_args
 import brain
 import digest
 import guard
+import limits
 import profiles
 import sources
 import store
@@ -337,6 +338,7 @@ def start_of(note, snapshot):
     return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
 
 
+@limits.bulk
 def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=()):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 

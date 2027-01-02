@@ -13,6 +13,7 @@ from datetime import date
 
 import brain
 import jobs
+import limits
 import maintenance
 import phone
 import reminders
@@ -166,13 +167,18 @@ def run():
     for name in ("phone", *steps, "close"):
         try:
             if name == "phone":
-                said, failed = import_phone()
+                with limits.background():
+                    said, failed = import_phone()
                 print(f"phone: {said}")
             elif name == "close":
-                store.repository_info(store.repository())
-                close_resolved()
+                with limits.background():
+                    store.repository_info(store.repository())
+                    close_resolved()
             else:
                 print(f"{name}: {jobs.attempt(name, steps[name])}")
+        except limits.Deferred as error:
+            # Not a failed run: the next hour goes on.
+            print(f"{name}: {error}")
         except Exception as error:
             print(f"{name}: failed ({type(error).__name__}). Check that the repository is private, and the permissions in {PATH}")
             failed = True

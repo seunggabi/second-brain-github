@@ -13,6 +13,7 @@ import activity
 import brain
 import digest as digests
 import guard
+import limits
 import organize
 import profiles
 import store
@@ -403,7 +404,10 @@ def start():
 
 def quietly(allow):
     try:
-        problem = import_notes(allow)["stopped"]
+        with limits.background():
+            problem = import_notes(allow)["stopped"]
+    except limits.Deferred as error:
+        problem = str(error)
     except Exception as error:
         problem = type(error).__name__
     if problem:

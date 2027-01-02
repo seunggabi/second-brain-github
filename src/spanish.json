@@ -1540,6 +1540,7 @@
   "A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.": "Una nota de esta propuesta cambió en el mismo lugar, y sus enlaces solo funcionan juntos. Ciérrala y haz el cambio de nuevo.",
   "BRAIN_PROFILE must be a name of lower-case letters, digits and hyphens.": "BRAIN_PROFILE debe ser un nombre de letras minúsculas, dígitos y guiones.",
   "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub limita las solicitudes de esta cuenta. Inténtalo de nuevo después de {1}. Esta solicitud no cambió nada.",
+  "GitHub has {} of {} {} requests left for this account. Background work waits so that saving a note still works, and goes on after {}. This request was not sent. Run it again then: nothing is written twice.": "A esta cuenta le quedan {1} de {2} solicitudes {3} de GitHub. El trabajo en segundo plano espera para que aún se puedan guardar notas y continúa después de {4}. Esta solicitud no se envió. Vuelve a ejecutarlo entonces: nada se escribe dos veces.",
   "sources.json does not allow this source for this project": "sources.json no permite esta fuente para este proyecto",
   "Only the user can delete a memory for good, in the dashboard or on the command line.": "Solo el usuario puede borrar un recuerdo para siempre, en el panel o en la línea de comandos.",
   "Give GitHub logins, such as --allow octocat.": "Indica usuarios de GitHub, como --allow octocat.",

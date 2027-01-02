@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import brain
 import digest
+import limits
 import organize
 import store
 
@@ -149,6 +150,9 @@ def start():
 
 def quietly():
     try:
-        retention(apply=True)
+        with limits.background():
+            retention(apply=True)
+    except limits.Deferred as error:
+        print(error, file=sys.stderr)
     except Exception as error:
         print(f"Old notes stay in the trash for now ({type(error).__name__}). Run: cli.py retention --apply", file=sys.stderr)

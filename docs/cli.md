@@ -1092,3 +1092,9 @@ Notion needs a connection that may only read:
 
 - The dashboard waits 120 seconds for an answer about one note. Then it says that the change may have been saved, and keeps your text. Longer work, such as moving a project, has no such limit.
 - A trigger of a standing instruction in the project `default` that is a common word in capitals, such as `IT`, matches only capitals: "it" does not bring it up. In other projects letter case does not count.
+
+## GitHub limits
+
+GitHub gives each account an hourly number of REST and of GraphQL requests. So that saving a note still works, background work stops when a tenth of either is left: an import or a sync that writes, a scheduled job except reminders, and what the dashboard or the server does at its start. It says how much is left and after which time it goes on. Run an import or a sync again then: what is there already is not written twice. Your own saves, searches and reads are held back only when GitHub itself says to wait.
+
+To keep another number, set `BRAIN_GH_RESERVE` to `REST,GRAPHQL`, such as `1000,500`, or to one number for both. `0` keeps nothing. Set it where the program runs, as for `BRAIN_REPO`.

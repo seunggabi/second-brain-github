@@ -44,6 +44,22 @@ class JobTest(RepositoryTest):
         self.addCleanup(item.stop)
         time.tzset()
 
+    def test_a_scheduled_job_stops_at_the_low_mark_says_why_and_still_frees_its_lease(self):
+        marks, reset = [], self.at.timestamp() + 600
+
+        def action():
+            marks.append(limits._background.get())
+            raise limits.Deferred(reset, 5, 5000, "graphql")
+        with patch("sys.stderr", new_callable=io.StringIO) as said:
+            self.assertEqual(jobs.attempt("maintain", action), "limited")
+        self.assertIn("5 of 5000 GraphQL", said.getvalue())
+        row = jobs.read()["jobs"]["maintain"]
+        self.assertEqual((row["lease"], row["error"], datetime.fromisoformat(row["wait"]).timestamp()), (None, "limited", reset))
+        # Reminders are what the user waits for, and a run that a person asks for is not held back.
+        for job, again in (("reminders", False), ("maintain", True)):
+            jobs.attempt(job, lambda: (marks.append(limits._background.get()), (True, 0))[1], again)
+        self.assertEqual(marks, [True, False, False])
+
     def go(self, job="maintain", error=None, again=False):
         def action():
             self.runs.append(self.at)

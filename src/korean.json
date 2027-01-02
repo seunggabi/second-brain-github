@@ -1540,6 +1540,7 @@
   "A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.": "이 제안의 기억이 같은 곳에서 바뀌었고, 그 링크들은 함께여야만 동작합니다. 제안을 닫고 새로 변경해 주세요.",
   "BRAIN_PROFILE must be a name of lower-case letters, digits and hyphens.": "BRAIN_PROFILE은 소문자, 숫자, 하이픈으로 된 이름이어야 합니다.",
   "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub가 이 계정의 요청을 제한하고 있습니다. {1} 이후에 다시 시도하세요. 이 요청으로 바뀐 것은 없습니다.",
+  "GitHub has {} of {} {} requests left for this account. Background work waits so that saving a note still works, and goes on after {}. This request was not sent. Run it again then: nothing is written twice.": "이 계정에 남은 GitHub {3} 요청이 {2}개 중 {1}개입니다. 기억 저장이 계속 되도록 백그라운드 작업은 기다리며 {4} 이후에 이어집니다. 이 요청은 보내지 않았습니다. 그때 다시 실행하세요. 두 번 쓰는 것은 없습니다.",
   "sources.json does not allow this source for this project": "sources.json은 이 프로젝트에 이 출처를 허용하지 않습니다",
   "Only the user can delete a memory for good, in the dashboard or on the command line.": "기억을 완전히 삭제하는 것은 사용자만 대시보드나 명령줄에서 할 수 있습니다.",
   "Give GitHub logins, such as --allow octocat.": "GitHub 로그인 이름을 입력하세요. 예: --allow octocat.",

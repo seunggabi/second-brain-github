@@ -168,6 +168,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
 - The setting `rank_by_votes`, off until you turn it on, lets your votes on search results move them a few places for the same query. `--no-votes` gives the order without them, and `votes --reset` now needs `--yes`.
 - Before a note goes to the trash, the dashboard and `cli.py forget` or `delete_memory` name what depends on it: summaries that stop being valid, tasks that lose a task they wait for and links that break. Nothing is deleted until you agree, and a change since then asks again. **Move all notes to the trash** names them too. Without dependents nothing changes, and the tools of AI clients answer as before.
+- Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
 
 ### Changed
 

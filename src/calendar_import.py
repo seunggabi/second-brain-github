@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import brain
 import digest
 import guard
+import limits
 import outside
 import privacy
 import sources
@@ -678,6 +679,7 @@ def moved_here(row):
     return len(lines) < 2 or lines[1] != f"Date: {row.get('due')}"
 
 
+@limits.bulk
 def import_calendar(path, project="default", days=60, past=7, include_private=False, apply=False, today="", local=None, include_deleted=False, data=None):
     """Preview the notes that a calendar file would add, change or move to the trash. Write only with apply.
 
