@@ -46,21 +46,21 @@ class OutboxTest(RepositoryTest):
     def ai(self, tool="remember", by_user=False, **fields):
         return asyncio.run(brain.server.call_tool(tool, fields, by_user=by_user))
 
-    def fail(self, error=AWAY, **fields):
+    def unsent(self, error=AWAY, **fields):
         """Save while GitHub fails with this error, and return what the client reads."""
         with patch.object(store, "api", side_effect=error), self.assertRaises(ToolError) as caught:
             self.ai(**{"content": "Buy oat milk", "project": "home", **fields})
         return str(caught.exception)
 
     def kept(self, **fields):
-        answer = self.fail(**fields)
+        answer = self.unsent(**fields)
         return outbox.PENDING.search(answer)[0]
 
     def notes(self):
         return [r for r in store.load().entries.values() if not r.get("deleted_at")]
 
     def test_kept_listed_and_sent_with_its_fields(self):
-        answer = self.fail(tags=["food"], when="2027-02-03")
+        answer = self.unsent(tags=["food"], when="2027-02-03")
         self.assertIn("The note is not saved. It is kept only on this computer, as pending-", answer)
         key = outbox.PENDING.search(answer)[0]
         if os.name == "posix":
@@ -79,18 +79,18 @@ class OutboxTest(RepositoryTest):
             outbox.send(key)
 
     def test_off_by_default_and_only_for_a_sure_failure(self):
-        self.fail(store.Unconfirmed("No clear answer"))
+        self.unsent(store.Unconfirmed("No clear answer"))
         denied = RuntimeError("GitHub request failed.")
         denied.denied = True
-        self.fail(denied)
-        self.fail(store.NotFound("Repository not found."))
+        self.unsent(denied)
+        self.unsent(store.NotFound("Repository not found."))
         preferences.change("keep_unsent", False)
-        self.fail()
+        self.unsent()
         self.assertFalse(outbox.path().exists())
         self.assertIs(preferences.TABLE["keep_unsent"].default, False)
 
     def test_both_tools_and_the_command_line_keep_and_others_do_not(self):
-        self.assertIn("pending-", self.fail(limits.RateLimited(2_000_000_000)))
+        self.assertIn("pending-", self.unsent(limits.RateLimited(2_000_000_000)))
         with patch.object(store, "api", side_effect=AWAY):
             with self.assertRaisesRegex(ToolError, "pending-"):
                 self.ai("save_memory", text="Old tool")
@@ -107,27 +107,27 @@ class OutboxTest(RepositoryTest):
                          [("Buy oat milk", "AI client"), ("Old tool", "AI client"), ("Typed", "you")])
 
     def test_secret_orders_and_excluded_are_never_stored(self):
-        self.assertIn("Not saved", self.fail(content=f"Key {SECRET}"))
-        self.assertIn("Not saved", self.fail(tags=[SECRET]))
-        self.assertIn("Not saved", self.fail(source=SECRET))
-        self.assertIn("100 KB", self.fail(content="word " * 21_000))
+        self.assertIn("Not saved", self.unsent(content=f"Key {SECRET}"))
+        self.assertIn("Not saved", self.unsent(tags=[SECRET]))
+        self.assertIn("Not saved", self.unsent(source=SECRET))
+        self.assertIn("100 KB", self.unsent(content="word " * 21_000))
         excluded.configure(exclude="client")
-        answer = self.fail(project="Client")
+        answer = self.unsent(project="Client")
         self.assertNotIn("pending-", answer)
         self.assertNotIn("exclu", answer)
         (excluded.settings_file()).write_text("{")
-        self.assertNotIn("pending-", self.fail())
+        self.assertNotIn("pending-", self.unsent())
         self.assertFalse(outbox.path().exists())
 
     def test_the_same_note_is_kept_once_and_the_number_is_limited(self):
         self.assertEqual(self.kept(), self.kept())
         with patch.object(outbox, "MOST", 1):
-            self.assertIn("too many notes wait", self.fail(content="Another"))
+            self.assertIn("too many notes wait", self.unsent(content="Another"))
         with patch.object(outbox, "MOST_BYTES", 600):
-            self.assertIn("too many notes wait", self.fail(content="x y " * 200))
+            self.assertIn("too many notes wait", self.unsent(content="x y " * 200))
         self.assertEqual(len(outbox.waiting()), 1)
         outbox.path().write_text("{")
-        self.assertNotIn("pending-", self.fail())
+        self.assertNotIn("pending-", self.unsent())
         self.assertEqual(outbox.path().read_text(), "{")
 
     def test_another_account_or_repository(self):
@@ -142,7 +142,7 @@ class OutboxTest(RepositoryTest):
         with patch.dict(os.environ, GH_TOKEN="x"):
             del os.environ["BRAIN_GH_USER"]
             self.assertEqual(outbox.waiting()[0]["state"], "elsewhere")
-            self.assertNotIn("pending-", self.fail(content="Nobody knows the account"))
+            self.assertNotIn("pending-", self.unsent(content="Nobody knows the account"))
 
     def test_lost_answer_is_settled_after_a_restart(self):
         key, real = self.kept(), self.github.api
@@ -161,6 +161,8 @@ class OutboxTest(RepositoryTest):
             outbox.send(key)
         self.assertEqual(outbox.waiting()[0]["state"], "unclear")
         away.stop()
+        # Its text changed since, so only the ID tells that it arrived.
+        brain.update(self.notes()[0]["id"], content="Buy two oat milks")
         commits = self.github.commits
         made = outbox.send(key)
         self.assertEqual((made["created"], self.github.commits, len(self.notes()), outbox.waiting()), (False, commits, 1, []))
@@ -172,6 +174,19 @@ class OutboxTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "deleted for good"):
             outbox.send(key)
         self.assertEqual((self.notes(), len(outbox.waiting())), ([], 1))
+
+    def test_a_refused_write_leaves_the_note_as_it_was(self):
+        key, real = self.kept(), self.github.api
+
+        def refused(path, payload=None):
+            if (payload or {}).get("query", "").startswith("mutation"):
+                raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
+            return real(path, payload)
+        for sent, state in ((False, "waiting"), (True, "unclear")):
+            outbox.change(key, sent=sent)
+            with patch.object(store, "api", refused), self.assertRaises(RuntimeError):
+                outbox.send(key)
+            self.assertEqual(outbox.waiting()[0]["state"], state)
 
     def test_two_senders_save_one_note(self):
         key = self.kept()

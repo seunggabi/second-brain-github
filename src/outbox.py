@@ -200,14 +200,11 @@ def send(key):
     by_user()
     item = mine(key)
     note, before = dict(item["note"]), item["sent"]
-    refusal = "This project is left out, or nobody can tell now whether it is, so the note is not sent. Change the exclusion first, or discard the note."
-    if left_out(note["project"]):
-        raise ValueError(refusal)
 
     def sending(snapshot, _):
         # Of the names that a project had before only the notes know.
         if left_out(note["project"], snapshot):
-            raise ValueError(refusal)
+            raise ValueError("This project is left out, or nobody can tell now whether it is, so the note is not sent. Change the exclusion first, or discard the note.")
         if before and snapshot.format == 2:
             file = store.entry_path(item["key"])
             if file in snapshot.skipped:
