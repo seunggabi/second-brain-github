@@ -44,6 +44,7 @@
     "src/limits.py",
     "src/links.py",
     "src/mail.py",
+    "src/mailbox.py",
     "src/actions.py",
     "src/jobs.py",
     "src/maintenance.py",
