@@ -326,6 +326,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="whats-new" data-new="__NEW__"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
+<div id="outbox"></div>
 <div id="refused"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
@@ -1225,6 +1226,53 @@ function queue() {
     }))))
 }
 
+/* New notes of the command line and AI clients that GitHub did not get. The server keeps them, and only a press here sends one. */
+async function outbox(given, told = {}) {
+  const box = $('outbox'), turn = outbox.turn = (outbox.turn || 0) + 1
+  let found
+  try { found = given || await request('outbox') } catch (error) {
+    // What was read before stays.
+    if (outbox.turn === turn && !box.key) box.replaceChildren(el('section', {className:'notice'}, el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', () => outbox())))
+    return
+  }
+  const key = JSON.stringify([found.waiting, told])
+  // Nothing is drawn again below the focus of a reader.
+  if (outbox.turn !== turn || box.key === key) return
+  box.key = key
+  const settle = (how, r, message) => async event => {
+    const buttons = event.target.closest('li').querySelectorAll('button')
+    for (const b of buttons) b.disabled = true
+    try {
+      const now = await queued(() => request('outbox', {how, id:r.id}))
+      await outbox(now)
+      heading().focus()
+      say(now.done.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message)
+      if (how === 'send') load()
+    } catch (error) {
+      const words = (how === 'send' ? failed('saved', error) : sentence(error)) + (lost(error) ? ' The note stays here. Sending it again does not store it twice.' : '')
+      for (const b of buttons) b.disabled = false
+      box.key = null
+      // Another window may have settled it, or its state changed.
+      const now = await request('outbox').catch(() => found)
+      await outbox(now, {[r.id]:words})
+      if (!now.waiting.some(n => n.id === r.id)) say(words)
+      ;(box.querySelector(`li[data-key="${r.id}"] button`) || heading()).focus({preventScroll:true})
+    }
+  }
+  const row = r => el('li', {data:{key:r.id}}, r.text && oldText(r.text, 'Kept note'),
+    r.text && el('p', {}, `New memory in the project ${r.project}` + (r.tags.length ? ', with ' + r.tags.map(t => '#' + t).join(' ') : '') + (r.due ? `, due ${r.due}` : '') + (r.task ? ', on the task board' : '')),
+    el('small', {}, `${r.by === 'you' ? 'Written on the command line' : r.by ? 'Written by an AI client' : r.id} · kept ${ago(r.at)}, ${minute(r.at)}`),
+    r.state === 'unclear' && el('p', {}, 'GitHub did not confirm an earlier try, so it may be saved already. Sending it again looks for it first.'),
+    r.state === 'elsewhere' && el('p', {}, 'This note is for another account or repository. Use that one to send or discard it.'),
+    r.state === 'excluded' && el('p', {}, 'This project is left out, or nobody can tell now whether it is, so the text is not shown and can only be discarded.'),
+    el('p', {className:'error', role:'alert'}, told[r.id] || ''),
+    r.state !== 'elsewhere' && el('div', {className:'row'}, r.text && button('Send to GitHub', settle('send', r, 'Saved.')),
+      button('Discard', event => confirm('Discard this note? It is stored nowhere else.') && settle('discard', r, 'Discarded.')(event))))
+  box.replaceChildren(...found.waiting.length ? [el('section', {className:'notice', aria:{label:'Notes that could not be sent'}},
+    el('h2', {}, `Kept on this computer, not in GitHub (${found.waiting.length})`),
+    el('p', {}, 'These new notes could not be sent. Nothing here is sent until you press the button.'), el('ul', {}, found.waiting.map(row)))] : [])
+}
+
 /* Say why a part of the settings is empty. */
 function unreadable(box, error, again) {
   const pressed = box.contains(document.activeElement)
@@ -1735,7 +1783,7 @@ async function load(message = '') {
     keep(() => $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
       data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load))))
     $('status').textContent = data ? 'Not updated.' : 'Your notes are not loaded yet.'
-    if (!data) { proposed(); preferred(); captured() }
+    if (!data) { proposed(); preferred(); captured(); outbox() }
   } finally {
     if (mine === turn) $('list').ariaBusy = 'false'
   }
@@ -1775,6 +1823,7 @@ function render(query, mode, message) {
   offerDrafts()
   receipt()
   queue()
+  outbox()
   captured()
   proposed()
   chips()
@@ -2941,6 +2990,7 @@ const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this
   snippet_length:'Most characters that a result quotes from its note (100 to 1000)', old_note_days:'Days without a change after which a note counts as old (90 to 1095)',
   decision_review_days:'Days until the first suggested review of a decision (1 to 365)',
   trigger_least_meaning:'Least closeness in meaning that brings up a standing instruction, in percent (30 to 100)', burst_notes:'Notes within 10 minutes after which the next ones of AI clients wait for you (10 to 60)',
+  keep_unsent:'Keep new notes of the command line and AI clients that could not be sent',
   set_clear_dates:'Set the one later day in the text of a new note as its due date',
   rank_by_votes:'Let your votes change the order of searches',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',

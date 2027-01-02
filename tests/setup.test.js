@@ -874,6 +874,17 @@ test("uninstall names the file of renames, which holds project names", (t) => {
   assert(box.ok(["uninstall", "--yes"]).includes(box.file(".second-brain-github", "renamed.json")));
 });
 
+test("uninstall warns of notes that are not in GitHub and lists their file", (t) => {
+  const box = sandbox(t, { hook: true }), file = box.file(".second-brain-github", "outbox.json");
+  box.ok(["--yes", "--capture"]);
+  fs.writeFileSync(file, "[]");
+  assert(!box.ok(["uninstall", "--dry-run"]).includes("not in GitHub"));
+  fs.writeFileSync(file, '[{"id": "pending-0123456789ab"}]');
+  const said = box.ok(["uninstall", "--yes"]);
+  assert(said.includes(`new notes that are not in GitHub, in ${file}`));
+  assert.equal(said.split(file).length, 3);
+});
+
 test("the diagnostics report holds no planted secret, name, path or note", (t) => {
   const box = sandbox(t, { accounts: ["PLANT-account"], clients: ["cursor"] });
   box.ok(["--yes", "--repo", "PLANT-account/PLANT-repo"]);

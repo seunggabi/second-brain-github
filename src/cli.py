@@ -34,6 +34,7 @@ import notion
 import notion_pages
 import organize
 import obsidian
+import outbox
 import phone
 import portability
 import preferences
@@ -205,6 +206,9 @@ def build_parser(tools):
     sub.add_argument("--update", type=int, default=0, metavar="NUMBER",
                      help="show the newer text of an issue whose note was saved from an earlier version of it")
     sub.add_argument("--seen", default="", help="write the update that the preview with this value showed")
+    sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
+    sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
+    sub.add_argument("id", nargs="?", help="the pending ID from the list")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -533,6 +537,8 @@ def run(name, arguments, confirmed, seen=None):
         return phone.shortcut()
     if name == "phone_import":
         return phone.command(**arguments)
+    if name == "outbox":
+        return outbox_command(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -629,6 +635,20 @@ def read_mailbox(host, user, folder_name, port, **choice):
             return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
+
+
+def outbox_command(action, id):
+    if action == "list":
+        if id:
+            raise ValueError("list takes no ID.")
+        return outbox.waiting()
+    if not id:
+        raise ValueError("Give the pending ID from the list.")
+    at_terminal("It asks before it sends or discards a note.")
+    outbox.mine(id)
+    if not agreed(next(r for r in outbox.waiting() if r["id"] == id), dict(send="Send this note to GitHub now?", discard="Discard this note? It is stored nowhere else.")[action]):
+        return dict(status="Nothing was changed.")
+    return dict(send=outbox.send, discard=outbox.discard)[action](id)
 
 
 def settings_command(setting, value, reset, apply, add, remove):

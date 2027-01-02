@@ -37,6 +37,7 @@ import limits
 import links as proposed_links
 import operations
 import organize
+import outbox
 import overview
 import phone
 import portability
@@ -935,6 +936,13 @@ def take_back_import(data):
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
 
+
+def settle_kept(data):
+    """List the notes that could not be sent, after sending or discarding one of them if the user pressed that."""
+    done = dict(send=outbox.send, discard=outbox.discard)[known(data["how"], ("send", "discard"))](data["id"]) if data.get("how") else None
+    return dict(waiting=outbox.waiting(), done=done)
+
+
 ACTIONS = dict(
     load=load,
     ask=ask, newest=newest,
@@ -962,6 +970,7 @@ ACTIONS = dict(
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
+    outbox=settle_kept,
     proposals=lambda d: proposals.page(),
     review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),

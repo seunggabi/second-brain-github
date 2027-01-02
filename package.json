@@ -59,6 +59,7 @@
     "src/outside.py",
     "src/projects.py",
     "src/proposals.py",
+    "src/outbox.py",
     "src/overview.py",
     "src/phone.py",
     "src/portability.py",
