@@ -1648,6 +1648,9 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "이 이슈의 기억을 업데이트할 수 없습니다. 저장된 적이 없거나, 휴지통에 있거나, 검토를 기다리거나, 제외된 기억입니다.",
   "The note or the issue changed since the preview. Run it again without --seen.": "미리보기 뒤에 기억이나 이슈가 바뀌었습니다. --seen 없이 다시 실행해 주세요.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "이 기억이 다른 곳에서 바뀌어 삭제하지 않았습니다. get으로 다시 읽고, 삭제하기 전에 사용자에게 다시 확인해 주세요.",
-  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요."
+  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요.",
+  "Enter a query.": "검색어를 입력해 주세요.",
+  "With --query the first model is `active`.": "--query를 쓰면 첫 번째 모델은 `active`여야 합니다.",
+  "Enter the number of the proposal.": "제안 번호를 입력해 주세요."
  }
 }

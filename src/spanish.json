@@ -1648,6 +1648,9 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "La nota de esta incidencia no se puede actualizar: nunca se guardó, está en la papelera, espera revisión o está excluida.",
   "The note or the issue changed since the preview. Run it again without --seen.": "La nota o la incidencia cambió después de la vista previa. Ejecútalo de nuevo sin --seen.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "Esta nota cambió en otro lugar, así que no se eliminó. Léela de nuevo con get y vuelve a preguntar al usuario antes de eliminarla.",
-  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo."
+  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo.",
+  "Enter a query.": "Escribe una búsqueda.",
+  "With --query the first model is `active`.": "Con --query el primer modelo es `active`.",
+  "Enter the number of the proposal.": "Escribe el número de la propuesta."
  }
 }

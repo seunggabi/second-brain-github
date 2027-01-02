@@ -1,4 +1,5 @@
 import contextlib
+import contextvars
 import hashlib
 import inspect
 import json
@@ -740,6 +741,11 @@ def embed(texts):
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 
 
+# For simulate.py only, which compares without writing: (model, compute) in place of the active one, and other least values.
+OTHER_MODEL = contextvars.ContextVar("other_model", default=None)
+TRIED = contextvars.ContextVar("tried", default={})
+
+
 def named(rows, query):
     """Return the position of the one note whose ID is the query or begins with it, else None.
 
@@ -784,7 +790,8 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
             texts[i], *more = parts(row["text"])
             places[i] = [i, *range(len(texts), len(texts) + len(more))]
             texts += more
-    wanted, vectors = memo.embed(embedding_model(), query, texts, embed)
+    model, compute = OTHER_MODEL.get() or (embedding_model(), embed)
+    wanted, vectors = memo.embed(model, query, texts, compute)
     close = vectors @ wanted
     best = {i: at[close[at].argmax()] for i, at in places.items()}
     similarity = close[:len(rows)].astype(float).round(4)
@@ -821,7 +828,7 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
 
 def least_needed():
     """Return what a note found by meaning or shared letters alone must reach: by meaning, the same for a long note, by letters."""
-    chosen = needed()
+    chosen = {**needed(), **TRIED.get()}
     return chosen["meaning"] / 100, (chosen["meaning"] + LONG_NOTE) / 100, chosen["letters"] / 100
 
 
@@ -1314,17 +1321,17 @@ def settle_ties(rows):
     rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
 
 
-def search_days(rows, query, project, period, limit):
+def search_days(rows, query, project, period, limit, explain=False):
     """Search the notes of these days, then all. Return at most limit in order, the mode and {ID: the words that found it}."""
     inside, rest, ranked, asked = [r for r in rows if in_period(r, period)], period.pop("rest"), [], {}
     ways = set()
     # The words for the days can also find a note, as in "it is my turn this week".
     for words in (rest, query):
-        found, way = search(inside, words, project, "hybrid", drop_weak=True)
+        found, way = search(inside, words, project, "hybrid", drop_weak=True, explain=explain)
         ways.add(way)
         ranked += [r for r in found if r["id"] not in asked]
         asked = {**{r["id"]: words for r in found}, **asked}
-    every, used = search(rows, query, project, "hybrid", drop_weak=True)
+    every, used = search(rows, query, project, "hybrid", drop_weak=True, explain=explain)
     ranked += [r for r in every if r["id"] not in asked]
     # A period may not push out the best notes of the normal search.
     kept = {r["id"] for r in every[:max(1, min(2, limit // 2))]}

@@ -43,6 +43,7 @@ import profiles
 import proposals
 import readers
 import share
+import simulate
 import sources
 import store
 import tasks
@@ -143,6 +144,7 @@ def build_parser(tools):
     sub = command("compare_models", "Try another local model beside the active one on made-up sentences. Changes nothing.")
     sub.add_argument("first", help="a model folder, or `active`")
     sub.add_argument("second", help="a model folder, or `active`")
+    sub.add_argument("--query", action="append", help="compare the search of your own notes for this query instead; repeat it. Nothing is written")
     sub = command("vote", "Record on this computer whether a search result was useful.")
     sub.add_argument("id")
     sub.add_argument("verdict", choices=feedback.VOTES)
@@ -298,9 +300,11 @@ def build_parser(tools):
     sub.add_argument("--remove", action="append", default=[], metavar="ENTRY", help="take one entry off a list; repeat it")
     sub.add_argument("--reset", action="store_true", help="set it back to its default")
     sub.add_argument("--apply", action="store_true", help="save a change that can delete or open something")
+    sub.add_argument("--compare", action="append", metavar="QUERY", help="search your notes with the stored value and with VALUE; repeat it. Nothing is changed")
     sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
-    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
-    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick", "impact"))
+    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again, pick and impact")
+    sub.add_argument("--query", action="append", help="a search to run before and after the proposal; repeat it (impact)")
     sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
     sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
     sub.add_argument("--commit", default="", metavar="SHA", help="the commit that you saw, as the list and the preview name it. Nothing newer is taken (needed for merge, again and pick --apply)")
@@ -508,7 +512,8 @@ def run(name, arguments, confirmed, seen=None):
             at_terminal("It asks before it writes.")
         return mend.check_notes(**arguments, agree=agreed)
     if name == "compare_models":
-        return compare.compare(**arguments)
+        queries = arguments.pop("query")
+        return simulate.settings(queries, **arguments) if queries else compare.compare(**arguments)
     if name == "votes" and arguments["reset"] and not confirmed:
         raise ConfirmationRequired("This deletes all votes on this computer. Pass --yes to delete them.")
     if name in ("vote", "votes", "vote_preview"):
@@ -551,6 +556,9 @@ def run(name, arguments, confirmed, seen=None):
     if name == "list_page":
         return list_page(**arguments)
     if name == "proposals":
+        queries = arguments.pop("query")
+        if arguments["action"] == "impact":
+            return simulate.proposal(arguments["number"], queries or [])
         return proposals.command(**arguments)
     if name == "settings":
         return settings_command(**arguments)
@@ -651,7 +659,11 @@ def outbox_command(action, id):
     return dict(send=outbox.send, discard=outbox.discard)[action](id)
 
 
-def settings_command(setting, value, reset, apply, add, remove):
+def settings_command(setting, value, reset, apply, add, remove, compare=None):
+    if compare:
+        if add or remove or reset or apply:
+            raise ValueError("--compare takes only a setting, its value and queries.")
+        return simulate.settings(compare, setting=setting, value=value)
     given = (value is not None) + reset + bool(add or remove)
     if not given:
         if apply:
