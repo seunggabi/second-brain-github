@@ -151,6 +151,7 @@ class RerankTest(RepositoryTest):
             self.assertEqual((self.command("on")[0], rerank.switch().exists()), (1, False))
             files.side_effect = None
             self.assertEqual((self.command("on")[0], rerank.switch().exists()), (0, True))
+            self.assertEqual(rerank.switch().stat().st_mode & 0o777, 0o600)
             code, shown = self.command("off")
         self.assertEqual((code, rerank.switch().exists()), (0, False))
         self.assertIn(str(rerank.folder()), shown.replace("\n", ""))
@@ -163,6 +164,11 @@ class RerankTest(RepositoryTest):
         self.addCleanup(store.WRITER.reset, token)
         with self.assertRaisesRegex(ValueError, "Only the user"):
             rerank.command("on", lambda *_: True)
+
+    def test_the_session_hooks_search_nothing(self):
+        # So they can neither load the model nor wait for it. A hook that searches needs a limit of its own first.
+        text = Path(rerank.__file__).with_name("hook.py").read_text("utf-8")
+        self.assertNotRegex(text, r"brain\.(recall|search\w*|rank)\(|rerank")
 
     def test_a_wrong_download_is_deleted(self):
         def fetch(model, name, revision, local_dir, token):

@@ -166,7 +166,8 @@ def command(action, agree):
         if not whole():
             download()
         model()("a question", "a note")
-        profiles.base().mkdir(mode=0o700, parents=True, exist_ok=True)
-        switch().write_text(json.dumps(dict(model=MODEL, revision=REVISION)) + "\n", "utf-8")
+        import hook
+
+        hook.replace(switch(), json.dumps(dict(model=MODEL, revision=REVISION)) + "\n")
     return dict(on=switch().is_file(), model_is_here=whole(), runtime_is_here=bool(importlib.util.find_spec("onnxruntime")),
                 folder=str(folder()), **ABOUT)

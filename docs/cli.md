@@ -816,7 +816,7 @@ The first command shows the state and the cost. `on` shows the cost, asks, and o
 | On | 0.408 | 0.680 | 0.283 |
 
 - **Only the order changes.** The second model sees what the normal search has chosen, so notes that are held, in the trash or left out never reach it. A note whose ID you enter, or that holds the words or quoted words of the query, stays first. Your votes count after it.
-- **When it cannot run** because of a missing or changed file, too little memory or more than 3 seconds, the normal order is used and `second_pass` in the answer says why. The first search of a program also loads the model within these 3 seconds.
+- **When it cannot run** because of a missing or changed file, too little memory or more than 3 seconds, which it checks between two notes, the normal order is used and `second_pass` in the answer says why. The first search of a program also loads the model within these 3 seconds.
 - Only `recall` uses it, and `settings --compare`, which shows what recall gives. A search for days, such as "last week", the lists of the dashboard, `find_memories` and the session hooks keep the normal order.
 - Your notes and queries stay on this computer.
 - `off` names the folder to delete, `~/.cache/second-brain-github/rerank`. `uninstall` removes it too. It counts for all profiles of this computer.
