@@ -140,7 +140,6 @@ Without `--apply` each command only shows what it would change.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
 
-
 ### Large changes in the dashboard
 
 **Overview** lists under **Large changes made here** each import of a backup and each project that you renamed, merged or deleted in the dashboard. **Preview undo** shows what goes back and what stays, with the reason. It also works after you reload the page or restart the dashboard.
@@ -671,9 +670,12 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 
 ```sh
 .venv/bin/python src/cli.py report compare --project default --from 2026-01-01 --to 2026-02-01
+.venv/bin/python src/cli.py report quality --project default
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
+
+`quality` lists each note that is stale, has the same words as another note of its project, or has a broken link, once, with its reasons. It keeps the counts of each day on which it ran in a private file on this computer, without note text. A day without a row was not checked.
 
 ## Most recalled notes
 

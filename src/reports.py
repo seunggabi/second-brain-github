@@ -1,11 +1,15 @@
 """Reports about one project that only read. None changes a note, and none is a tool of an AI client."""
+import json
 import re
+from collections import Counter
 from datetime import datetime, time
 
+import activity
 import brain
 import digest
 import limits
 import organize
+import overview
 import store
 
 # One comparison reads at most this many old files, 250 in each request.
@@ -122,5 +126,91 @@ def compare(project, first, second):
     return dict(result, complete=not why, why=" ".join(why))
 
 
-def run(kind, project="", first="", second=""):
-    return compare(project, first, second)
+# ---- quality ----
+
+CHECKS = ("stale", "possible_duplicate", "broken_link")
+KEPT_DAYS, LISTED = 90, 50
+
+
+def projects_in(snapshot, name, notes):
+    """Return the named project, or without a name all that are not archived, each with its notes."""
+    rows = overview.in_view(snapshot, notes.values(), name)
+    closed = {p for p, item in brain.about_projects(snapshot).items() if item["archived"]}
+    names = [name] if name else sorted({p for r in rows for p in brain.projects_of(r)} - closed)
+    return {p: [r for r in rows if brain.in_project(r, p)] for p in names}
+
+
+def findings(snapshot, rows, notes, on):
+    """Return {note ID: the reasons to review it}. One note is listed once, whatever the number of reasons."""
+    rows = [r for r in rows if r["status"] != "deprecated" and not digest.is_proposal(r)]
+    found = {}
+    for row, reasons in digest.stale(snapshot, "", on, among=rows):
+        found.setdefault(row["id"], {})["stale"] = reasons
+    same = {}
+    for row in rows:
+        if not digest.is_digest(row) and (words := frozenset(digest.words(row["text"]))):
+            same.setdefault(words, []).append(row["id"])
+    for ids in same.values():
+        for key in ids if len(ids) > 1 else ():
+            found.setdefault(key, {})["possible_duplicate"] = [i for i in ids if i != key]
+    for row in rows:
+        if lost := [e["target"] for e in row["links"] if e["target"] not in notes]:
+            found.setdefault(row["id"], {})["broken_link"] = lost
+    return found
+
+
+def history_file(repo):
+    return store.cache_path(repo).with_suffix(".quality")
+
+
+def counted(path):
+    try:
+        lines = path.read_text("utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+            rows.append(dict(day=str(row["day"]), project=str(row["project"]),
+                             **{k: int(row[k]) for k in ("notes", "to_review", *CHECKS)}))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return rows
+
+
+def quality(project=""):
+    """List the notes to review and the counts of the days on which this report ran. Keeps counts only, no text."""
+    snapshot = store.load()
+    name, notes = scope(snapshot, project)
+    on, path = brain.today(), history_file(snapshot.repo)
+    today, items = [], {}
+    for p, rows in projects_in(snapshot, name, notes).items():
+        found = findings(snapshot, rows, notes, on)
+        today.append(dict(day=on, project=p, notes=sum(r["status"] != "deprecated" for r in rows), to_review=len(found),
+                          **{c: sum(c in reasons for reasons in found.values()) for c in CHECKS}))
+        for key, reasons in found.items():
+            items[key] = dict(id=key, revision=notes[key]["revision"], project=notes[key]["project"],
+                              title=organize.title(notes[key]), reasons=reasons, **store.mark(notes[key]))
+    names = {r["project"] for r in today}
+    past = [r for r in counted(path) if (r["day"], r["project"]) not in {(on, p) for p in names}]
+    days = sorted({r["day"] for r in past} | {on})[-KEPT_DAYS:]
+    rows = [r for r in past + today if r["day"] in days]
+    with store.locked(path):
+        activity.replace(path, rows)
+    denominator = len({r["id"] for own in projects_in(snapshot, name, notes).values() for r in own if r["status"] != "deprecated"})
+    return dict(to_review=len(items), notes=denominator, trend={p: [r for r in rows if r["project"] == p] for p in sorted(names)},
+                items=list(items.values())[:LISTED], omitted=max(0, len(items) - LISTED),
+                actions=dict(stale="cli.py review_stale --project NAME, then keep, update or set_status",
+                             possible_duplicate="read both with cli.py get ID, then cli.py forget ID",
+                             broken_link="cli.py check_links --project NAME, then link or unlink"),
+                note="Counts are kept on this computer for each day on which this report ran. A day without a row was not checked, "
+                     "which is not zero findings. possible_duplicate means notes of a project with the same words.")
+
+
+# ---- the command ----
+
+def run(kind, project="", first="", second="", period=(), seen=""):
+    if kind == "compare":
+        return compare(project, first, second)
+    return quality(project)

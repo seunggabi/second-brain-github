@@ -467,6 +467,10 @@ class OutTest(GateCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)
             self.judge(name, json.loads(out.getvalue()))
+        for argv in (["quality"]):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["report", *argv, "--json"]), 0, argv)
+            self.judge("report", json.loads(out.getvalue()))
         # A backup holds everything. The other files are for reading.
         self.assertIn(HELD, (self.home / "out.json").read_text("utf-8"))
         files = "".join(p.read_text("utf-8") for p in [self.home / "out.ics", *(self.home / "out-vault").rglob("*")] if p.is_file())
