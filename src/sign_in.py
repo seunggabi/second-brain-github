@@ -17,6 +17,18 @@ import excluded
 import store
 
 SCOPES = ("read", "write")
+# The scope of every tool and REST address. What is not listed here is closed to remote programs.
+NEEDS = {name: scope for scope, names in dict(
+    read="""search_memories recall get list_recent history list_projects connections brief get_prompt_capsule digest review_stale
+        suggest_links suggest_merges review_held identity explore_memory find_memories list_tags check_links blocked_tasks
+        list_decisions calibration standing_instructions
+        /mcp /health /config /quota /stats /graph /stats/recalled /list /trash /recall /entry /entry/history /projects
+        /connections /brief /digest /prompt-capsules/core /prompt-capsules/project""",
+    write="""save_memory update_memory delete_memory remember append update set_status forget undo move_project link unlink resolve
+        move_task save_digest keep bulk_edit undo_bulk set_project rename_tag set_repeat finish_occurrence record_decision
+        resolve_decision add_standing_instruction set_standing_instruction
+        /capture /append /update /status /forget /undo /link /unlink /loops/resolve /loops/move""").items()
+    for name in names.split()}
 WAIT_SECONDS, CODE_SECONDS, ACCESS_SECONDS = 600, 300, 3600
 # A session that is not used for this long ends.
 IDLE_SECONDS = 30 * 24 * 3600

@@ -1,8 +1,11 @@
+import asyncio
 import stat
 import tempfile
 import unittest
 from pathlib import Path
 
+import brain
+import http_api
 import sign_in
 
 ASKED = dict(redirect="https://client.example/back", challenge="c" * 43, resource="https://memory.example/mcp")
@@ -111,6 +114,16 @@ class SessionsTest(unittest.TestCase):
 
     def test_a_name_cannot_move_the_cursor(self):
         self.assertEqual(sign_in.shown("Good\x1b[2J\n\u202eclient\u200b"), "Good [2J client")
+
+
+class ScopesTest(unittest.TestCase):
+    def test_every_tool_and_address_has_a_scope(self):
+        tools = {tool.name for tool in asyncio.run(brain.server.list_tools())}
+        paths = {route.path for route in http_api.create_app("token", "127.0.0.1:1").app.routes}
+        self.assertEqual(set(sign_in.NEEDS), tools | paths, "Add what is new to sign_in.NEEDS: read, or write if it can change a note.")
+        for method, path, tool, _ in http_api.ROUTES:
+            self.assertEqual(sign_in.NEEDS[path], sign_in.NEEDS[tool], path)
+            self.assertEqual(sign_in.NEEDS[path], "write" if method == "POST" else "read", path)
 
 
 if __name__ == "__main__":
