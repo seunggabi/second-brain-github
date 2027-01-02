@@ -165,6 +165,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A [team profile](docs/team.md): `cli.py team` shows who can use the private repository of each profile, and adds, changes and removes people after a preview. Open tasks can go to another member first. After GitHub ended the access, nothing of this profile is shown any more, also not from the copy on the computer. (#34, #87)
 - `cli.py share` copies one note to the private repository of another profile after a preview, and `cli.py unshare` puts that copy into the trash there. A stopped run goes on without a second copy. See [Share one note](docs/share.md). (#35)
 - `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
+- The setting `rank_by_votes`, off until you turn it on, lets your votes on search results move them a few places for the same query. `--no-votes` gives the order without them, and `votes --reset` now needs `--yes`.
 
 ### Changed
 

@@ -106,6 +106,8 @@ def build_parser(tools):
             else:
                 sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,
                                  **settings)
+        if tool.name in ("search_memories", "recall"):
+            sub.add_argument("--no-votes", dest="_plain", action="store_true", help="the order without your votes")
         if tool.name == "delete_memory":
             sub.add_argument("--yes", dest="_yes", action="store_true",
                              help="confirm a permanent delete in the original format")
@@ -139,8 +141,9 @@ def build_parser(tools):
     sub.add_argument("id")
     sub.add_argument("verdict", choices=feedback.VOTES)
     sub.add_argument("--query", required=True, help="the query that showed it. Only its fingerprint is kept")
-    command("votes", "Review the votes. Add --json to export them.").add_argument(
-        "--reset", action="store_true", help="delete all votes")
+    sub = command("votes", "Review the votes. Add --json to export them.")
+    sub.add_argument("--reset", action="store_true", help="delete all votes")
+    sub.add_argument("--yes", dest="_yes", action="store_true", help="confirm the delete")
     command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
         "query")
     sub = command("chats", "List and save threads of a ChatGPT or Claude export file. Writes only with --apply.")
@@ -463,6 +466,8 @@ def run(name, arguments, confirmed):
         return action(**arguments)
     if name == "compare_models":
         return compare.compare(**arguments)
+    if name == "votes" and arguments["reset"] and not confirmed:
+        raise ConfirmationRequired("This deletes all votes on this computer. Pass --yes to delete them.")
     if name in ("vote", "votes", "vote_preview"):
         return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
     if name == "chats":
@@ -631,6 +636,7 @@ def main(argv=None):
     arguments = vars(parser.parse_args(argv))
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
     confirmed = arguments.pop("_yes", False)
+    plain = feedback.PLAIN.set(arguments.pop("_plain", False))
     try:
         if name in ("profile", "profile_add"):
             found = profiles.show() if name == "profile" else profiles.add(**arguments)
@@ -667,6 +673,8 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
+    finally:
+        feedback.PLAIN.reset(plain)
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
     return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
