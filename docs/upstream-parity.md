@@ -27,11 +27,11 @@ The number before was 87.7. A later count gave 89.4 and was too high. A review f
 | src/routes/config.ts | 0 | 0 | 0 | 2 | 2 |
 | src/routes/entries.ts | 4 | 0 | 1 | 8 | 13 |
 | src/routes/graph.ts | 4 | 0 | 0 | 0 | 4 |
-| src/routes/index.ts | 0 | 0 | 1 | 0 | 1 |
+| src/routes/index.ts | 0 | 1 | 0 | 0 | 1 |
 | src/routes/integrations.ts | 0 | 0 | 2 | 0 | 2 |
 | src/routes/ledger.ts | 0 | 0 | 0 | 3 | 3 |
 | src/routes/migration.ts | 0 | 0 | 4 | 0 | 4 |
-| src/routes/oauth-revoke.ts | 0 | 0 | 1 | 0 | 1 |
+| src/routes/oauth-revoke.ts | 0 | 0 | 0 | 1 | 1 |
 | src/routes/projects.ts | 0 | 1 | 0 | 2 | 3 |
 | src/routes/prompt-capsule.ts | 2 | 1 | 0 | 0 | 3 |
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
@@ -39,9 +39,9 @@ The number before was 87.7. A later count gave 89.4 and was too high. A review f
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
 | public/js | 23 | 12 | 7 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
-| src | 13 | 14 | 4 | 3 | 34 |
+| src | 13 | 15 | 3 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 87 | 59 | 58 | 37 | 241 |
+| **All** | 87 | 61 | 55 | 38 | 241 |
 
 ### How the number is counted
 
@@ -307,7 +307,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/oauth/authorize` | missing | - |
+| `/oauth/authorize` | partial | `/authorize` of `http_api.py --public-url`. The owner approves with `remote approve` at a terminal, not on the page. Missing: a trial at a real public address |
 
 ### src/routes/integrations.ts
 
@@ -337,7 +337,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/oauth/revoke-all` | missing | - |
+| `/oauth/revoke-all` | replaced | `remote revoke --all` on the command line, and `remote revoke` for one session |
 
 ### src/routes/projects.ts
 
@@ -469,7 +469,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `mcp` | partial | `brain.py`, `http_api.py` |
 | `memory` | implemented | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
 | `migration` | partial | `store.migrate`. The local file of embeddings is rebuilt by a search, not by a migration |
-| `oauth` | missing | - |
+| `oauth` | partial | `sign_in.py`, with the OAuth parts of the MCP SDK. Missing: a trial with the apps of others |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
 | `prompt-capsule` | implemented | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
 | `push` | missing | - |

@@ -6,7 +6,8 @@ An AI app on another computer or on the web can use your notes after you allow i
 
 - **The server still listens only on `127.0.0.1`.** You need an HTTPS proxy of your own in front of it, a name for it and a certificate. This project hosts nothing and opens no tunnel.
 - **Everybody can reach the sign-in addresses.** Everything else needs a session that you allowed.
-- **Who has a session reads all your notes.** There is no session for one project. With `write` it can also add, change and delete notes, as an AI client on this computer can. Such changes carry the same mark, go through the same review and can be undone. What only the dashboard can do stays there.
+- **Who has a session reads all your notes.** That includes notes that wait for your review, notes in the trash, and projects that `hooks.json` excludes, because that file only stops hooks. There is no session for one project. With `write` it can also add, change and delete notes, as an AI client on this computer can. Such changes go through the same review and can be undone. The history shows them as `(remote)` with the name that the program chose. What only the dashboard can do stays there.
+- **No session can make or change a standing instruction**, because that reaches every other AI at once. `add_standing_instruction` and `set_standing_instruction` are closed, and other tools refuse such a note. Reading them works.
 - **Your proxy sees everything**, because HTTPS ends there. So does a service that runs it for you.
 
 The safe boundary of this computer does not hold for the public address: the token file does not work there, and sessions do not work on the local address.
@@ -51,7 +52,7 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote revoke SESSION_ID
 BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote revoke --all
 ```
 
-`sessions` shows the name, the scope, when it began and when it was last used, to the minute. It never shows a token. `revoke` works at once, also while the server runs, and leaves the other sessions alone. A program that got more rights has two sessions, the old one and the new one.
+`sessions` shows the name, the scope, when it began and when it was last used, to the minute. It never shows a token. `revoke` works from the next request on, also while the server runs, and leaves the other sessions alone. A call that runs already is finished. A program that got more rights has two sessions, the old one and the new one.
 
 To turn everything off, stop the server and run `remote revoke --all`. Without `--public-url` no session works, but it stays in the list until you end it or 30 days pass without use.
 
