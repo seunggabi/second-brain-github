@@ -5947,6 +5947,22 @@ def long_name(page):
     yes.click()
     expect(page.locator("#toast")).to_contain_text("Added to To do")
     assert len(notes(f"Read {name}")) == 1 and len(sent) == 5, sent
+    # A draft that this browser kept before the name counted as a token.
+    world.offline = True
+    page.click("nav a[href='#library']")
+    save(page, "Kept for later")
+    page.get_by_role("button", name="Keep in this browser and send later").click()
+    expect(page.locator("#queue")).to_contain_text("Kept for later")
+    page.evaluate("""text => { const k = Object.keys(localStorage).find(k => k.startsWith('queue:')), l = JSON.parse(localStorage[k])
+        l[0].text = text; localStorage[k] = JSON.stringify(l) }""", f"Draft {name}")
+    world.offline = False
+    page.reload()
+    page.get_by_role("button", name="Review and send").click()
+    page.get_by_role("button", name="Yes, save it").click()
+    page.locator("#refused form").get_by_role("button", name="Save", exact=True).click()
+    yes.click()
+    expect(page.locator("#refused form")).to_have_count(0)
+    assert len(notes(f"Draft {name}")) == 1 and len(sent) == 6, sent
 
 
 def held_notes(page):

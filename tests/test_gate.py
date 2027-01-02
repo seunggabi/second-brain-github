@@ -82,6 +82,8 @@ def unmarked(value, word, marked=False):
 
 
 class GateCase(test_digest.DigestCase):
+    issue = ORDER
+
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
@@ -98,7 +100,7 @@ class GateCase(test_digest.DigestCase):
         if path == "rate_limit":
             return dict(resources={k: dict(limit=1, remaining=1, reset=1) for k in ("core", "graphql")})
         if "/issues/" in path:
-            return dict(id=7, title="Printer", state="open", body=ORDER, updated_at="2026-01-02T00:00:00Z", html_url="https://github.com/a/b/issues/5")
+            return dict(id=7, title="Printer", state="open", body=self.issue, updated_at="2026-01-02T00:00:00Z", html_url="https://github.com/a/b/issues/5")
         return self.github.api(path, payload)
 
     def library(self):
@@ -256,6 +258,7 @@ class InTest(GateCase):
 
     def ways(self, text, codes=(0,)):
         """Return {name: a call that brings the text in as the words of others}. codes: how a command may end."""
+        self.issue = text
         export, note = self.home / "conversations.json", self.home / "vault" / "note.md"
         export.write_text(json.dumps([dict(uuid="t", name="T", chat_messages=[dict(sender="human", text=text)])]))
         note.parent.mkdir()
@@ -306,6 +309,7 @@ class InTest(GateCase):
 
     def test_only_the_page_can_say_that_a_name_is_no_secret(self):
         """No tool, command or import takes that answer, and none of their refusals tells about it."""
+        self.addCleanup(dashboard.OFFERS.clear)
         k = self.library()
         asked = dict(text=LONG_NAME, project="p", tags=[], due="", task=False)
         with self.assertRaises(ValueError) as refused:

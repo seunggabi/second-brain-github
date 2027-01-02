@@ -56,6 +56,7 @@ class ServerTest(RepositoryTest):
 class NameTest(ServerTest):
     def test_no_route_takes_the_answer_that_a_name_is_no_secret(self):
         """Only the page of the dashboard can give it, and a program is not told about it."""
+        self.addCleanup(dashboard.OFFERS.clear)
         name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
         page = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                           headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})

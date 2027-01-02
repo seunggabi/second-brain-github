@@ -150,6 +150,7 @@ class ActionTest(RepositoryTest):
         hooks = patch("profiles.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
         hooks.start()
         self.addCleanup(hooks.stop)
+        self.addCleanup(dashboard.OFFERS.clear)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
