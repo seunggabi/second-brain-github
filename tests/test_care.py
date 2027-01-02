@@ -85,6 +85,8 @@ class DiskTest(BulkCase):
         (drafts / "job.json").write_text("draft", "utf-8")
         (root / "obsidian" / "out").symlink_to("/")
         kept = {p for p in [*root.rglob("*"), drafts / "job.json"]} - {copy, others["tmpaaaaaaaa"], vectors, half_vectors}
+        with patch.object(care.outbox, "path", return_value=drafts / "job.json"):
+            self.assertEqual(care.disk_use()["unsent_notes"], 5)
         report = care.disk_use()
         self.assertEqual((report["note_copies"]["user/notes"], report["pending_captures"], report["import_undo_files"]),
                          (copy.stat().st_size, 5, 4))
