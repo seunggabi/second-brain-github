@@ -1676,6 +1676,8 @@
   "The file suggest.json of your settings cannot be read, so nothing was done.": "설정의 suggest.json 파일을 읽을 수 없어 아무것도 하지 않았습니다.",
   "Use --on or --off, not both.": "--on과 --off 중 하나만 사용하세요.",
   "This choice does not fit the report. See cli.py report --help.": "이 보고서에는 맞지 않는 선택입니다. cli.py report --help를 확인하세요.",
+  "This path is not a file.": "이 경로는 파일이 아닙니다.",
+  "The new name of this file cannot be written into a note.": "이 파일의 새 이름은 메모에 쓸 수 없습니다.",
   "Name the project.": "프로젝트 이름을 적어 주세요."
  }
 }

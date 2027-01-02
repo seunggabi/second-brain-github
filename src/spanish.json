@@ -1676,6 +1676,8 @@
   "The file suggest.json of your settings cannot be read, so nothing was done.": "No se puede leer el archivo suggest.json de tus ajustes, así que no se hizo nada.",
   "Use --on or --off, not both.": "Usa --on o --off, no ambos.",
   "This choice does not fit the report. See cli.py report --help.": "Esta elección no corresponde al informe. Consulta cli.py report --help.",
+  "This path is not a file.": "Esta ruta no es un archivo.",
+  "The new name of this file cannot be written into a note.": "El nombre nuevo de este archivo no se puede escribir en una nota.",
   "Name the project.": "Escribe el nombre del proyecto."
  }
 }

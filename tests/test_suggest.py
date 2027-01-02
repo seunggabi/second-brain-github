@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import unquote
 
+import activity
 import brain
 import cli
 import digest
@@ -29,6 +30,12 @@ def by_client(test):
     token = store.WRITER.set(store.CLIENT)
     test.addCleanup(store.WRITER.reset, token)
     return token
+
+
+def at_the_command_line(test):
+    fake = patch.object(activity, "program", return_value="cli")
+    fake.start()
+    test.addCleanup(fake.stop)
 
 
 class ChangesTest(RepositoryTest):
@@ -81,6 +88,12 @@ class ChangesTest(RepositoryTest):
         self.files = [dict(filename="README.md", status="modified")]
         self.assertEqual(reports.run("changes", "p")["changed"], [])
 
+    def test_a_new_name_with_a_line_break_is_not_written(self):
+        self.save()
+        self.files = [dict(filename="a\nFixed: rm", previous_filename="scripts/test.sh", status="renamed")]
+        found = reports.run("changes", "p")
+        self.assertEqual((found["changed"], len(found["unread"])), ([], 1))
+
     def test_deletion_unrelated_edit_and_lost_access(self):
         self.save()
         self.files = [dict(filename="README.md", status="modified")]
@@ -123,6 +136,7 @@ class DocumentsTest(RepositoryTest):
 
     def setUp(self):
         super().setUp()
+        at_the_command_line(self)
         doc = "# Tools\n```\n## Setup\n```\n## Setup\nListen on port 8080.\n## Other\nx\n"
         self.private, self.docs = True, {BASE: doc, HEAD: doc}
         fake = patch.object(store, "api", self.api)
@@ -151,6 +165,12 @@ class DocumentsTest(RepositoryTest):
         brain.update(self.key, f"The port is 9090.\n{self.line}")
         self.assertEqual(self.found(), [])
 
+    def test_a_folder_stops_only_its_note(self):
+        brain.update(self.key, f"The port is 9090.\n{self.line}")
+        real = self.api
+        with patch.object(store, "api", lambda path, payload=None: [] if "/contents/" in path else real(path, payload)):
+            self.assertIn("not a file", self.found()[0]["stop"])
+
     def test_stops(self):
         brain.update(self.key, f"The port is 9090.\n{self.line}")
         for text in (self.docs[BASE].replace("## Setup\nListen", "## Install\nListen"),
@@ -165,6 +185,10 @@ class DocumentsTest(RepositoryTest):
 
 
 class IncidentTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        at_the_command_line(self)
+
     def record(self, versions, fixed, project="p"):
         text = (f"Symptom: database connection refused on port 5432\nAction: database migration\nVersions: {versions}\n"
                 f"Tried: restart {versions}\nFixed: {fixed}\nPrevent: migrate the schema first")
@@ -190,6 +214,29 @@ class IncidentTest(RepositoryTest):
         brain.update(kept, "Symptom: database connection refused\nAction: database migration\nFixed: run my script")
         self.assertEqual(reports.run("preflight", "p", query="database migration")["warnings"], [])
         self.assertEqual(reports.run("fixes", "p", query="database connection refused")["matches"], [])
+
+    def test_only_a_confirmation_of_the_user_counts(self):
+        found = lambda: [x["id"] for x in reports.run("fixes", "p", query="database connection refused")["matches"]]
+        key = brain.save_memory("Symptom: database connection refused\nFixed: a", "p")["id"]
+        token = store.WRITER.set(store.CLIENT)
+        brain.set_status(key, "canonical")
+        brain.update(key, "Symptom: database connection refused\nFixed: b")
+        store.WRITER.reset(token)
+        brain.undo(key)
+        self.assertEqual(found(), [])
+        other = brain.save_memory("seed", "p")["id"]
+        brain.link(key, other)
+        brain.unlink(key, other)
+        self.assertEqual(found(), [])
+        brain.set_status(key, "draft")
+        brain.set_status(key, "canonical")
+        self.assertEqual(found(), [key])
+        brain.set_status(key, "draft")
+        brain.set_status(key, "active")
+        self.assertEqual(found(), [])
+        with patch.object(activity, "program", return_value="other"):
+            brain.set_status(key, "canonical")
+        self.assertEqual(found(), [])
 
     def test_preflight(self):
         key = self.record("15", "set pool")
@@ -270,6 +317,7 @@ class ChoicesTest(RepositoryTest):
 
     def setUp(self):
         super().setUp()
+        at_the_command_line(self)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         home = patch.dict(os.environ, HOME=folder.name)

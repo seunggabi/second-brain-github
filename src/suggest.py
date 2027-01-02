@@ -109,6 +109,10 @@ def changes(project):
                 # Not "no change": nobody knows.
                 unread.append(dict(id=row["id"], repository=repo, path=safe(path), problem=safe(str(error))))
                 continue
+            # A line break in a file name would become a line of the note.
+            if how == "renamed" and not file["filename"].isprintable():
+                unread.append(dict(id=row["id"], repository=repo, path=safe(path), problem="The new name of this file cannot be written into a note."))
+                continue
             line = re.compile(rf"(?m)^Watches: {re.escape(repo)}@{base} {re.escape(path)}[ \t]*$\n?")
             if how == "removed":
                 text = line.sub("", text)
@@ -160,6 +164,9 @@ def patched(old, new, text):
 
 def read(repo, commit, path):
     found = store.api(f"repos/{repo}/contents/{quote(path)}?ref={commit}")
+    # A folder comes as a list and a submodule has no content.
+    if not isinstance(found, dict) or "content" not in found:
+        raise RuntimeError("This path is not a file.")
     return base64.b64decode(found["content"]).decode("utf-8", "replace")
 
 
@@ -223,14 +230,18 @@ def documents(project):
 
 
 def confirmed(row):
-    """Tell whether the user, and no AI client, confirmed the text that the note has now."""
+    """Tell whether the text that the note has now was confirmed in the command line or the dashboard."""
     history = row["history"]
     states = [*(h["before"] for h in history), row]
-    at = next((i for i in reversed(range(len(history)))
-               if states[i + 1]["status"] == "canonical" and states[i]["status"] != "canonical"), None)
-    return at is not None and not any(
-        h.get("by") in ("brain", "http_api") and (i == at or states[i + 1]["text"] != states[i]["text"])
-        for i, h in enumerate(history) if i >= at)
+    user = lambda entry: entry.get("by") in ("cli", "dashboard")
+    at = next((i for i in reversed(range(len(history))) if history[i].get("action") == "status" and user(history[i])
+               and states[i + 1]["status"] == "canonical"), None)
+    if at is None:
+        return False
+    # Withdrawn since then needs a new confirmation. A note that is deprecated now is only named as obsolete.
+    later = states[at + 1:-1] if row["status"] == "deprecated" else states[at + 1:]
+    return all(s["status"] in ("canonical", "active") for s in later) and (row["text"] == states[at + 1]["text"] or all(
+        user(h) for i, h in enumerate(history) if i > at and states[i + 1]["text"] != states[i]["text"]))
 
 
 def covers(span, version):
