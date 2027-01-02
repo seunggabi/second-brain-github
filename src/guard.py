@@ -143,7 +143,7 @@ def _numbers(text):
             yield match.span()
 
 
-def _spans(name, text):
+def _spans(name, text, patterns=COMPILED):
     """Yield where one kind of secret appears. find and redact both use this, so they cannot disagree."""
     if name == "card or resident number":
         ids = [m.span() for m in ID.finditer(text)]
@@ -154,7 +154,7 @@ def _spans(name, text):
                 yield start, end
         return
     covered = 0
-    for match in COMPILED[name].finditer(text):
+    for match in patterns[name].finditer(text):
         end = match.end()
         # Already hidden. Looking again would read the rest of a long line once per match.
         if end <= covered:
@@ -197,6 +197,8 @@ def _spans(name, text):
 
 
 KINDS = (*COMPILED, "card or resident number")
+# The only kind that an ordinary long name can have too.
+RANDOM = "random token"
 
 
 # Characters that render as nothing. Format characters are matched by category as well.
@@ -237,6 +239,32 @@ def find(text):
     """Return the kinds of sensitive data present. Never returns the values."""
     found = _views(text)
     return [name for name in KINDS if any(next(_spans(name, v), None) for v in found)]
+
+
+def random_tokens(text):
+    """Return the parts that were taken for a random token, for the user who wrote the text and nobody else."""
+    return list(dict.fromkeys(v[start:end] for v in _views(text) for start, end in _spans(RANDOM, v)))
+
+
+# The same patterns, but a _ or - may stand before the start, as in my_ghp_. find takes that for a random token.
+_START = re.compile(r"\\b(?=\(\?:sk-|bearer|pwd|curl|\(\?:mysql)|\(\?<!\[\\w(/\+)?-\]\)")
+# The length first, or each _ of a long run would read the whole run again.
+_WHOLE = r"(?=[A-Za-z0-9/+]{40}(?![\w/+=-]))"
+JOINED = {name: re.compile(p if name == RANDOM else _START.sub(lambda m: rf"(?<![a-zA-Z0-9{m[1] or ''}])" + _WHOLE * bool(m[1]), p), COMPILED[name].flags)
+          for name, p in PATTERNS.items()}
+# For the same reason the first part of a JWT has an end here, and a longer one counts as a JWT. In find only one can start in each run.
+_JWT = JOINED["JWT"].pattern
+JOINED["JWT"] = re.compile(_JWT.replace("{8,}", "{8,2000}", 1) + "|" + _JWT.split("{8,}")[0] + "{2001}", JOINED["JWT"].flags)
+# Signs that look like a dash and do not count as one in Unicode.
+DASHES = "\u02d7\u2043\u2212"
+
+
+def name_only(text):
+    """Tell whether an ordinary long name may be all that was found: no token of a known format, also not one behind letters or with other dashes."""
+    if find(text) != [RANDOM]:
+        return False
+    plain = "".join("-" if c in DASHES or unicodedata.category(c) == "Pd" else c for c in text)
+    return not any(next(_spans(name, view, JOINED), None) for view in _views(plain) for name in KINDS if name != RANDOM)
 
 
 def redact(text):

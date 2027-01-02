@@ -30,6 +30,7 @@ import guard
 import jobs
 import maintenance
 import profiles
+import push
 import store
 import weekly
 
@@ -117,7 +118,8 @@ def remind(show_text=False):
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             json.dump(sorted(keys), file)
         fresh = keys - seen
-        if fresh:
+        # One way or the other, never both.
+        if fresh and not push.send(push.DUE):
             notify(message(rows, show_text))
         os.replace(temporary, path)
     finally:

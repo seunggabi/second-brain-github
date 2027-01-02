@@ -443,6 +443,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
 <p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
+<section aria-labelledby="push-title"><h2 id="push-title">Reminders in this browser</h2>
+<p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -830,12 +832,33 @@ const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
   // Also after an error, because only the answer can be lost.
-  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+  const asked = JSON.stringify([action, {...fields, operation:undefined, again:undefined}])
+  const result = await request(action, {...fields, ...seen && {seen}, not_secret:pass?.asked === asked ? pass.key : undefined}).catch(error => {
+    if (error.offer) error.offer.asked = asked
+    throw error
+  }).finally(() => {
     for (const id of ['ai-changes', 'large-changes', 'projectbook']) $(id).old = true
   })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
+/* The answer that a refused text holds no secret: the key from the server, and the save that it is for. */
+let pass = null
+/* Show what was taken for a random token and let the reader say that it is none. The server gives this for nothing else, and checks it again. */
+function offerPass(error, offer, send) {
+  const form = error.closest('form'), box = el('div', {data:{offer:''}},
+    el('p', {role:'alert'}, 'Only what is shown here was taken for a random token. If it is an ordinary name, you can save the text as it is, this one time. It then stays in your private GitHub repository and its history.'),
+    oldText(offer.parts.join('\n'), 'Taken for a random token'),
+    button('This is not a secret, save it', () => {
+      box.remove()
+      pass = offer
+      send()
+    }))
+  form.querySelector('[data-offer]')?.remove()
+  error.after(box)
+  // The answer is for the text that was refused.
+  form.addEventListener('input', () => box.remove(), {once:true})
+}
 // The revisions that this page wrote after one that it showed. They are no change by another device.
 const own = new Map()
 function queued(job) {
@@ -852,6 +875,8 @@ async function submit(form, job, open) {
   const all = [...form.elements].filter(c => !c.disabled), focused = document.activeElement, sent = open?.value
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
   const typed = JSON.stringify(all.map(c => c.value)), controls = open ? [send] : all
+  const answer = pass
+  form.querySelector('[data-offer]')?.remove()
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
@@ -863,6 +888,8 @@ async function submit(form, job, open) {
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
+  if (pass === answer) pass = null
+  if (failure?.offer && typed === JSON.stringify(all.map(c => c.value))) offerPass(error, failure.offer, () => { send.focus(); form.requestSubmit() })
   if (failure) error.textContent = failed('saved', failure) + (open && parted(open, sent) ? lost(failure)
     ? ' The first part of this text may already be saved. Look for it before you save it again.' : ' The first part of this text was not saved. What you typed after it was not sent yet.' : '')
   if (form.isConnected && document.activeElement === document.body || !open && form.contains(focused)) focused.focus()
@@ -2764,6 +2791,81 @@ function whatsNew() {
     button('Close', () => { box.replaceChildren(); heading().focus() })))
 }
 
+// ---- reminders in this browser ----
+const WORKER = window.trustedTypes ? trustedTypes.createPolicy('push', {createScriptURL:() => '/push.js'}).createScriptURL('') : '/push.js'
+// This scope holds no page, so the worker never stands between a page and the server.
+const registered = () => navigator.serviceWorker.getRegistration('/push.js')
+const subscription = async () => (await registered())?.pushManager.getSubscription()
+/* Start the worker, or take over its newest text. */
+async function working() {
+  const worker = await navigator.serviceWorker.register(WORKER, {scope:'/push.js', updateViaCache:'none'})
+  const next = worker.active || worker.installing || worker.waiting
+  while (!worker.active) {
+    if (next.state === 'redundant') throw new Error('The worker did not start.')
+    await new Promise(done => next.addEventListener('statechange', done, {once:true}))
+  }
+  return worker
+}
+async function pushOn() {
+  // Asked first, while the click still counts.
+  if (await Notification.requestPermission() !== 'granted') throw {error:'This browser does not allow notifications here, so nothing was turned on. Its settings for this site can change that.'}
+  const {key} = await request('push_key')
+  let made
+  try {
+    const worker = await working()
+    // One that was made with an earlier key cannot be used again.
+    await (await worker.pushManager.getSubscription())?.unsubscribe()
+    made = await worker.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key})
+  } catch {
+    // No key stays behind when nothing uses it.
+    await request('push_off', {endpoint:''})
+    throw {error:'The push service of this browser did not answer, so nothing was turned on.'}
+  }
+  try { await request('push_on', {subscription:made.toJSON(), key}) } catch (error) {
+    await made.unsubscribe().catch(() => {})
+    await request('push_off', {endpoint:made.endpoint}).catch(() => {})
+    throw error
+  }
+}
+async function pushOff(everywhere) {
+  const made = await subscription()
+  await request('push_off', {endpoint:made?.endpoint || '', everywhere})
+  // Nothing is sent any more, so what the browser does now cannot fail the change.
+  await made?.unsubscribe().catch(() => {})
+  await (await registered())?.unregister().catch(() => {})
+}
+async function pushes() {
+  const box = $('push-settings'), turn = box.turn = (box.turn || 0) + 1
+  if (!navigator.serviceWorker || !window.PushManager || !window.Notification) return box.replaceChildren(el('p', {}, 'This browser cannot get push messages here.'))
+  let found, made
+  try {
+    made = await subscription()
+    found = await request('push', {endpoint:made?.endpoint || ''})
+  } catch (error) { return box.turn === turn && unreadable(box, error, pushes) }
+  if (box.turn !== turn) return
+  // Its words are in the language that the page had then.
+  if (found.on) working().catch(() => {})
+  const change = (run, message) => async event => {
+    const pressed = event.target, all = box.querySelectorAll('button')
+    all.forEach(b => { b.disabled = true })
+    try {
+      await run()
+      say(message)
+    } catch (error) { say(sentence(error)) }
+    await pushes()
+    back(box, pressed)
+  }
+  box.replaceChildren(...[el('p', {}, found.on ? 'On in this browser.' : 'Off in this browser.'),
+    found.others > 0 && el('p', {}, `On in other browsers: ${found.others}`),
+    found.failed && el('p', {}, found.failed === 'try' ? 'The push service did not take the last test.' : 'No push service took the last message, so your system showed the notification.'),
+    el('div', {className:'row'}, found.on ? [button('Send a test', change(() => request('push_test', {endpoint:made.endpoint}), 'The push service took the test. The message should show in a moment.')),
+      button('Turn off in this browser', change(() => pushOff(false), 'Off. Your system shows the notifications again, unless another browser is on.'))]
+      : button('Turn on in this browser', change(pushOn, 'On. The next reminder comes as a message of this browser.')),
+    found.others > 0 && button('Turn off everywhere', change(() => pushOff(true), 'Off in every browser. Your system shows the notifications again.')))].filter(Boolean))
+}
+// A click on a message brings this page to the front.
+navigator.serviceWorker?.addEventListener('message', ({data}) => { if (data === 'today') location.hash = '#today' })
+
 // ---- all settings ----
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
@@ -3195,7 +3297,7 @@ function backup() {
     save.disabled = false
     save.focus()
   })
-  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${worded(r.reason ?? '')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${[r.project, r.reason && r.created_at && show(r.created_at), r.reason && worded(r.reason)].filter(Boolean).join(' · ')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
   const read = async () => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
@@ -3803,8 +3905,12 @@ function editor() {
     button.disabled = true
     try {
       result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, due_time:due.value && clock(dueTime.value, base), task:!!task.value && task.value !== 'done'})
-    } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
-    finally { button.disabled = false }
+    } catch (error) {
+      const told = form.querySelector('.error')
+      told.textContent = failed('saved', error)
+      if (error.offer) offerPass(told, error.offer, () => { button.focus(); button.click() })
+      return
+    } finally { button.disabled = false }
     unkeep(DRAFT + note.id)
     if (form.isConnected && $('detail').open) await view(result.id)
     said(result, 'Saved as a new memory. The other one was not changed.')
@@ -4400,6 +4506,7 @@ function route() {
   form.classList.toggle('folded', name !== 'library' && !$('capture-error').textContent && !begun())
   overview()
   capsule()
+  if (name === 'settings') pushes()
   // The first load asks for these itself. What it could not read is asked for again.
   if (turn && name === 'settings') {
     if (!$('all-settings').querySelector('form')) preferred()
