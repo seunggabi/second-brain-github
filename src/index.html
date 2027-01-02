@@ -1286,13 +1286,18 @@ async function captured(given) {
     } catch (error) {
       event.target.disabled = false
       if (told) {
-        told.textContent = failed('saved', error)
+        // The part that the refusal names is not here yet, and the same press would be refused again until it is.
+        const grown = pressed.disabled = !!of && !!error.error?.startsWith('This session went on')
+        let unread
+        told.textContent = grown ? 'This session has a new part. It is being read…' : failed('saved', error)
         // Nothing was saved as far as anybody knows, so what stands in the box is kept if the session is gone.
         if (text) delete text.dataset.sent
         // A session that went on shows its new part, and the error stays with it.
-        if (of) await request('captures').then(captured, () => {})
+        if (of) await request('captures').then(captured, problem => unread = problem)
+        pressed.disabled = false
+        const words = grown && unread ? 'This session has a new part, but it could not be read. ' + sentence(unread) : failed('saved', error)
         const again = told.isConnected ? told : box.querySelector(`li[data-key="${CSS.escape(of)}"] .error`)
-        again ? again.textContent = told.textContent : say(told.textContent)
+        again ? again.textContent = words : say(words)
         if (document.activeElement === document.body) [...form.querySelectorAll('button')].find(b => b.textContent === pressed.textContent)?.focus({preventScroll:true})
         return
       }

@@ -125,6 +125,8 @@
   "'Something went wrong.'": "'문제가 생겼습니다.'",
   "'This try saved nothing. '": "'이번 시도에서는 아무것도 저장하지 않았습니다. '",
   "'This try changed nothing. '": "'이번 시도에서는 아무것도 바꾸지 않았습니다. '",
+  "'This session has a new part. It is being read…'": "'이 세션에 새 부분이 있습니다. 읽는 중입니다…'",
+  "'This session has a new part, but it could not be read. '": "'이 세션에 새 부분이 있지만 읽지 못했습니다. '",
   "'It may have been saved. '": "'저장되었을 수도 있습니다. '",
   "'Saving…'": "'저장하는 중…'",
   "'Undo'": "'되돌리기'",

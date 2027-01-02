@@ -5138,6 +5138,60 @@ def asks_while_moving(page):
     assert (note_with("회의록")["task"], note_with("Pick a paint color")["task"]) == ("done", "blocked")
 
 
+def part_late(page):
+    """The page says that the new part of a session was added when it stands there, not while it is still being read."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    waits = folder / "six.review"
+    waits.write_text(json.dumps(dict(text="The gutter of six leaks", project="six", client="claude", folder=str(hook.home()), secrets=0, sent=False, at="2026-01-02T00:00:00+00:00")))
+    page.reload()
+    row = page.locator("#captured li[data-key=six]")
+    box, error = row.locator("textarea"), row.locator(".error")
+    press = lambda name: row.get_by_role("button", name=name, exact=True)
+    expect(box).to_be_visible()
+    box.fill("The gutter of six leaks badly")
+    shown, text = "The gutter of six leaks badly", "The gutter of six leaks"
+    notes = lambda: [r for r in store.load().entries.values() if "gutter of six" in r["text"]]
+    for name in ("Save as a draft", "Save and accept", "Discard"):
+        held, arrive = hold_back(page, "captures")
+        text += f"\n- Said before {name}"
+        hook.note(waits, text=text)
+        press(name).click()
+        expect(error).to_have_text("This session has a new part. It is being read…")
+        expect(press(name)).to_be_disabled()
+        expect(box).to_have_value(shown)
+        # Another button counts for the text that is shown, so it is refused too, and says so.
+        other = "Discard" if name != "Discard" else "Save as a draft"
+        with page.expect_response(lambda r: '"settle_capture"' in (r.request.post_data or "")) as answer:
+            press(other).click()
+        assert not answer.value.ok
+        expect(error).to_have_text("This session has a new part. It is being read…")
+        happens(page, lambda: len(held) == 2)
+        shown += f"\n- Said before {name}"
+        while held:
+            arrive()
+        expect(error).to_contain_text("This session went on, and its new part was added here.")
+        expect(box).to_have_value(shown)
+        expect(press(name)).to_be_enabled()
+        page.unroute("**/api")
+    # Without an answer nothing was added, and the next press reads it again.
+    hook.note(waits, text=text + "\n- The last part")
+    page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] == "captures" else r.fallback())
+    press("Save as a draft").click()
+    expect(error).to_contain_text("This session has a new part, but it could not be read.")
+    expect(box).to_have_value(shown)
+    page.unroute("**/api")
+    press("Save as a draft").click()
+    expect(error).to_contain_text("This session went on, and its new part was added here.")
+    expect(box).to_have_value(shown + "\n- The last part")
+    assert not notes() and waits.exists()
+    press("Save as a draft").click()
+    expect(row).to_have_count(0)
+    assert [n["text"] for n in notes()] == [shown + "\n- The last part"], notes()
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -7787,7 +7841,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
