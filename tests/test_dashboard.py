@@ -267,6 +267,32 @@ class ActionTest(RepositoryTest):
         made = self.call("export")
         self.assertEqual((made["count"], [r["id"] for r in made["refused"]]), (1, [key]))
 
+    def test_a_decision_takes_such_a_name_in_its_review_and_its_outcome(self):
+        name, more = "Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden-Club-Autumn-Meeting-2026-Final-Notes"
+        key = brain.decisions.record_decision("It rains", 60, "2030-01-01", "p")["id"]
+        row = lambda: store.load().entries[key]
+        given = dict(id=key, days=3, notes=name, since=row()["text"])
+        offer = self.call("review", 400, **given)["offer"]
+        self.assertIn("offer", self.call("review", 400, **{**given, "notes": more}, not_secret=offer["key"]))
+        self.call("review", **given, not_secret=self.call("review", 400, **given)["offer"]["key"])
+        self.assertIn(name, row()["text"])
+        given = dict(id=key, outcome="right", notes=more, since=row()["text"], expected={k: row()[k] for k in ("revision", "text", "project")})
+        offer = self.call("resolve", 400, **given)["offer"]
+        # The name that the note holds already is in the text that would be written, so it is asked about too.
+        self.assertEqual(offer["parts"], [name, more])
+        self.call("resolve", **given, not_secret=offer["key"])
+        self.assertIn(more, row()["text"])
+        now = dict(given, since=row()["text"], expected={k: row()[k] for k in ("revision", "text", "project")})
+        self.assertNotIn("offer", self.call("resolve", 400, **{**now, "notes": "password: abcd1234"}))
+
+    def test_a_note_on_a_digest_takes_such_a_name(self):
+        source, name = brain.remember("The roof is done.", "p")["id"], "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        found = brain.digest("p")
+        key = brain.save_digest("p", "The roof is done.", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+        given = dict(id=key, claim="The roof is done.", source=source, kind="Correction", note=name)
+        self.call("annotate", **given, not_secret=self.call("annotate", 400, **given)["offer"]["key"])
+        self.assertIn(name, store.load().entries[key]["text"])
+
     def test_the_answer_about_a_name_needs_the_secret_of_the_page_and_is_kept_nowhere(self):
         name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
         given = dict(action="save", text=name, project="a", tags=[], due="", task=False)

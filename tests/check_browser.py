@@ -5947,6 +5947,19 @@ def long_name(page):
     yes.click()
     expect(page.locator("#toast")).to_contain_text("Added to To do")
     assert len(notes(f"Read {name}")) == 1 and len(sent) == 5, sent
+    # The review and the outcome of a decision add to its text as well.
+    for add, done in ((lambda: (page.locator("#sheet details summary").filter(has_text="Not known yet?").click(), page.fill("[data-draft=review]", name),
+                                page.get_by_role("button", name="Save review").click()), "Review saved."),
+                      (lambda: (page.get_by_label("How did it turn out?").select_option("right"), page.fill("[data-draft=why]", second),
+                                page.get_by_role("button", name="Save outcome").click()), "Outcome saved.")):
+        if done == "Review saved.":
+            key = open_decision(page, "The club grows")
+        add()
+        yes.click()
+        expect(page.locator("#toast")).to_contain_text(done)
+        expect(offer).to_have_count(0)
+    assert name in (text := store.load().entries[key]["text"]) and second in text and len(sent) == 7, (text, sent)
+    page.get_by_role("button", name="Close", exact=True).click()
     # A draft that this browser kept before the name counted as a token.
     world.offline = True
     page.click("nav a[href='#library']")
@@ -5962,7 +5975,7 @@ def long_name(page):
     page.locator("#refused form").get_by_role("button", name="Save", exact=True).click()
     yes.click()
     expect(page.locator("#refused form")).to_have_count(0)
-    assert len(notes(f"Draft {name}")) == 1 and len(sent) == 6, sent
+    assert len(notes(f"Draft {name}")) == 1 and len(sent) == 8, sent
 
 
 def held_notes(page):

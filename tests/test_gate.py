@@ -358,7 +358,7 @@ class InTest(GateCase):
         calls = {(p.name, n.func.attr) for p in SRC.glob("*.py") for n in ast.walk(ast.parse(p.read_text("utf-8"))) if isinstance(n, ast.Call)
                  and isinstance(n.func, ast.Attribute) and "HAND" in (getattr(n.func.value, "id", ""), getattr(n.func.value, "attr", ""))}
         self.assertEqual(calls, {("store.py", "get"), ("dashboard.py", "set"), ("dashboard.py", "reset")})
-        self.assertEqual({name for name, action in dashboard.ACTIONS.items() if "by_hand" in action.__qualname__}, {"save", "edit", "append"})
+        self.assertEqual({name for name, action in dashboard.ACTIONS.items() if "by_hand" in action.__qualname__}, {"save", "edit", "append", "resolve", "review", "annotate"})
 
     def test_commands_that_are_no_tool_are_known(self):
         parser = cli.build_parser(asyncio.run(brain.server.list_tools()))
