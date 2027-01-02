@@ -261,7 +261,7 @@ def deleting(keys, agreed, act):
         if gone and found["seen"] != agreed and (found["count"] or changed):
             # Names the note in the question. Not the text of a held note, or of a digest that may repeat a deleted one.
             named = len(keys) == 1 and not digests.is_held(gone[0]) and not digests.text_withheld(snapshot, gone[0])
-            new[:] = [dict(found, applied=False, title=title(gone[0]) if named else "")]
+            new[:] = [dict(found, applied=False, title=title(gone[0]) if named else "", **(store.mark(gone[0]) if named else {}))]
         return new
 
     if look(store.load()):
