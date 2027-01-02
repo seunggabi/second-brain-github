@@ -664,6 +664,9 @@ def automatic_recall(page):
     expect(box).to_contain_text("This folder gives nothing. Your hook settings leave out this folder")
     expect(shown).to_have_count(0)
     expect(box).not_to_contain_text("Recall this")
+    excluded.configure(include=str(folder))
+    hook.budgets_file().unlink()
+    brain.set_manual_only(key, False, note_with("회의록")["revision"])
 
 
 def snoozed_card(page):

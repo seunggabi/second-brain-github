@@ -234,6 +234,15 @@ class PreviewTest(RecallCase):
         self.assertIn("hooks.json is not valid", self.previewed()["why"])
         self.assertEqual(self.context(), "")
 
+    def test_the_search_of_an_excluded_folder_writes_nothing_either(self):
+        self.ordinary()
+        self.repository("private/group/client")
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        self.config(json.dumps(dict(exclude=[str(self.home / "private")])))
+        found = self.previewed()
+        self.assertEqual((found["text"], found["entries"]), (self.context(), 5))
+        self.assertNotIn("Shared plan", str(found))
+
     def test_another_name_of_the_project_that_is_left_out(self):
         self.ordinary()
         organize.set_project("acme", aliases=["client"], apply=True)
