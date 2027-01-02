@@ -486,7 +486,8 @@ def read_mailbox(host, user, folder_name, port, **choice):
         raise ValueError("Run this command yourself in a terminal. It asks for the password and before it saves.")
     since, until, limit = choice["since"], choice["until"], choice["limit"]
     mail.chooser(choice["senders"], choice["subjects"], None, since, until)
-    with tempfile.TemporaryDirectory() as folder:
+    imap_mail.window(since, until)
+    with care.stoppable(), tempfile.TemporaryDirectory() as folder:
         counts = imap_mail.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
         if not counts["fetched"]:
             return dict(server=counts, status="There is no message to show.")

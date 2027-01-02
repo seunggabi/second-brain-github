@@ -181,31 +181,39 @@ def restic_drill(snapshot, path, folder):
     made = not folder.exists()
     folder.mkdir(mode=0o700, exist_ok=True)
     backup = folder / "backup.json"
-    try:
-        stopped = {s: signal.signal(s, stop) for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s}
-    except ValueError:
-        # Only the main thread can do this.
-        stopped = {}
-    try:
-        with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
-            restic("dump", snapshot, path, output=file)
-        report = restore_drill(backup, folder / "notes")
-    except BaseException:
-        # Half a backup proves nothing, and it is not encrypted.
-        backup.unlink(missing_ok=True)
-        if made:
-            with contextlib.suppress(OSError):
-                folder.rmdir()
-        raise
-    finally:
-        for number, handler in stopped.items():
-            signal.signal(number, handler)
+    with stoppable():
+        try:
+            with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+                restic("dump", snapshot, path, output=file)
+            report = restore_drill(backup, folder / "notes")
+        except BaseException:
+            # Half a backup proves nothing, and it is not encrypted.
+            backup.unlink(missing_ok=True)
+            if made:
+                with contextlib.suppress(OSError):
+                    folder.rmdir()
+            raise
     return dict(report, snapshot=snapshot, seconds=round(time.monotonic() - began, 2))
 
 
 def stop(number, _):
     """End as an exception, so that the clean-up runs and restic is stopped too."""
     raise SystemExit(128 + number)
+
+
+@contextlib.contextmanager
+def stoppable():
+    """Let a request to end, or a closed terminal, run the clean-up of what is inside."""
+    try:
+        stopped = {s: signal.signal(s, stop) for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s}
+    except ValueError:
+        # Only the main thread can do this.
+        stopped = {}
+    try:
+        yield
+    finally:
+        for number, handler in stopped.items():
+            signal.signal(number, handler)
 
 
 def check_folder(folder):

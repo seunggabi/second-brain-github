@@ -3,7 +3,9 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import re
+import signal
 import socketserver
 import ssl
 import subprocess
@@ -131,7 +133,7 @@ class MailboxCase(MailCase):
 class FetchTest(MailboxCase):
     def test_it_only_reads(self):
         server = self.server({7: message("<7@x>"), 9: message("<9@x>"), 8: message("<8@x>")})
-        self.assertEqual(self.fetch(server), dict(found=3, fetched=3, too_large=0, unreadable=0, over_the_limit=0))
+        self.assertEqual(self.fetch(server), dict(found=3, fetched=3, too_large=0, unreadable=0, with_the_password=0, over_the_limit=0))
         self.assertEqual(sorted(p.name for p in self.copies.iterdir()), ["7.eml", "8.eml", "9.eml"])
         # One day more on each side, for the clock of the server.
         # Python 3.14 asks for the capabilities again after the sign-in.
@@ -212,6 +214,7 @@ class FetchTest(MailboxCase):
     def test_malformed_answers(self):
         one = {1: message("<1@x>")}
         for step, reply, words in (
+                *(("SEARCH", b"* SEARCH 1 %s\r\n" % n, "cannot be read") for n in (b"+1", b"1_0", b"-1", b"12345678901")),
                 ("SEARCH", b"* SEARCH ../../SECRET 1\r\n", "cannot be read"), ("SEARCH", b"SECRET nonsense\r\n", "broke off"),
                 ("CAPABILITY", b"* CAPABILITY SECRET\r\n", "No secure connection"), ("SEARCH", b"x" * 1_100_000 + b"\r\n", "cannot be read"),
                 ("BODY", b"* 1 FETCH (BODY[] {99999999999}\r\n", "too much in one answer")):
@@ -223,6 +226,27 @@ class FetchTest(MailboxCase):
                 self.assertEqual(self.fetch(self.server(one, **{step: reply}))["unreadable"], 1)
         # No answer to a search means that nothing was found.
         self.assertEqual(self.fetch(self.server(one, SEARCH=b""))["found"], 0)
+
+    def test_a_message_with_the_password_is_left_out(self):
+        html = message("<5@x>")
+        html.set_content(f"<p>{PASSWORD.replace(chr(34), '&quot;')}</p>", subtype="html")
+        coded = message("<2@x>")
+        coded.set_content(f"It is {PASSWORD}", cte="base64")
+        # A provider can show it in groups.
+        rows = {1: message("<1@x>"), 2: coded, 3: message("<3@x>", " ".join(PASSWORD)), 4: message("<4@x>", subject=f"Use {PASSWORD}"), 5: html}
+        counts = self.fetch(self.server(rows))
+        self.assertEqual((counts["with_the_password"], counts["fetched"], [p.name for p in self.copies.iterdir()]), (4, 1, ["1.eml"]))
+
+    def test_a_full_disk_has_its_own_words(self):
+        with patch.object(Path, "write_bytes", side_effect=OSError(28, "No space left: SECRET")):
+            self.refused("could not be written", self.server({1: message("<1@x>")}))
+
+    def test_days_that_no_calendar_has_around_them(self):
+        for days in (dict(since="0001-01-01", until=""), dict(since="2026-03-01", until="9999-12-31")):
+            server = self.server({})
+            with self.subTest(days), self.assertRaisesRegex(ValueError, "must be days"):
+                self.fetch(server, **days)
+            self.assertEqual(server.lines, [])
 
     def test_strange_mailbox_names(self):
         for name, sent in (("보낸편지함", '"&vPSwuNO4ycDVaA-"'), ("R&D", '"R&-D"'), ('My "best" mail\\x', '"My \\"best\\" mail\\\\x"'), ("~peter/台北", '"~peter/&U,BTFw-"')):
@@ -326,6 +350,24 @@ class CommandTest(MailboxCase):
         self.assertEqual((code, "There is no message to show." in shown), (0, True), shown)
         self.run_it(self.server({}), "--until", "yesterday")
         self.assertFalse(self.asked.called)
+        for days in (("--since", "0001-01-01"), ("--until", "9999-12-31")):
+            code, shown = self.run_it(self.server({}), *days)
+            self.assertEqual((code, "must be days" in shown, self.asked.called), (1, True, False), shown)
+
+    def test_a_closed_terminal_leaves_no_mail_on_the_disk(self):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            before = signal.getsignal(number)
+            # Without a handler of the command this one would be called, and not the one that ends the tests.
+            self.addCleanup(signal.signal, number, before)
+            signal.signal(number, lambda *_: None)
+            mine = signal.getsignal(number)
+            with self.subTest(number), self.assertRaises(SystemExit) as ended:
+                with patch("imap_mail.fetch", wraps=imap_mail.fetch) as read:
+                    self.run_it(self.server({1: message("<1@x>")}), answers=lambda _: os.kill(os.getpid(), number))
+            self.assertEqual(ended.exception.code, 128 + number)
+            self.assertIs(signal.getsignal(number), mine)
+            self.assertFalse(Path(read.call_args.args[7]).exists())
+        self.assertEqual(self.texts(), [])
 
     def test_only_a_person_can_start_it(self):
         source = Path(cli.__file__).parent

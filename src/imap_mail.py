@@ -18,6 +18,7 @@ WAIT, TIME_LIMIT = 30, 600
 # Bytes of one message, of an answer around it, and of everything. Attachments are not saved, but they count here.
 SIZE_LIMIT, ALLOWANCE, TOTAL_LIMIT = 10_000_000, 100_000, 200_000_000
 LATE = "Reading the mailbox took too long. Choose fewer days or a lower --limit."
+UNREADABLE = "The mail server gave an answer that cannot be read."
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -101,15 +102,23 @@ def on(day, days):
     return f"{day.day:02}-{MONTHS[day.month - 1]}-{day.year:04}"
 
 
-def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, context=None):
-    """Write the newest messages of these days into the folder and return only counts. The mailbox stays as it is."""
+def window(since, until):
+    """Return the days as the server is asked for them. Call it before the password is typed, because it refuses wrong days."""
     if not since:
         raise ValueError("Enter the first day with --since.")
+    since, until = brain.day(since, "since"), brain.day(until, "until")
+    try:
+        # The server uses the day of arrival on its own clock. save_mail looks at the exact day.
+        return ["SINCE", on(since, -1), *(["BEFORE", on(until, 2)] if until else [])]
+    except OverflowError:
+        raise ValueError("since and until must be days that a mailbox can have.") from None
+
+
+def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, context=None):
+    """Write the newest messages of these days into the folder and return only counts. The mailbox stays as it is."""
+    days = window(since, until)
     if not 1 <= limit <= mail.MOST:
         raise ValueError(f"limit must be between 1 and {mail.MOST}.")
-    since, until = brain.day(since, "since"), brain.day(until, "until")
-    # The server uses the day of arrival on its own clock. save_mail looks at the exact day.
-    window = ["SINCE", on(since, -1), *(["BEFORE", on(until, 2)] if until else [])]
     name, login = quoted(mailbox, "mailbox name", encoded), (quoted(user, "user"), password)
     quoted(password, "password")
     client, step = None, "connect"
@@ -120,14 +129,18 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
         step = "read"
         if client.select(name, readonly=True)[0] != "OK":
             raise mail.Refused("The mail server did not open this mailbox. Check its name.")
-        found = sorted({int(n) for n in b" ".join(answer(client.uid("SEARCH", *window))).split()}, reverse=True)
-        counts = dict(found=len(found), fetched=0, too_large=0, unreadable=0, over_the_limit=max(0, len(found) - limit))
+        uids = b" ".join(answer(client.uid("SEARCH", *days))).split()
+        # int would also read "+1" and "1_0".
+        if not all(re.fullmatch(rb"[0-9]{1,10}", n) for n in uids):
+            raise mail.Refused(UNREADABLE)
+        found = sorted({*map(int, uids)}, reverse=True)
+        counts = dict(found=len(found), fetched=0, too_large=0, unreadable=0, with_the_password=0, over_the_limit=max(0, len(found) - limit))
         for done, uid in enumerate(found[:limit]):
             # The next one could be as large as allowed.
             if client.total > TOTAL_LIMIT - SIZE_LIMIT:
                 counts["over_the_limit"] = len(found) - done
                 break
-            counts[copy(client, uid, folder)] += 1
+            counts[copy(client, uid, folder, password)] += 1
         # Everything is here by now.
         with contextlib.suppress(Exception):
             client.logout()
@@ -150,7 +163,25 @@ def answer(result):
     return [row or b"" for row in result[1]] or [b""]
 
 
-def copy(client, uid, folder):
+def squeezed(text):
+    # Some providers show an app password in groups with spaces, and it works with and without them.
+    return "".join(text.split())
+
+
+def holds(path, password):
+    """Tell whether the file, or what a note would take from it, has the password in it."""
+    password = squeezed(password)
+    if password.encode("utf-8", "replace") in b"".join(path.read_bytes().split()):
+        return True
+    for row in mail.listed([path])[0]:
+        # A message that cannot be read is not saved either.
+        with contextlib.suppress(Exception):
+            if any(password in squeezed(t) for t in (row["subject"], row["name"], mail.message_text(row)[0])):
+                return True
+    return False
+
+
+def copy(client, uid, folder, password):
     """Save one message and return how to count it."""
     size = re.search(rb"RFC822\.SIZE (\d{1,20})", b" ".join(r for r in answer(client.uid("FETCH", str(uid), "(RFC822.SIZE)")) if isinstance(r, bytes)))
     if not size:
@@ -163,7 +194,14 @@ def copy(client, uid, folder):
         return "unreadable"
     if len(texts[0]) > SIZE_LIMIT:
         return "too_large"
-    Path(folder, f"{uid}.eml").write_bytes(texts[0])
+    path = Path(folder, f"{uid}.eml")
+    try:
+        path.write_bytes(texts[0])
+        if holds(path, password):
+            path.unlink()
+            return "with_the_password"
+    except OSError:
+        raise mail.Refused("The messages could not be written to the temporary folder. Check the free space. Nothing was saved.") from None
     return "fetched"
 
 
@@ -180,4 +218,4 @@ def why(error, step):
         return "The connection to the mail server broke off."
     if step == "sign in":
         return "The mail server refused the sign-in. Check the user and the app password."
-    return "The mail server gave an answer that cannot be read."
+    return UNREADABLE
