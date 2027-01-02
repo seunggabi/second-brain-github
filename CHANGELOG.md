@@ -165,6 +165,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - A [team profile](docs/team.md): `cli.py team` shows who can use the private repository of each profile, and adds, changes and removes people after a preview. Open tasks can go to another member first. After GitHub ended the access, nothing of this profile is shown any more, also not from the copy on the computer. (#34, #87)
 - `cli.py share` copies one note to the private repository of another profile after a preview, and `cli.py unshare` puts that copy into the trash there. A stopped run goes on without a second copy. See [Share one note](docs/share.md). (#35)
 - `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
+- **Automatic recall** under **Settings** shows the exact text that a client would get at the start of a session in a folder, or why it gets nothing. It only reads and works while recall is off.
+- **Make manual only** at a note keeps it out of automatic recall. Searches and reads still find it. An older version does not know the mark: it still recalls the note and cannot import an export that holds it.
+- A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
 
 ### Changed
 
