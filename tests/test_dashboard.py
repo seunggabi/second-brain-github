@@ -873,6 +873,47 @@ class ActionTest(RepositoryTest):
         self.assertFalse(self.call("finish", id=key, occurrence="2026-01-01")["changed"])
         self.assertIn("daily, ", self.call("detail", id=key)["facts"]["repeat"])
 
+    def test_path(self):
+        start, left, right, end, alone, secret, away = (self.save(t, p) for t, p in (
+            ("start", "a"), ("older way", "a"), ("newer way", "a"), ("end", "a"), ("alone", "a"), ("secret", "a"), ("away", "b")))
+        # A cycle with two ways of the same length. The link into the end points back.
+        for source, target, kind in ((start, right, "follows"), (start, left, "caused_by"), (left, end, "follows"),
+                                     (end, right, "follows"), (right, left, "relates_to")):
+            brain.link(source, target, kind)
+        path = lambda to, code=200: self.call("path", code, id=start, to=to)
+        ids = lambda found: [n["id"] for n in found["notes"]]
+        shown = path(end)
+        self.assertEqual((shown["status"], ids(shown)), ("found", [start, left, end]))
+        self.assertEqual([(l["source"], l["target"], l["type"]) for l in sorted(shown["links"], key=lambda l: l["type"])],
+                         [(start, left, "caused_by"), (left, end, "follows")])
+        self.assertEqual(path(end), shown)
+        # Read from the other end, the direction of each link stays.
+        back = self.call("path", id=end, to=start)
+        self.assertEqual((ids(back), back["links"]), ([end, left, start], shown["links"]))
+        self.assertEqual(path(alone), dict(status="none"))
+        # Shortcuts through a trashed note, a summary that recall leaves out, an excluded project and another project.
+        summary = brain._save("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
+        closed = self.save("closed", "a")
+        self.save("the other project exists", "private")
+        import organize
+        organize.bulk_edit([closed], add_projects=["private"], apply=True)
+        excluded.configure(exclude="private")
+        self.addCleanup(excluded.configure, include="private")
+        for hidden in (secret, summary, closed, away):
+            for source, target in ((start, hidden), (hidden, end), (hidden, alone)):
+                brain.link(source, target, "relates_to")
+        brain.forget(secret)
+        brain.set_status(summary, "draft")
+        self.assertEqual(path(end), shown)
+        self.assertEqual(path(alone), dict(status="none"))
+        for key in (secret, summary, closed, away):
+            for answer in (path(key, 400), self.call("path", 410 if key == secret else 400, id=key, to=end)):
+                self.assertNotIn(key, json.dumps(answer))
+        path(start, 400)
+        with patch.object(dashboard, "PATH_NOTES", 2):
+            self.assertEqual(path(end), dict(status="limit", limit=2))
+            self.assertEqual(ids(path(left)), [start, left])
+
     def test_graph(self):
         a, b, c, d, far = (self.save(t, p) for t, p in (("start", "a"), ("second", "a"), ("third", "b"), ("gone", "a"), ("far", "a")))
         for source, target, kind in ((a, b, "caused_by"), (b, a, "caused_by"), (a, b, "relates_to"), (b, c, "follows"), (c, a, "follows"),

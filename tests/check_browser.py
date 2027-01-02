@@ -3476,6 +3476,36 @@ def graph(page):
     expect(lines).to_have_count(3)
 
 
+def graph_path(page):
+    """Two notes of a project, the path between them as a marked picture and as a list, by the keyboard and at 320 px."""
+    keys = [brain.remember(t, "roads")["id"] for t in ("Start <b>x</b>", "Middle", "Finish line", "Lonely island")]
+    brain.link(keys[0], keys[1], "caused_by")
+    brain.link(keys[2], keys[1], "follows")
+    page.set_viewport_size(dict(width=320, height=800))
+    page.reload()
+    open_note(page, "Start <b>x</b>")
+    page.get_by_text("Graph of connections").click()
+    page.get_by_text("Path to another memory").click()
+    words = page.get_by_label("Find the other end by its words")
+    words.fill("Finish")
+    words.press("Enter")
+    page.get_by_role("button", name="Path to this").focus()
+    page.keyboard.press("Enter")
+    steps = page.get_by_role("list").filter(has_text="number").locator("li")
+    expect(steps).to_have_count(3)
+    expect(steps.nth(1)).to_contain_text("number 1, “Caused by”, number 2")
+    expect(steps.nth(2)).to_contain_text("number 3, “Follows”, number 2")
+    expect(page.locator("#sheet svg path.on-path")).to_have_count(2)
+    expect(page.locator("#sheet svg .node.on-path")).to_have_count(3)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && (d => d.scrollWidth <= d.clientWidth)(document.querySelector('#sheet'))")
+    words.fill("Lonely")
+    words.press("Enter")
+    page.get_by_role("button", name="Path to this").click()
+    expect(page.get_by_text("There is no path of links between these memories that you can see.")).to_be_visible()
+    expect(page.locator("#sheet svg path.on-path")).to_have_count(0)
+    steps.nth(0).wait_for(state="detached")
+
+
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
 ELEMENTS = 4200
 
@@ -9006,7 +9036,7 @@ CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=p
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, long_name=long_name, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, session_time=session_time, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
-              large_library=large_library, graph=graph, digest_citations=digest_citations,
+              large_library=large_library, graph=graph, graph_path=graph_path, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
               review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted,

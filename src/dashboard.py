@@ -469,17 +469,66 @@ def graph(data):
         more, edge = more or len(found) > room, found[:room]
         steps.update((k, step) for k in edge)
 
-    def added(source, target, type):
-        change = brain.made(rows[source], target, type)
-        return change["at"] if change else None
     pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
     near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
     for pair in near:
         for end in ("source", "target"):
             steps.setdefault(pair[end]["id"], 1)
     return dict(notes=[dict(id=k, project=rows[k]["project"], step=step, **brain.glimpse(rows[k])) for k, step in steps.items()],
-                links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
+                links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
                 suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
+
+
+# Notes that one search for a path reaches at most.
+PATH_NOTES = 500
+
+
+def path(data):
+    """Return a shortest path of links between two notes of one project. Links are walked in both directions.
+
+    Only notes that recall may show are walked, so nothing tells of a way through another one. Of equally short paths,
+    the one through the older notes wins, decided from the first note on.
+    """
+    snapshot, start, end = store.load(), data["id"], data["to"]
+    if start == end:
+        raise ValueError("Choose two different memories.")
+    project = brain.pick(snapshot, start)["project"]
+    live = brain.live(snapshot)
+    closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
+    rows = {r["id"]: r for r in live if brain.in_project(r, project) and closed.isdisjoint(brain.projects_of(r))}
+    if start not in rows or end not in rows:
+        raise ValueError("Both memories must be in the same project and visible to recall.")
+    beside = {}
+    for key, row in rows.items():
+        for e in row["links"]:
+            if e["target"] in rows and e["target"] != key:
+                beside.setdefault(key, set()).add(e["target"])
+                beside.setdefault(e["target"], set()).add(key)
+    came, queue = {start: None}, [start]
+    for key in queue:
+        for other in sorted(beside.get(key, ()), key=lambda k: (rows[k]["created_at"], k)):
+            if other in came:
+                continue
+            if other != end and len(came) >= PATH_NOTES:
+                return dict(status="limit", limit=PATH_NOTES)
+            came[other] = key
+            if other == end:
+                way = [end]
+                while came[way[-1]]:
+                    way.append(came[way[-1]])
+                way.reverse()
+                steps = [{a, b} for a, b in zip(way, way[1:])]
+                links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
+                return dict(status="found",
+                            notes=[dict(id=k, project=rows[k]["project"], **brain.glimpse(rows[k])) for k in way],
+                            links=[dict(source=s, target=t, type=kind, added=linked_on(rows[s], t, kind)) for s, t, kind in links])
+            queue.append(other)
+    return dict(status="none")
+
+
+def linked_on(row, target, type):
+    change = brain.made(row, target, type)
+    return change["at"] if change else None
 
 
 def seen(row, expected):
@@ -843,6 +892,7 @@ ACTIONS = dict(
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
+    path=path,
     save=by_hand(save),
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
