@@ -73,7 +73,7 @@ for (const [sum, name] of sums) {
 function unpack(version) {
   const folder = at(`unpacked ${version}`), name = sums.find(([, file]) => file.includes(SYSTEM))[1];
   fs.mkdirSync(folder);
-  if (WINDOWS) must("powershell", ["-NoProfile", "-Command", "Expand-Archive -LiteralPath $env:ZIP -DestinationPath $env:TO"], { env: { ...process.env, ZIP: at("dist", name), TO: folder } });
+  if (WINDOWS) console.log(must("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; Expand-Archive -Verbose -LiteralPath $env:ZIP -DestinationPath $env:TO; Get-ChildItem -Recurse -Name -LiteralPath $env:TO | Select-Object -First 12"], { env: { ...process.env, ZIP: at("dist", name), TO: folder } }).slice(0, 3000));
   else must("ditto", ["-x", "-k", at("dist", name), folder]);
   const root = path.join(folder, name.replace(/\.zip$/, "")), file = path.join(root, "package", "package.json");
   if (version !== VERSION) fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
