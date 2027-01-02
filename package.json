@@ -80,6 +80,7 @@
     "src/search_text.py",
     "src/sign_in.py",
     "src/store.py",
+    "src/subscriptions.py",
     "src/sync.py",
     "src/tasks.py",
     "src/team.py",

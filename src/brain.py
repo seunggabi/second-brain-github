@@ -1449,6 +1449,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
+    import subscriptions
+
+    if shared := [dict(rule, source=source) for source, theirs in subscriptions.shared(snapshot, project)
+                  for rule in decisions.fitting(theirs, source, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers)]:
+        found["shared_instructions"] = shared
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
         used = used if any(in_project(r, project) for r in rows) else "keyword"
@@ -1876,6 +1881,10 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
         # Sessions that wait on this computer follow, see hook.followed.
         hook.record_rename(source, target)
+    if "proposal" not in step:
+        import subscriptions
+
+        subscriptions.renamed(found["source"], found["target"])
     return dict(step if "proposal" in step else found, applied="proposal" not in step, notes=count)
 
 

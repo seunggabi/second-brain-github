@@ -641,6 +641,19 @@ Advice for an earlier release can mislead after an upgrade.
 - A note that only names a package is suggested for a tag. The tag `version:none` stops that.
 - Folders that your hook settings leave out, and other repositories inside the folder, are not read.
 
+## Share instructions between projects
+
+A family of related projects can share standing instructions. Other projects get nothing.
+
+```sh
+.venv/bin/python src/cli.py subscribe api              # the order in which the project api gets instructions
+```
+
+- `subscribe PROJECT SOURCE` adds the instructions of SOURCE after those of PROJECT, and `--stop` ends it at once. Both show the result and ask at this terminal.
+- Only approved standing instructions are shared: no note, and no access to anything. A project gets only what it subscribes to itself, not what SOURCE subscribes to, and circles are refused.
+- Instructions of the project count where shared ones disagree. `standing_instructions` and `recall` list them apart under `shared_instructions`, each with its source.
+- The subscriptions stay on this computer. An exclusion or the archive of SOURCE counts at once. A rename of SOURCE is followed, and a new project with its old name is not subscribed to.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

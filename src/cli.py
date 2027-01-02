@@ -51,6 +51,7 @@ import simulate
 import sources
 import store
 import tasks
+import subscriptions
 import team
 import trash
 import vault
@@ -275,6 +276,11 @@ def build_parser(tools):
     sub.add_argument("--promote", default="", metavar="ID", help="recall it in the whole project again, for example after a merge")
     command("versions", "Show which notes fit the versions that the manifests of this folder declare. Reads package.json, pyproject.toml "
             "and their lock files, runs nothing and changes nothing.").add_argument("folder", nargs="?", default=".")
+    sub = command("subscribe", "Share the standing instructions of one project with another. Without SOURCE, show the order in which "
+                  "a project gets them. Changing asks at this terminal.")
+    sub.add_argument("project")
+    sub.add_argument("source", nargs="?", default="", help="the project whose instructions it gets too")
+    sub.add_argument("--stop", action="store_true", help="end this subscription")
     sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
                   "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
@@ -560,6 +566,10 @@ def run(name, arguments, confirmed, seen=None):
         return scope.command(**arguments, agree=agreed)
     if name == "versions":
         return manifests.command(**arguments)
+    if name == "subscribe":
+        if arguments["source"]:
+            at_terminal("It asks before it changes what a project gets.")
+        return subscriptions.command(**arguments, agree=agreed)
     if name == "team":
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")
