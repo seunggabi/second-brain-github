@@ -31,6 +31,7 @@ from starlette.testclient import TestClient
 
 import brain
 import decisions
+import handoff
 import hook
 import http_api
 import organize
@@ -512,11 +513,14 @@ class LostAccessTest(RemoteTest):
     def test_no_reading_way_gives_a_note_until_the_access_is_back(self):
         a, b = self.note("one"), self.note("two", tags=["capsule:core", "capsule-slot:identity"])
         brain.link(a, b)
+        passed = handoff.draft_handoff("p", "PLANT goal", [], [], "Water it", [brain.Source(id=a, revision=2)])["id"]
+        brain.set_status(passed, "active")
         one, query, project = dict(id=a), dict(query="PLANT"), dict(project="p")
         tools = dict(search_memories=query, recall=query, get=one, list_recent={}, history=one, list_projects={}, connections=one, brief={},
                      get_prompt_capsule=dict(kind="core"), digest=project, review_stale={}, suggest_links=project, suggest_merges=project,
                      review_held={}, explore_memory={}, find_memories=query, list_tags={}, check_links={}, blocked_tasks={},
-                     list_decisions={}, calibration={}, standing_instructions=project)
+                     list_decisions={}, calibration={}, standing_instructions=project, get_handoff=dict(id=passed),
+                     issue_work=dict(repo="o/r", number=1))
         paths = {"/stats": {}, "/graph": {}, "/stats/recalled": {}, "/list": {}, "/trash": {}, "/recall": query, "/entry": one,
                  "/entry/history": one, "/projects": {}, "/connections": one, "/brief": {}, "/digest": project,
                  "/prompt-capsules/core": {}, "/prompt-capsules/project": project}
@@ -549,6 +553,9 @@ class LostAccessTest(RemoteTest):
             link=dict(source_id=note("l"), target_id=other), unlink=dict(source_id=linked, target_id=other),
             resolve=dict(id=due("m"), action="done"), move_task=dict(id=due("n"), state="blocked"),
             save_digest=dict(project="p", text="PLANT digest", start="2020-01-01", end="2099-01-01", sources=[dict(id=note("cited"), revision=1)]),
+            claim_task=dict(id=due("w"), action="claim", key="k" * 20, expected_revision=1),
+            draft_handoff=dict(project="p", goal="PLANT goal", verified=[], open_questions=[], next_action="Water it",
+                               sources=[dict(id=note("base"), revision=1)]),
             keep=dict(id=note("s"), expected_revision=1), bulk_edit=dict(ids=[note("o")], add_tags=["y"], apply=True),
             undo_bulk=dict(group=group, apply=True), set_project=dict(project="p", description="d", apply=True),
             rename_tag=dict(source="x", target="z", apply=True), set_repeat=dict(id=due("q"), every="daily", timezone="UTC"),
