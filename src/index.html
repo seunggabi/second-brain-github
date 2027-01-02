@@ -532,7 +532,7 @@ function put(field, value) {
   if (focused) field.focus()
 }
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
-const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, false, k === value))
+const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, k === value, k === value))
 const shorten = (text, size = 400) => text.length > size ? text.slice(0, size) + '…' : text
 // A file edited by hand can hold any text as a date.
 const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).toLocaleString('en-US', how)
@@ -2422,12 +2422,12 @@ function upkeep(note, place) {
   const key = place + note.id, name = shorten(note.text, 60)
   const date = days => { const d = new Date(); d.setDate(d.getDate() + days); return d.toLocaleDateString('sv-SE') }
   const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
-  const done = finishing(note), box = el('details', {open:snoozing.has(key), ontoggle:() => box.open ? draw() : snoozing.delete(key)},
+  const done = finishing(note), box = el('details', {open:snoozing.has(key), data:{fold:'snooze'}, ontoggle:() => box.open ? draw() : snoozing.delete(key)},
     el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}, onclick:() => draw()}, 'Snooze'))
   // Only now, because a list can hold many notes.
   const draw = () => {
     if (box.childElementCount > 1) return
-    const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
+    const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date', draft:'snooze'},
       oninput:() => snoozing.set(key, until.value)})
     if (!snoozing.has(key)) snoozing.set(key, '')
     box.append(el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
@@ -3511,7 +3511,6 @@ function calibration() {
 function outcomeForm(note, decision) {
   const outcome = el('select', {required:true, data:{draft:'outcome'}},
     new Option('Choose an outcome', ''), options(OUTCOMES, decision.outcome))
-  outcome.dataset.was = decision.outcome || ''
   const words = el('textarea', {rows:2, data:{draft:'why'}}), latest = el('div')
   let expected = {revision:note.revision, text:note.text, project:note.project}
   const form = el('form', {onsubmit:async event => {
@@ -3540,6 +3539,7 @@ function outcomeForm(note, decision) {
       }
     })) return
     words.value = outcome.value = ''
+    settle(form)
     if (open) open.tried = null
     if (form.isConnected && $('detail').open) await view(note.id)
     // Undo reverses the latest change, so it is offered only when this save made it.
@@ -3559,8 +3559,8 @@ function outcomeForm(note, decision) {
 function reviewForm(note, decision) {
   // The suggestion gets shorter with each review, so a try that may be saved keeps its own days.
   const first = open.reviewed?.days || decision.next_interval
-  const days = el('select', {data:{draft:'days', was:first}}, [...new Set([first, decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
-    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, false, n === first)))
+  const days = el('select', {data:{draft:'days'}}, [...new Set([first, decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
+    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, n === first, n === first)))
   const words = el('textarea', {rows:2, data:{draft:'review'}})
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
@@ -3578,7 +3578,7 @@ function reviewForm(note, decision) {
       }
     })) return load()
     words.value = ''
-    days.value = days.dataset.was
+    days.value = drawnChoice(days)
     if (open) open.reviewed = null
     if (form.isConnected && $('detail').open) await view(note.id)
     // Undo reverses the latest change, so it is offered only when this save made it.
@@ -3586,7 +3586,7 @@ function reviewForm(note, decision) {
     load()
   }}, el('label', {}, 'Look at it again', days), el('label', {}, 'What you know so far (optional)', words),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save review'))
-  return el('details', {open:dueDay(note) <= data.today}, el('summary', {}, 'Not known yet? Review it later'), form)
+  return el('details', {data:{fold:'review'}, open:dueDay(note) <= data.today}, el('summary', {}, 'Not known yet? Review it later'), form)
 }
 
 function bin() {
@@ -3685,42 +3685,24 @@ async function view(id, from = document.activeElement) {
     if (stale()) return stay()
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
-    // An editor that holds typed text stays. Its save meets the newer version and shows it.
-    if (again && dirty() && $('sheet').querySelector('[data-editing]')) return
-    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
-      [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
-    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top, was.scrollTop]
+    // Its save meets the newer version and shows it.
+    if (again && editing()) return
+    const restore = again && carry()
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
-    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
+    const added = again && $('sheet').querySelector('[data-draft=add]')?.value.trim() ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
     sheet()
     // It is still the same window for who pressed Undo or Delete before this answer came.
     if (again && here.matches('.top')) $('sheet').firstElementChild.replaceWith(here)
-    for (const [name, value, told] of drafts) {
-      const field = $('sheet').querySelector(`[data-draft="${name}"]`)
-      if (!field) continue
-      if (value && (!field.options || [...field.options].some(o => o.value === value))) field.value = value
-      if (told) field.form.querySelector('.error').textContent = told
-      if ((value || told) && field.closest('details')) field.closest('details').open = true
-    }
-    const field = typing && $('sheet').querySelector(`[data-draft="${typing[0]}"]`)
-    if (field) {
-      redrawn = true
-      field.focus({preventScroll:true})
-      redrawn = false
-      field.setSelectionRange(typing[1], typing[2])
-      field.scrollTop = typing[4]
-      // The text above it may have grown.
-      $('detail').scrollTop += field.getBoundingClientRect().top - typing[3]
-    }
+    if (restore) restore()
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
     if (stale()) return stay()
-    if (again && dirty()) {
+    if (again && (editing() || anyTouched())) {
       // Beside what is typed, because the notice can hold the Undo of what was just saved. The next drawing takes it away.
       $('sheet').querySelector('[data-unread]')?.remove()
-      return void (changed().closest('form') || $('sheet')).append(el('p', {role:'alert', data:{unread:''}}, sentence(error)))
+      return void (([...$('sheet').querySelectorAll(FIELDS)].find(touched) || editing())?.closest('form') || $('sheet')).append(el('p', {role:'alert', data:{unread:''}}, sentence(error)))
     }
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
@@ -3736,7 +3718,59 @@ async function view(id, from = document.activeElement) {
 
 // Browsers normalize line breaks in a field, so stored ones would look like typing.
 const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'textarea' ? '\n' : '')
-const changed = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].find(f => !same(f)), dirty = () => !!changed()
+/* The same for every kind of field: does it hold something else than it was drawn with? */
+const FIELDS = 'input,textarea,select', ticks = f => f.type === 'checkbox' || f.type === 'radio'
+const drawnChoice = list => ([...list.options].find(o => o.defaultSelected) || list.options[0])?.value
+const touched = f => f.options ? f.value !== drawnChoice(f) : ticks(f) ? f.checked !== f.defaultChecked : !same(f)
+const anyTouched = () => [...$('sheet').querySelectorAll(FIELDS)].some(touched)
+/* From here on this is what the form was drawn with, so a redraw may replace it until it is changed again. */
+const settle = form => form.querySelectorAll(FIELDS).forEach(f => {
+  const {value} = f
+  if (ticks(f)) return f.defaultChecked = f.checked
+  if (!f.options) return f.defaultValue = value
+  for (const o of f.options) o.defaultSelected = o.value === value
+  f.value = value
+})
+/* An editor stays until the reader leaves it with Save or Cancel, and also then when something was changed in it since. */
+function editing() {
+  const form = $('sheet').querySelector('[data-editing]')
+  if (form?.done && !anyTouched()) return null
+  if (form) form.done = false
+  return form
+}
+/* What the reader changed in the window of a note: fields, errors next to them, folds and the focus. Call the result after the redraw. */
+function carry() {
+  const find = (kind, name) => $('sheet').querySelector(`[data-${kind}="${name}"]`), was = document.activeElement
+  const told = f => f.form?.querySelector('.error')
+  const fields = [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, touched(f), ticks(f) ? f.checked : f.value, told(f)?.textContent])
+  const folds = [...$('sheet').querySelectorAll('[data-fold]')].map(d => [d.dataset.fold, d.open])
+  const fold = was.matches('#sheet summary') && was.parentNode.dataset.fold, name = $('sheet').contains(was) && was.dataset.draft
+  const top = was.getBoundingClientRect().top, {scrollTop, selectionStart, selectionEnd} = was
+  return () => {
+    for (const [name, open] of folds) if (find('fold', name)) find('fold', name).open = open
+    for (const [name, changed, value, error] of fields) {
+      const field = find('draft', name)
+      if (!field) continue
+      if (error && told(field)) told(field).textContent = error
+      if (!changed || field.options && ![...field.options].some(o => o.value === value)) continue
+      if (ticks(field)) field.checked = value
+      else field.value = value
+      // What hangs on a choice follows it.
+      if (field.options || ticks(field)) field.dispatchEvent(new Event('change', {bubbles:true}))
+    }
+    const next = name ? find('draft', name) : fold && find('fold', fold)?.firstElementChild
+    if (!next) return
+    redrawn = true
+    next.focus({preventScroll:true})
+    redrawn = false
+    // A date or a list has no caret.
+    if (typeof selectionStart === 'number') next.setSelectionRange(selectionStart, selectionEnd)
+    next.scrollTop = scrollTop
+    // The text above it may have grown.
+    $('detail').scrollTop += next.getBoundingClientRect().top - top
+  }
+}
+const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
 const saving = () => $('sheet').querySelector('form[aria-busy]')
 /* True when the note on screen may be left. A running save holds it, because it could still fail. */
 const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || discard()
@@ -3752,12 +3786,12 @@ function discard() {
 
 /* Enough to read a note again, because that keeps what is typed. Only what closes the window needs watchSheet. */
 const onScreen = id => $('detail').open && open?.note.id === id
-/* Call now, ask later: is the same note still on screen, with nothing typed since? */
+/* Call now, ask later: is the same note still on screen, with nothing typed or chosen since? */
 function watchSheet() {
   const here = $('sheet').firstElementChild
-  const typed = () => JSON.stringify([...$('sheet').querySelectorAll('input:not([type=search]),textarea')].map(f => f.value))
+  const typed = () => JSON.stringify([...$('sheet').querySelectorAll(FIELDS)].map(f => ticks(f) ? f.checked : f.value))
   const before = typed()
-  return () => $('detail').open && here.isConnected && (!dirty() || typed() === before)
+  return () => $('detail').open && here.isConnected && (!anyTouched() || typed() === before)
 }
 
 function close(event) {
@@ -3895,7 +3929,7 @@ function citations(note, {sources, notes, earlier}) {
   }}, el('div', {className:'fields'}, el('label', {}, 'Line of the summary', claim), el('label', {}, 'Source', source)), pair,
     el('label', {}, 'What you found', kind), el('label', {}, 'Correction or comment', words),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add note'))
-  const box = el('details', {open:notes.length > 0}, el('summary', {}, 'Check this summary against its sources'),
+  const box = el('details', {open:notes.length > 0, data:{fold:'check'}}, el('summary', {}, 'Check this summary against its sources'),
     notes.length > 0 && said(notes), earlier.length > 0 && [el('p', {}, 'Your notes on other summaries of this project:'), said(earlier)],
     claims.length && sources.length ? form : el('p', {}, 'No sources are linked to this summary.'))
   if (claims.length && sources.length) draw()
@@ -3961,6 +3995,7 @@ function editor() {
   const holds = (saved, sent) => saved.text === sent.text.trim() && saved.project === sent.project.trim()
     && (saved.tags || []).join() === [...new Set(sent.tags.map(t => t.replace(/^#+/, '')).filter(Boolean))].join()
     && (saved.due || '') === sent.due && timeOf(saved) === sent.due_time.slice(0, 5) && saved.status === sent.status && (saved.task || null) === sent.task
+  const leave = () => { settle(form); form.done = true }
   // The keys of the tries to save. They tell an edit of this page from the same one of another device.
   const tries = []
   const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
@@ -4002,10 +4037,8 @@ function editor() {
       latest.replaceChildren()
       copy.replaceChildren()
       expected = {revision:base.revision, text:base.text, project:base.project}
-      values(base).forEach(([field, now]) => {
-        if ('defaultValue' in field) field.defaultValue = now
-        put(field, now)
-      })
+      values(base).forEach(([field, now]) => put(field, now))
+      leave()
       if (form.isConnected && $('detail').open) await view(note.id)
       const changed = result.revision !== before
       say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && mine && (() => undo(result)))
@@ -4038,11 +4071,12 @@ function editor() {
     once && el('div', {className:'upkeep'}, el('span', {}, 'This task repeats.'), button(once.label, event => {
       if (!settled()) return
       dropDraft()
-      act(note, once.action, once.fields, once.said, event.target)
+      leave()
+      act(note, once.action, once.fields, once.said, event.target).finally(() => form.done = false)
     })),
     el('p', {className:'error', role:'alert'}), latest, copy,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
-      button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
+      button('Cancel', () => { if (settled()) { dropDraft(); leave(); view(note.id) } })),
     draftSetting(remember))
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
@@ -4176,10 +4210,10 @@ function connections(note, links) {
       if (lost(error) || made) load()
     }
   }
-  const type = el('select', {}, Object.entries(LINKS).map(([k, [name]]) =>
+  const type = el('select', {data:{draft:'link-kind'}}, Object.entries(LINKS).map(([k, [name]]) =>
     new Option(k === 'supersedes' ? 'Replaces (marks the other one outdated)' : name, k)))
-  const words = el('input', {type:'search', required:true}), found = el('ul'), state = el('small', {role:'status'})
-  const project = el('select', {}, data.projects.map(p => new Option(p, p))), find = el('button', {}, 'Find')
+  const words = el('input', {type:'search', required:true, data:{draft:'link-words'}}), found = el('ul'), state = el('small', {role:'status'})
+  const project = el('select', {data:{draft:'link-project'}}, data.projects.map(p => new Option(p, p))), find = el('button', {}, 'Find')
   const search = el('label', {}, 'Find the other memory by its words', words), whole = el('label', {hidden:true}, 'Project', project)
   type.onchange = () => {
     const chosen = type.value === 'part_of_project'
@@ -4225,7 +4259,7 @@ function connections(note, links) {
         l.proposed && el('small', {}, (l.proposed === 'automatic' ? 'Linked by the program without asking' : 'Proposed by the program, accepted by you') + (l.by ? ` · Confidence ${l.confidence}% ${BY[l.by]}` : '')),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
-    el('details', {}, el('summary', {}, 'Link to a memory, a person or a project'), form), graph(note))
+    el('details', {data:{fold:'link'}}, el('summary', {}, 'Link to a memory, a person or a project'), form), graph(note))
 }
 
 const draw = (tag, attributes, ...children) => {
@@ -4237,8 +4271,8 @@ const draw = (tag, attributes, ...children) => {
 
 /* The notes around this one. The list says the same as the picture and works with the keyboard. */
 function graph(note) {
-  const depth = el('select', {}, options({1:'1 step', 2:'2 steps', 3:'3 steps'}, '2'))
-  const own = el('input', {type:'checkbox', value:'on'}), out = el('div', {role:'status'})
+  const depth = el('select', {data:{draft:'graph-steps'}}, options({1:'1 step', 2:'2 steps', 3:'3 steps'}, '2'))
+  const own = el('input', {type:'checkbox', value:'on', data:{draft:'graph-own'}}), out = el('div', {role:'status'})
   let mine
   const load = async () => {
     if (!box.open) return
@@ -4249,7 +4283,7 @@ function graph(note) {
       if (mine === now) out.replaceChildren(...connected(note, found))
     } catch (error) { if (mine === now) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', load)) }
   }
-  const box = el('details', {ontoggle:load}, el('summary', {}, 'Graph of connections'),
+  const box = el('details', {data:{fold:'graph'}, ontoggle:load}, el('summary', {}, 'Graph of connections'),
     el('div', {className:'fields'}, el('label', {}, 'How far', depth), el('label', {className:'check'}, own, 'Only this project')), out)
   depth.onchange = own.onchange = load
   return box
@@ -4413,11 +4447,11 @@ function compare(a, b) {
 
 function comparison(note, history) {
   const versions = [{revision:note.revision, text:note.text, facts:open.facts, saved:note.updated_at || note.created_at}, ...history]
-  const pick = (label, at) => el('select', {aria:{label}, onchange:() => draw()}, versions.map((v, i) =>
-    new Option(`${v.revision}${i ? '' : ' (now)'}, ${minute(v.saved)}`, i, false, i === at)))
-  const left = pick('First version', 1), right = pick('Second version', 0), out = el('div')
-  const draw = () => out.replaceChildren(...compare(versions[left.value], versions[right.value]))
-  return el('details', {ontoggle:event => event.target.open && draw()}, el('summary', {}, 'Compare two versions'),
+  const pick = (label, at, draft) => el('select', {aria:{label}, data:{draft}, onchange:() => draw()}, versions.map((v, i) =>
+    new Option(`${v.revision}${i ? '' : ' (now)'}, ${minute(v.saved)}`, v.revision, i === at, i === at)))
+  const left = pick('First version', 1, 'first'), right = pick('Second version', 0, 'second'), out = el('div')
+  const draw = () => out.replaceChildren(...compare(...[left, right].map(side => versions.find(v => String(v.revision) === side.value))))
+  return el('details', {data:{fold:'compare'}, ontoggle:event => event.target.open && draw()}, el('summary', {}, 'Compare two versions'),
     el('div', {className:'fields'}, left, right), out)
 }
 
@@ -4438,7 +4472,7 @@ function past(note, history, by) {
         catch { say('Not copied. Select the text and copy it yourself.') }
       }, 'link')
       : button('Restore this version', event => undo(note, event.target, h.revision), 'link')), 10)
-  return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? [comparison(note, history), list]
+  return el('details', {data:{fold:'history'}}, el('summary', {}, `History (${history.length})`), history.length ? [comparison(note, history), list]
     : missing > 0 ? null : el('small', {}, 'No changes yet.'),
     by && el('small', {}, `First saved by: ${who(by)}.`),
     missing > 0 && el('small', {}, `${missing} earlier ${missing === 1 ? 'version is' : 'versions are'} not available here. The Git history of the repository that held the note then may have more.`))

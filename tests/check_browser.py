@@ -2726,7 +2726,7 @@ def compare_versions(page):
     expect(page.locator("#sheet")).to_contain_text("The text is the same.")
     expect(page.locator("#sheet details li").first).to_have_text("status: Active → Confirmed")
     first = page.get_by_label("First version")
-    first.select_option("2")
+    first.select_option(index=2)
     compared = page.locator(".compare")
     expect(compared.locator("del")).to_have_text(["바다", "old"])
     expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
@@ -5423,6 +5423,122 @@ def two_presses(page):
     expect(text).to_contain_text(title.rstrip("…"))
     assert not held, "the first note was read again"
     page.unroute("**/api")
+
+
+def kept_editor(page):
+    """An open Edit window is closed by nobody but the reader, also when only a choice was made in it or nothing at all."""
+    toast, sheet = page.locator("#toast"), page.locator("#sheet")
+    page.evaluate("keepIn('drafts', false)")
+    edit, title = sheet.get_by_role("button", name="Edit", exact=True), page.locator("#detail-title")
+    status, task = sheet.locator(".fields select").first, sheet.locator(".fields select").last
+    open_note(page, "Morning walks")
+
+    def add():
+        page.fill(UPDATE, "Also at night.")
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Added.")
+        answered(page)
+
+    def stays(chosen):
+        page.wait_for_timeout(300)
+        answered(page)
+        expect(title).to_have_text("Edit memory")
+        if chosen:
+            expect(status).to_have_value("canonical")
+            expect(task).to_have_value("blocked")
+        page.get_by_role("button", name="Cancel").click()
+        expect(title).to_have_text("Memory")
+
+    for opened_first in (False, True):
+        for chosen in (True, False):
+            add()
+            if opened_first:
+                edit.click()
+            held, arrive = hold_back(page, "undo")
+            toast.get_by_role("button", name="Undo").click()
+            happens(page, lambda: held)
+            if not opened_first:
+                edit.click()
+            if chosen:
+                status.select_option("canonical")
+                task.select_option("blocked")
+            arrive()
+            expect(toast).to_contain_text("The earlier version is back")
+            page.unroute("**/api")
+            stays(chosen)
+    # The connection breaks while the note is moved to the trash.
+    for chosen in (True, False):
+        held, _ = hold_back(page, "forget")
+        sheet.get_by_role("button", name="Move to trash").click()
+        happens(page, lambda: held)
+        edit.click()
+        if chosen:
+            status.select_option("canonical")
+            task.select_option("blocked")
+        held.pop().abort()
+        expect(toast).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        stays(chosen)
+    # Who makes a choice while the window goes back to the note after Cancel keeps it too.
+    edit.click()
+    held, arrive = hold_back(page, "detail")
+    page.get_by_role("button", name="Cancel").click()
+    happens(page, lambda: held)
+    status.select_option("canonical")
+    arrive()
+    expect(title).to_have_text("Edit memory")
+    expect(status).to_have_value("canonical")
+    page.unroute("**/api")
+
+
+CHOSEN = """n => n.matches('[type=checkbox],[type=radio]') ? n.checked : n.value"""
+# Every field and every fold of the window by its name, so that a new one without a name is found too.
+IN_SHEET = """() => { const all = [...document.querySelectorAll('#sheet :is(input, textarea, select, details)')]
+  const name = n => n.dataset.draft || n.dataset.fold && 'fold ' + n.dataset.fold || 'no name: ' + n.outerHTML.slice(0, 90)
+  return all.map(n => [name(n), n.matches('details') ? n.open : (CHOSEN)(n)]) }""".replace("CHOSEN", CHOSEN)
+CHANGE_ALL = """() => {
+  for (let n of document.querySelectorAll('#sheet details')) if (!n.open) n.firstElementChild.click()
+  for (const n of document.querySelectorAll('#sheet :is(input, textarea, select)')) {
+    if (n.options) n.value = [...n.options].map(o => o.value).findLast(v => v !== n.value && v !== 'part_of_project') ?? n.value
+    else if (n.type === 'checkbox') n.checked = !n.checked
+    else n.value = n.type === 'date' ? '2099-01-02' : 'changed here'
+    n.dispatchEvent(new Event(n.options || n.type === 'checkbox' ? 'change' : 'input', {bubbles: true}))
+  } }"""
+
+
+def kept_fields(page):
+    """A redraw keeps every field that was changed in the window of a note, the focus in it and the folds that were opened."""
+    source = brain.remember("The fence needs two days", "garden")["id"]
+    found = brain.digest("garden")
+    key = brain.save_digest("garden", "The fence is done.\nNothing else.", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+    brain.set_status(key, "active")
+    brain.remember("Water the ferns", "garden", task=True)
+    page.reload()
+    for words in ("Nothing else", "Water the ferns", "Use one commit"):
+        brain.append(note_with(words)["id"], "One more version.")
+        brain.append(note_with(words)["id"], "And another one.")
+        page.evaluate("load()")
+        open_note(page, words)
+        page.evaluate(CHANGE_ALL)
+        page.wait_for_timeout(200)
+        before = page.evaluate(IN_SHEET)
+        names = [name for name, _ in before]
+        assert len(set(names)) == len(names) and not [n for n in names if n.startswith("no name")], names
+        for name in [n for n in names if page.locator(f"#sheet [data-draft='{n}']").count()]:
+            if name == "link-project":
+                # Only this kind of link has a project.
+                page.locator("#sheet [data-draft=link-kind]").select_option("part_of_project")
+                before = page.evaluate(IN_SHEET)
+            page.locator(f"#sheet [data-draft='{name}']").focus()
+            brain.append(note_with(words)["id"], f"Theirs with {name}.")
+            page.evaluate("view(open.note.id)")
+            expect(page.locator("#sheet .text")).to_contain_text(f"Theirs with {name}.")
+            after = page.evaluate(IN_SHEET)
+            assert after == before, (name, [(a, b) for a, b in zip(before, after) if a != b])
+            assert page.evaluate("document.activeElement.dataset.draft") == name, name
+        page.once("dialog", lambda d: d.accept())
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
 
 
 def still_field(page):
@@ -8643,7 +8759,7 @@ CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=p
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
