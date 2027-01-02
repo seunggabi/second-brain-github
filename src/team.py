@@ -1,6 +1,6 @@
 """The people who use the repository of a team profile. GitHub decides every right, and nothing is kept here.
 
-A profile is marked as a team in its profile.json, so that nothing of it is shown after the access ended. See store.access_ended.
+Only profile_add --team marks a profile as a team in its profile.json. Without the mark nothing is changed, and with it nothing of it is shown after the access ended. See store.access_ended.
 """
 import contextlib
 import json
@@ -35,15 +35,38 @@ def acting(account):
             os.environ["BRAIN_GH_USER"] = before
 
 
-def is_personal(repo):
-    """Tell whether programs without a profile use this repository. Setup keeps its name."""
+def personal():
+    """Return the repository that programs without a profile use and its account, as setup keeps them. None without a setup."""
     try:
-        return json.loads((profiles.base() / "config.json").read_text("utf-8"))["repo"].casefold() == repo.casefold()
+        found = json.loads((profiles.base() / "config.json").read_text("utf-8"))
+        repo, account = found["repo"], found["account"]
+        if re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII) and re.fullmatch(r"[\w-]+", account, re.ASCII):
+            return repo, account
     except FileNotFoundError:
-        return False
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        raise ValueError("The settings of setup cannot be read, so nobody knows which repository is your personal one. "
-                         "Run setup again. Nothing was changed.") from None
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise ValueError("The settings of setup cannot be read, so nobody knows which repository is your personal one. "
+                     "Run setup again. Nothing was changed.")
+
+
+def number_of(repo, account, whose):
+    """Return the ID that GitHub keeps for a repository. It stays the same after a rename and a transfer."""
+    try:
+        with acting(account):
+            return int(store.api(f"repos/{repo}")["id"])
+    except (RuntimeError, ValueError, KeyError, TypeError, OSError):
+        raise ValueError(f"GitHub did not show the repository of {whose}, so nobody can tell whether it is this one. Nothing was changed.") from None
+
+
+def keep_apart(number, profile):
+    """Refuse a repository that is used without a profile, or by a profile that is not marked as a team."""
+    others = [(*found, "your personal notes")] if (found := personal()) else []
+    others += [(*profiles.read(name), f"the profile {name}, which is not marked as a team")
+               for name in profiles.show()["profiles"] if name != profile and not profiles.team(name)]
+    for repo, account, whose in others:
+        if number_of(repo, account, whose) == number:
+            raise ValueError(f"This is the repository of {whose}. It is never shared. Nothing was changed.")
 
 
 def same(one, other):
@@ -80,14 +103,9 @@ def look(repo, account):
     if role == "admin":
         invitations = [dict(account=(i.get("invitee") or {}).get("login") or "an email address", role=dict(pull="read", push="write").get(
             i["permissions"], i["permissions"]), id=i["id"], expired=bool(i.get("expired"))) for i in pages(f"repos/{repo}/invitations")]
-    return dict(owner=owner["login"], organization=owner["type"] == "Organization", private=about["private"], role=role,
+    return dict(number=int(about["id"]), owner=owner["login"], organization=owner["type"] == "Organization", private=about["private"], role=role,
                 members=members, invitations=invitations, shared=owner["type"] == "Organization" or not same(owner["login"], account)
                 or len(members or ()) > 1 or bool(invitations))
-
-
-def mark(name):
-    path = profiles.base() / "profiles" / name / "profile.json"
-    store.write_file(path, json.dumps(dict(json.loads(path.read_text("utf-8")), team=True)).encode())
 
 
 def without_id(items):
@@ -96,14 +114,18 @@ def without_id(items):
 
 def described(name):
     repo, account = profiles.read(name)
-    if is_personal(repo):
-        return dict(profile=name, status="It uses the repository of your personal notes, which is never a team.")
+    status = dict(profile=name, status="It uses the repository of your personal notes, which is never a team.")
+    own = personal()
+    if own and same(own[0], repo):
+        return status
     with acting(account):
         found = look(repo, account)
-    if found["shared"] and not profiles.team(name):
-        mark(name)
+    # A list changes nothing, so it goes on when the personal repository cannot be asked.
+    with contextlib.suppress(ValueError):
+        if own and number_of(*own, "your personal notes") == found["number"]:
+            return status
     unseen = "GitHub does not show them to this account."
-    return dict(profile=name, repo=repo, private=found["private"], shared=found["shared"], owner=found["owner"],
+    return dict(profile=name, marked_as_team=profiles.team(name), repo=repo, private=found["private"], shared=found["shared"], owner=found["owner"],
                 you=dict(account=account, role=found["role"]),
                 members=unseen if found["members"] is None else found["members"],
                 invitations=unseen if found["invitations"] is None else without_id(found["invitations"]))
@@ -181,7 +203,8 @@ def left_behind(snapshot, user, node, to):
     pulls = [p["number"] for p in pages(f"repos/{snapshot.repo}/pulls") if p["head"]["ref"].startswith(proposals.PREFIX) and same((p["user"] or {}).get("login", ""), user)]
     theirs = None if snapshot.format == 1 else store.changed_by(snapshot, waiting, node)
     return dict(
-        open_tasks=dict(count=len(todo), first=[dict(id=r["id"], project=r["project"], title=organize.title(r), **store.mark(r)) for r in todo[:SHOWN]],
+        open_tasks=dict(count=len(todo), first=[dict(id=r["id"], project=r["project"], title=organize.title(r), **(dict(
+            tags_before=r["tags"], tags_after=handed(r["tags"], user, to)) if to else {}), **store.mark(r)) for r in todo[:SHOWN]],
                         then=f"They go to {to}." if to and todo else "They stay with this name. To hand them over, stop here and add --tasks-to USER."
                         if todo else "nothing to hand over"),
         # Their text can hold orders to an AI or broken lines, so only the place is named.
@@ -192,10 +215,24 @@ def left_behind(snapshot, user, node, to):
         not_recorded=NOT_RECORDED)
 
 
+def handed(tags, user, to):
+    """Put one name in the place of another. Everybody else who owes the task stays."""
+    def names(tag, person):
+        return tag.startswith(brain.OWED_BY) and same(tag.removeprefix(brain.OWED_BY).strip().removeprefix("@"), person)
+    there, kept = any(names(t, to) for t in tags), []
+    for tag in tags:
+        if not names(tag, user):
+            kept.append(tag)
+        elif not there:
+            kept.append(brain.OWED_BY + to)
+            there = True
+    return kept
+
+
 def hand_over(user, to):
     def change(snapshot):
         rows = assigned(snapshot, user)
-        return len(rows), {r["id"]: store.revise(r, "update", tags=brain.replacing(r["tags"], [brain.OWED_BY + to])) for r in rows}
+        return len(rows), {r["id"]: store.revise(r, "update", tags=handed(r["tags"], user, to)) for r in rows}
     return store.mutate(change, "Edit several memories")
 
 
@@ -223,11 +260,14 @@ def command(action, user, new_role, role, tasks_to, agree):
     if not profile:
         raise ValueError("Set BRAIN_PROFILE to the profile of the team. The repository that is used without a profile is never shared.")
     repo, me = store.repository(), os.environ["BRAIN_GH_USER"]
-    if is_personal(repo):
-        raise ValueError("This profile uses the repository of your personal notes, which is never shared. Nothing was changed.")
+    if not profiles.team():
+        raise ValueError(f"The profile {profile} is not marked as a team, so nobody gets access to it. If other people should use its "
+                         "repository, run its profile_add again with --team. Nothing was changed.")
     # Refuses a public repository too.
     store.repository_info(repo)
-    before = allowed(found := look(repo, me), action, user, role, me)
+    found = look(repo, me)
+    keep_apart(found["number"], profile)
+    before = allowed(found, action, user, role, me)
     member, invitation = before
     preview = dict(profile=profile, repo=repo, action=action, account=user, now=member["role"] if member else
                    f"invited as {invitation['role']}" if invitation else "no access")
@@ -242,16 +282,21 @@ def command(action, user, new_role, role, tasks_to, agree):
         admin="Does all of this, decides who has access, and can delete the repository.")[role])
     if not agree(preview, f"{'Give' if action == 'role' else 'Invite'} {user} {'the role ' if action == 'role' else 'with the role '}{role}?"):
         return dict(status="Nothing was changed.")
-    if allowed(look(repo, me), action, user, role, me) != before:
-        raise ValueError("The members changed meanwhile. Start again. Nothing was changed.")
+    still(found, before, profile, repo, action, user, role, me)
     confirmed = sent(f"repos/{repo}/collaborators/{user}", dict(permission=ROLES[role]) if found["organization"] else {}, "PUT")
     member, invitation = state_of(repo, me, user)
     if not any(i and i["role"] == role for i in (member, invitation)):
         raise RuntimeError(unlike(user, member, invitation, confirmed))
-    if not profiles.team():
-        mark(profile)
     return dict(profile=profile, account=user, role=role, status="GitHub has an open invitation. Access begins when the person accepts it."
                 if invitation else "GitHub holds this role now.")
+
+
+def still(found, before, profile, repo, action, user, role, me):
+    """Look again right before a change, because a repository can get another name or other members during the question."""
+    now = look(repo, me)
+    keep_apart(now["number"], profile)
+    if now["number"] != found["number"] or not profiles.team() or allowed(now, action, user, role, me) != before:
+        raise ValueError("The repository or its members changed meanwhile. Start again. Nothing was changed.")
 
 
 def state_of(repo, me, user):
@@ -286,16 +331,20 @@ def removed(found, before, preview, user, to, repo, me, agree):
     if not agree(dict(preview, account=name, after=after, **left),
                  f"{'Hand over the tasks and remove' if moving else 'Remove'} {name}?" if member or invitation else "Hand over the tasks?"):
         return dict(status="Nothing was changed.")
-    if allowed(look(repo, me), "remove", user, None, me) != before:
-        raise ValueError("The members changed meanwhile. Start again. Nothing was changed.")
+    check = (found, before, preview["profile"], repo, "remove", user, None, me)
+    still(*check)
     count = hand_over(name, to) if to else 0
     done = dict(profile=preview["profile"], account=name, tasks_handed_over=count)
     if member or invitation:
         try:
+            if to:
+                # The commit took a while.
+                still(*check)
             confirmed = sent(f"repos/{repo}/collaborators/{name}" if member else f"repos/{repo}/invitations/{invitation['id']}", None, "DELETE")
             member, invitation = state_of(repo, me, user)
             if member or invitation:
                 raise RuntimeError(unlike(user, member, invitation, confirmed))
-        except RuntimeError as error:
-            raise RuntimeError(f"{error} Tasks handed over: {count}.") from None
+        except (RuntimeError, ValueError) as error:
+            said = str(error).replace("Nothing was changed.", "Nobody was removed.")
+            raise RuntimeError(f"{said} Tasks handed over: {count}.") from None
     return dict(done, status="GitHub holds no access for this account now. The Git history and the notes stay.")

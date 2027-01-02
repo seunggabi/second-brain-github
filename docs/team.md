@@ -2,7 +2,7 @@
 
 A team is a [profile](cli.md#profiles-for-several-accounts) whose private GitHub repository other GitHub accounts can use. GitHub decides who may read, write and administer. This program has no server, no accounts of its own and no list of members: it shows what GitHub holds and asks GitHub to change it.
 
-Your personal repository, the one that is used without a profile, is never part of a team. No command here changes or names it.
+Your personal repository, the one that is used without a profile, is never part of a team. Before each change the program asks GitHub for the ID of that repository, which stays the same after a rename or a transfer, and refuses when it is the same one or when GitHub does not show it. The same goes for the repository of each profile that is not marked as a team.
 
 ## Start
 
@@ -13,7 +13,7 @@ Make a private repository for the team on GitHub, with a README. Then each perso
 .venv/bin/python src/cli.py team
 ```
 
-- `--team` marks the profile. A profile from before gets the mark when `team` sees that other people use its repository, or when you add somebody.
+- `--team` marks the profile. Nothing else does, and without the mark nobody can be added, changed or removed. To mark a profile from before, run its `profile_add` again with the same values and `--team`.
 - Notes go to the team only from a program that runs with `BRAIN_PROFILE=team`. Without it they go to your personal repository, as before.
 
 `team` shows for each profile the members with their role, the open invitations, and the role of your account. GitHub shows members only to an account that can write, and invitations only to an admin. The list says so when your account may not see them.
@@ -44,7 +44,7 @@ BRAIN_PROFILE=team .venv/bin/python src/cli.py team remove USER --tasks-to OTHER
 
 The preview of `team remove` shows, from the repository of this team only:
 
-- Open tasks whose `owed-by` name is this GitHub account. `--tasks-to OTHER` gives them to another member who can write. So use account names with `owed_by` in a team: a first name is not found.
+- Open tasks whose `owed-by` name is this GitHub account. `--tasks-to OTHER` gives them to another member who can write. Other people who owe the same task stay, and the preview shows the tags before and after. So use account names with `owed_by` in a team: a first name is not found.
 - Notes that wait for approval and that a commit of this account changed. They stay and wait.
 - [Large changes](cli.md#review-large-changes-as-pull-requests) of this account that are open as pull requests. They stay open.
 

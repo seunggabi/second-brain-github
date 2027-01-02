@@ -28,11 +28,21 @@ class World:
     def __init__(self):
         self.users = {n: "User" for n in ("ann", "ben", "cleo", "dan", "eve", "old", "out")} | {"corp": "Organization"}
         self.repos, self.sent, self.trouble = {}, [], None
+        # {name from before: name now}, which GitHub follows.
+        self.moved = {}
 
     def add(self, name, members, **more):
         owner = name.split("/")[0]
-        self.repos[name] = dict(name=name, owner=owner, members=members, inherited={}, invitations=[], pulls=[], git=FakeGitHub(), authors={}, **more)
+        self.repos[name] = dict(id=len(self.repos) + 1, name=name, owner=owner, members=members, inherited={}, invitations=[], pulls=[], git=FakeGitHub(), authors={}, **more)
         return self.repos[name]
+
+    def rename(self, old, new):
+        """Rename or transfer. The ID stays, and the old name leads to the new one."""
+        self.repos[new] = dict(self.repos.pop(old), name=new, owner=new.split("/")[0])
+        self.moved[old] = new
+
+    def find(self, name):
+        return self.repos.get(name) or self.repos.get(self.moved.get(name))
 
     def role(self, repo, login):
         held = [repo["members"].get(login), repo["inherited"].get(login), "admin" if repo["owner"] == login else None]
@@ -56,7 +66,7 @@ class World:
     def graphql(self, actor, data):
         values, query = data["variables"], data["query"]
         name = values["input"]["branch"]["repositoryNameWithOwner"] if "input" in values else f"{values['owner']}/{values['name']}"
-        repo = self.repos.get(name)
+        repo = self.find(name)
         role = repo and self.role(repo, actor)
         if not role:
             return 200, dict(data=dict(repository=None), errors=[dict(type="NOT_FOUND", path=["repository"])])
@@ -77,13 +87,13 @@ class World:
             login = next((u for u in self.users if u == path[6:].lower()), None)
             return (200, dict(login=login, type=self.users[login], node_id=f"id-{login}")) if login else (404, {})
         _, owner, name, *rest = path.split("/")
-        repo = self.repos.get(f"{owner}/{name}")
+        repo = self.find(f"{owner}/{name}")
         role = repo and self.role(repo, actor)
         if not role:
             return 404, {}
         if not rest:
-            return 200, dict(full_name=repo["name"], private=repo["git"].visibility == "PRIVATE", permissions=self.rights(role),
-                             owner=dict(login=owner, type=self.users[owner]))
+            return 200, dict(id=repo["id"], full_name=repo["name"], private=repo["git"].visibility == "PRIVATE", permissions=self.rights(role),
+                             owner=dict(login=repo["owner"], type=self.users[repo["owner"]]))
         if rest[0] == "git":
             return 200, repo["git"].api(f"{path}?{query}")
         if rest[0] == "pulls":
@@ -100,7 +110,7 @@ class World:
         elif method == "DELETE":
             repo["members"].pop(rest[1], None)
         else:
-            assert bool(data) == (self.users[owner] == "Organization"), "permission is only valid in an organization"
+            assert bool(data) == (self.users[repo["owner"]] == "Organization"), "permission is only valid in an organization"
             wanted = WORDS[data["permission"]] if data else "write"
             if rest[1] not in everybody:
                 repo["invitations"].append(dict(id=7, invitee=dict(login=rest[1]), permissions=wanted, expired=False))
@@ -207,18 +217,23 @@ class TeamTest(unittest.TestCase):
         self.assertIn("cannot be read", rows["bad"]["status"])
         # The personal repository is neither asked about nor named.
         self.assertIn("personal notes", rows["self"]["status"])
-        self.assertNotIn("diary", text + str(self.world.sent))
+        self.assertNotIn("diary", text)
+        self.world.rename("ann/diary", "ann/journal")
+        with self.acting("ann"):
+            (profiles.base() / "profiles" / "self" / "profile.json").write_text(json.dumps(dict(repo="ann/journal", account="ann")))
+            self.assertNotIn("journal", self.cli("team")[1])
 
-    def test_a_shared_profile_from_before_is_marked_and_a_private_one_is_not(self):
-        self.world.add("ben/alone", {})
+    def test_only_the_owner_of_the_computer_marks_a_profile(self):
         with self.acting("ben", marked=False):
             self.assertFalse(profiles.team())
-            team.listing()
+            self.assertEqual([(r["shared"], r["marked_as_team"]) for r in team.listing()], [(True, False)])
+            self.assertFalse(profiles.team())
+            for words in (("corp/notes", "ben"), ("corp/other", "ben", "--team"), ("corp/notes", "ann", "--team")):
+                self.assertIn("already exists", self.cli("profile_add", "work", *words)[1])
+            self.assertFalse(profiles.team())
+            self.assertEqual(self.cli("profile_add", "work", "corp/notes", "ben", "--team")[0], 0)
             self.assertTrue(profiles.team())
             self.assertEqual(profiles.read("work"), ("corp/notes", "ben"))
-        with self.acting("ben", "ben/alone", "alone", marked=False):
-            team.listing()
-            self.assertFalse(profiles.team())
 
     # ---- who may do what ----
 
@@ -320,7 +335,7 @@ class TeamTest(unittest.TestCase):
     # ---- add and role ----
 
     def test_add_invites_after_a_yes_and_reads_back(self):
-        with self.acting("ann", marked=False):
+        with self.acting("ann"):
             code, text = self.cli("team", "add", "Eve", "--role", "read", answer="")
             self.assertEqual((code, self.changes()), (0, []))
             self.assertRegex(text, "(?s)corp/notes.*no access.*Nothing was changed")
@@ -328,7 +343,6 @@ class TeamTest(unittest.TestCase):
             code, text = self.cli("team", "add", "Eve", "--role", "read")
             self.assertEqual(code, 0, text)
             self.assertIn("open invitation", text)
-            self.assertTrue(profiles.team())
             self.assertEqual(team.listing()[0]["invitations"], [dict(account="eve", role="read")])
             for words, said in ((("add", "eve", "--role", "write"), "open invitation already"), (("role", "eve", "write"), "no member yet"),
                                 (("add", "ben", "--role", "read"), "the role write already"), (("add", "nobody", "--role", "read"), "no account nobody"),
@@ -339,7 +353,7 @@ class TeamTest(unittest.TestCase):
                     self.assertIn(said, text)
             self.assertEqual(self.cli("team", "remove", "eve")[0], 0)
             self.assertEqual(self.corp["invitations"], [])
-        self.assertNotIn("diary", str(self.world.sent))
+        self.assertNotIn("diary", str(self.changes()))
 
     def test_role_changes_and_says_when_the_organization_gives_more(self):
         with self.acting("ann"):
@@ -392,6 +406,7 @@ class TeamTest(unittest.TestCase):
             code, text = self.cli("team", "add", "eve", "--role", "write")
             self.assertIn("never shared", text)
             self.assertNotIn("ann/diary", text)
+            self.assertIn("personal notes", text)
             (profiles.base() / "config.json").write_text("{")
             self.assertIn("Run setup again", self.cli("team", "add", "eve", "--role", "write")[1])
         self.assertEqual(self.changes(), [])
@@ -422,7 +437,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(text.count("count: 1"), 2, text)
         self.assertNotIn("evil.example", text)
         self.assertRegex(text, "(?s)copied before stays.*--tasks-to USER.*Nothing was changed")
-        self.assertNotIn("diary", text + str(self.world.sent))
+        self.assertNotIn("diary", text)
 
     def owner_of(self, note):
         with self.acting("ann"):
@@ -464,6 +479,124 @@ class TeamTest(unittest.TestCase):
         with self.acting("ann"):
             self.assertEqual(self.cli("team", "remove", "ben", "--tasks-to", "cleo")[0], 1)
         self.assertEqual((self.changes(), self.corp["members"]["ben"]), ([], "write"))
+
+    # ---- the personal repository under another name, and tasks of several people ----
+
+    INVITE = ("team", "add", "eve", "--role", "write")
+
+    def refused(self, said, *words, answer="y", asked=0):
+        code, text = self.cli(*(words or self.INVITE), answer=answer)
+        self.assertEqual((code, len(self.asked), self.changes()), (1, asked, []), text)
+        self.assertIn(said, text)
+        return text
+
+    def test_the_personal_repository_is_known_after_a_rename_and_a_transfer(self):
+        self.world.rename("ann/diary", "ann/journal")
+        with self.acting("ann", "ann/journal", "journal"):
+            self.assertNotIn("diary", self.refused("your personal notes"))
+        self.world.rename("ann/journal", "corp/journal")
+        self.world.moved["ann/diary"] = "corp/journal"
+        self.world.repos["corp/journal"]["members"]["ann"] = "admin"
+        with self.acting("ann", "corp/journal", "moved"):
+            self.refused("your personal notes")
+            self.refused("your personal notes", "team", "remove", "ben")
+
+    def test_without_settings_of_setup_only_the_mark_counts(self):
+        with self.acting("ann", marked=False):
+            (profiles.base() / "config.json").unlink()
+            self.refused("not marked as a team")
+            self.refused("not marked as a team", "team", "remove", "ben")
+            self.assertEqual(self.cli("profile_add", "work", "corp/notes", "ann", "--team")[0], 0)
+            self.assertEqual(self.cli(*self.INVITE)[0], 0)
+
+    def test_a_personal_repository_that_cannot_be_asked_stops_every_change(self):
+        for status in (401, 403, 404, 502):
+            self.world.trouble = lambda who, method, path, data: (status, False) if path == "repos/ann/diary" else None
+            with self.subTest(status), self.acting("ann"):
+                text = self.refused("nobody can tell whether it is this one")
+                self.assertNotIn("diary", text)
+                self.refused("nobody can tell", "team", "role", "ben", "read")
+                self.refused("nobody can tell", "team", "remove", "ben")
+                self.assertEqual(len(team.listing()[0]["members"]), 4)
+        self.world.trouble = None
+        with self.acting("ann"):
+            # It is asked with its own account, not with that of the team.
+            (profiles.base() / "config.json").write_text(json.dumps(dict(account="old", repo="ann/diary")))
+            self.refused("nobody can tell")
+            self.assertIn(("old", "GET", "repos/ann/diary"), self.world.sent)
+
+    def test_a_rename_during_the_question_changes_nobody(self):
+        self.task("cleo", "a task", owed_by="ben")
+        commits = self.corp["git"].commits
+
+        def swap():
+            # The name of the team leads to the personal notes now.
+            self.world.rename("corp/notes", "corp/old")
+            self.world.rename("ann/diary", "corp/notes")
+            self.world.repos["corp/notes"]["members"].update(ann="admin", ben="write", cleo="write", dan="read")
+            return "y"
+
+        def back():
+            self.world.rename("corp/notes", "ann/diary")
+            self.world.rename("corp/old", "corp/notes")
+            self.world.moved.clear()
+        for words in (self.INVITE, ("team", "role", "ben", "read"), ("team", "remove", "ben", "--tasks-to", "cleo")):
+            with self.subTest(words), self.acting("ann"):
+                self.refused("your personal notes", *words, answer=swap, asked=1)
+            back()
+        self.assertEqual((self.corp["git"].commits, self.mine["git"].commits), (commits, 0))
+        with self.acting("ann"):
+            def unmark():
+                path = profiles.base() / "profiles" / "work" / "profile.json"
+                path.write_text(json.dumps(dict(repo="corp/notes", account="ann")))
+                return "y"
+            self.refused("changed meanwhile", answer=unmark, asked=1)
+
+    def test_the_repository_of_an_unmarked_profile_is_never_changed(self):
+        self.world.add("ben/alone", {})
+        self.world.rename("ben/alone", "ben/other")
+        with self.acting("ben", "ben/alone", "alone", marked=False):
+            self.refused("not marked as a team")
+        with self.acting("ben", "ben/other", "other"):
+            self.refused("the profile alone, which is not marked")
+
+    def owing(self, *people):
+        note = self.task("cleo", f"a task of {people}")
+
+        def change(snapshot):
+            row = snapshot.entries[note]
+            return None, {note: store.revise(row, "update", tags=["paint", *(brain.OWED_BY + p for p in people)])}
+        with self.acting("cleo"):
+            store.mutate(change)
+        return note
+
+    def test_a_handover_changes_only_the_tag_of_who_leaves(self):
+        self.corp["members"]["old"] = "write"
+        cases = [(("ben", "cleo"), ["ann", "cleo"]), (("ben", "ann"), ["ann"]), (("Ann", "ben"), ["Ann"]), (("@Ben", "cleo", "ben"), ["ann", "cleo"]),
+                 (("cleo", "Benjamin"), ["cleo", "Benjamin"])]
+        notes = [self.owing(*people) for people, _ in cases]
+        with self.acting("ann"):
+            code, text = self.cli("team", "remove", "BEN", "--tasks-to", "ANN")
+            self.assertEqual(code, 0, text)
+            self.assertIn("tags_before: paint, owed-by:ben, owed-by:cleo", text)
+            self.assertIn("tags_after: paint, owed-by:ann, owed-by:cleo", text)
+            self.assertIn("tasks_handed_over: 4", text)
+            self.assertEqual([brain.get(n)["tags"] for n in notes], [["paint", *(f"owed-by:{p}" for p in after)] for _, after in cases])
+            commits = self.corp["git"].commits
+            self.assertEqual(self.cli("team", "remove", "ben", "--tasks-to", "ann")[0], 0)
+            self.assertEqual(self.corp["git"].commits, commits)
+
+    def test_who_is_removed_stays_when_the_name_changes_during_the_handover(self):
+        self.task("cleo", "a task", owed_by="ben")
+
+        def rename():
+            self.world.rename("corp/notes", "corp/new")
+        real = team.hand_over
+        with self.acting("ann"), patch.object(team, "hand_over", lambda *who: (real(*who), rename())[0]):
+            code, text = self.cli("team", "remove", "ben", "--tasks-to", "cleo")
+        self.assertEqual((code, self.changes()), (1, []))
+        self.assertIn("handed over: 1", text)
+        self.assertEqual(self.world.repos["corp/new"]["members"]["ben"], "write")
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ def announce():
 
 
 def add(name, repo, account, team=False):
-    """Create a profile. An existing one is never changed."""
+    """Create a profile. An existing one is never changed, except that team marks one with the same repository and account."""
     if not re.fullmatch(NAME, name) or not re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII) \
             or not re.fullmatch(r"[\w-]+", account, re.ASCII):
         raise ValueError("Use a name of lower-case letters, digits and hyphens, then owner/repo and a GitHub account.")
@@ -113,6 +113,12 @@ def add(name, repo, account, team=False):
                        encoding="utf-8") as file:
             json.dump(dict(repo=repo, account=account, **(dict(team=True) if team else {})), file)
     except FileExistsError:
+        if team and read(name) == (repo, account):
+            part = folder / "profile.json.part"
+            with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+                json.dump(dict(repo=repo, account=account, team=True), file)
+            os.replace(part, folder / "profile.json")
+            return dict(profile=name, repo=repo, account=account, use="It is marked as a team now.")
         raise ValueError(f"The profile {name} already exists.") from None
     return dict(profile=name, repo=repo, account=account, use=f"Set BRAIN_PROFILE={name} for the program that should use it.")
 
