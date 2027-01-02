@@ -89,6 +89,30 @@ class DependentsTest(test_brain.RepositoryTest):
             self.assertNotEqual(preview["seen"], seen)
             seen = preview["seen"]
 
+    def test_a_yes_still_counts_when_the_dependents_are_gone_and_the_note_did_not_change(self):
+        key, reader = self.save("Paint list\nsecond line"), self.save("reader")
+        brain.link(reader, key)
+        preview = self.call("forget", id=key)
+        self.assertEqual(preview["title"], "Paint list")
+        brain.unlink(reader, key)
+        self.call("forget", id=key, agreed=preview["seen"])
+        self.assertTrue(self.trashed(key))
+
+    def test_a_changed_note_without_dependents_is_asked_about_with_a_true_sentence(self):
+        key, reader = self.save("source"), self.save("reader")
+        brain.link(reader, key)
+        seen = self.call("forget", id=key)["seen"]
+        brain.unlink(reader, key)
+        brain.append(key, "more")
+        code, _, err = self.run_cli("forget", key, "--seen", seen, "--json")
+        self.assertEqual((code, self.trashed(key)), (2, False))
+        self.assertIn("this note changed", err)
+        self.assertNotIn("depend on", err.split("\\n")[0])
+        again = self.call("forget", id=key, agreed=seen)
+        self.assertEqual((again["count"], self.trashed(key)), (0, False))
+        self.call("forget", id=key, agreed=again["seen"])
+        self.assertTrue(self.trashed(key))
+
     def test_a_dependency_that_arrives_before_the_commit_is_asked_about(self):
         key, late = self.save("source"), self.save("reader")
 

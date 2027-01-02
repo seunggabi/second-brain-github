@@ -414,6 +414,7 @@ def dependents(page):
     answered(page)
     expect(move).to_be_focused()
     assert "Memories whose link breaks: 2" in asked[0] and "Renew the library card" in asked[0], asked
+    assert "“Morning walks help me think.”" in asked[0], asked
     # The second one is seeded: it was drawn from this note, but it is no digest, so only its link breaks.
     assert not note_with("Morning walks").get("deleted_at"), "deleted without a yes"
     page.once("dialog", lambda d: d.accept())
@@ -432,6 +433,16 @@ def dependents(page):
     answered(page)
     expect(card.locator(".item")).to_be_focused()
     assert not store.load().entries[draft].get("deleted_at"), "deleted without a yes"
+    # What depended on it is gone when the yes arrives, so the note goes without a second question.
+    again = []
+    def unlinked_then_yes(dialog):
+        again.append(dialog.message)
+        brain.unlink(walks["id"], draft)
+        dialog.accept()
+    page.on("dialog", unlinked_then_yes)
+    card.get_by_role("button", name="Delete").click()
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    assert len(again) == 1 and store.load().entries[draft].get("deleted_at"), again
 
 
 def board(page):

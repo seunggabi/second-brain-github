@@ -851,7 +851,9 @@ const dependents = found => [['Memories whose summary stops being valid', found.
 async function binNote(fields, action = 'forget') {
   let made = await write(action, fields)
   while (made.applied === false) {
-    if (!confirm(`Move this memory to the trash? Other memories depend on it. Undo brings it and its links back.\n\n${dependents(made)}`)) return null
+    // The title, because another note can be open by now.
+    if (!confirm(made.count ? `Move this memory to the trash? Other memories depend on it. Undo brings it and its links back.\n\n“${made.title}”\n\n${dependents(made)}`
+      : `This memory changed since you were asked. Nothing depends on it now. Move it to the trash?\n\n“${made.title}”`)) return null
     made = await write(action, {...fields, agreed:made.seen})
   }
   return made

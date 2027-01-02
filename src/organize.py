@@ -239,8 +239,10 @@ def dependents(snapshot, keys):
             group = "links"
         found[group].append(dict(id=row["id"], title=title(row), project=row["project"], **store.mark(row)))
         marks.append(f"{row['id']}:{row.get('revision')}")
-    marks += [f"{k}:{snapshot.entries[k].get('revision')}" for k in gone]
-    return dict(found, count=sum(map(len, found.values())), seen=hashlib.sha256(" ".join(sorted(marks)).encode()).hexdigest()[:16])
+    own = [f"{k}:{snapshot.entries[k].get('revision')}" for k in gone]
+    digest = lambda parts: hashlib.sha256(" ".join(sorted(parts)).encode()).hexdigest()[:16]
+    # The first half stands for the chosen notes alone, so that a yes still counts when only the dependents are gone.
+    return dict(found, count=sum(map(len, found.values())), seen=f"{digest(own)}.{digest(marks + own)}")
 
 
 def deleting(keys, agreed, act):
@@ -253,10 +255,13 @@ def deleting(keys, agreed, act):
 
     def look(snapshot):
         found = dependents(snapshot, keys)
-        gone = any(k in snapshot.entries and not snapshot.entries[k].get("deleted_at") for k in keys)
+        gone = [snapshot.entries[k] for k in keys if k in snapshot.entries and not snapshot.entries[k].get("deleted_at")]
+        changed = agreed and str(agreed).split(".")[0] != found["seen"].split(".")[0]
         # A note that is gone already gets the answer that it always got.
-        if gone and (agreed or found["count"]) and found["seen"] != agreed:
-            new[:] = [dict(found, applied=False)]
+        if gone and found["seen"] != agreed and (found["count"] or changed):
+            # Names the note in the question. Not the text of a held note, or of a digest that may repeat a deleted one.
+            named = len(keys) == 1 and not digests.is_held(gone[0]) and not digests.text_withheld(snapshot, gone[0])
+            new[:] = [dict(found, applied=False, title=title(gone[0]) if named else "")]
         return new
 
     if look(store.load()):

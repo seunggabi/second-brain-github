@@ -455,9 +455,10 @@ def delete_shown(name, arguments, seen):
         seen = preview.pop("seen")
         del preview["applied"]
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            raise ConfirmationRequired(f"Nothing was deleted, because other notes depend on this one.\n{render(preview)}\n"
+            why = "other notes depend on this one" if preview["count"] else "this note changed since it was shown"
+            raise ConfirmationRequired(f"Nothing was deleted, because {why}.\n{render(preview)}\n"
                                        f"Pass --seen {seen} to delete it anyway.")
-        if not agreed(preview, "Delete it anyway?"):
+        if not agreed(preview, "Delete it anyway?" if preview["count"] else "It changed since it was shown. Delete it?"):
             return dict(status="Nothing was deleted.")
 
 
