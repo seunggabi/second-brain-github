@@ -128,7 +128,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
-| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
+| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html`, `webpage.py` and the folder `extension` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: an extension in a store or for Firefox and Safari, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work

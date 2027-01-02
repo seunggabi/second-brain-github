@@ -153,6 +153,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - When a note is refused only because a long name in it looks like a random token, the dashboard shows that part and lets you save the text as it is, once. Card numbers, labelled passwords and tokens of the formats that the filter knows are not offered when they stand alone or after `_` or `-`. The MCP tools, commands, the local API and imports have no such way. It takes a request with the session token of the dashboard, which another program on your computer could use if it can read it.
 - `drill` passes a backup with notes that only the secret filter would keep out of an import, and names them in `import_would_refuse`. The report of an import also shows the project and the day of a refused note.
 - **Reminders in this browser**, under Settings in the dashboard, shows due notes as push messages in place of the notification of the system. It is off until you click it, a message says only that something is due, and the push service of the browser's maker carries it, encrypted.
+- A browser extension for Chrome opens the selected text in the small page of the dashboard, also on sites where the bookmark does nothing or loses the connection. You load its folder yourself, it reads a page only when you press it, and nothing is saved without your click.
 
 ### Changed
 
