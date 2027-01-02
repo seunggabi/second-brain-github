@@ -168,6 +168,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
 - The setting `rank_by_votes`, off until you turn it on, lets your votes on search results move them a few places for the same query. `--no-votes` gives the order without them, and `votes --reset` now needs `--yes`.
 - Before a note goes to the trash, the dashboard and `cli.py forget` or `delete_memory` name what depends on it: summaries that stop being valid, tasks that lose a task they wait for and links that break. Nothing is deleted until you agree, and a change since then asks again. **Move all notes to the trash** names them too. Without dependents nothing changes, and the tools of AI clients answer as before.
+- A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 
 ### Changed
 

@@ -8830,7 +8830,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(19)
+    expect(box.locator("form")).to_have_count(20)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -9124,7 +9124,6 @@ def unsent_notes(page):
             expect(box.locator(f'li[data-key="{other}"] button')).to_have_count(0)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             row = box.locator(f'li[data-key="{first}"]')
-            # Another window settles it first, and the answer to this press says so without saving anything.
             with patch.object(outbox, "send", side_effect=RuntimeError("GitHub did not respond in time.")):
                 row.get_by_role("button", name="Send to GitHub").press("Enter")
                 expect(row.get_by_role("alert")).to_contain_text("This try saved nothing.")
@@ -9136,8 +9135,13 @@ def unsent_notes(page):
             box.locator(f'li[data-key="{second}"]').get_by_role("button", name="Discard").click()
             expect(box.locator("li")).to_have_count(1)
             assert not saved("Call the roofer")
-            kept("Order the gutter again")
-            page.context.add_cookies([dict(name="language", value="ko", url=page.url.split("/#")[0])])
+            kept("지붕을 고친다")
+            page.click("nav a[href='#settings']")
+            page.locator("#language").select_option("ko")
+            expect(page.locator("#settings h1")).to_have_text("설정")
+            expect(box.get_by_role("heading")).to_have_text("이 컴퓨터에만 있고 GitHub에는 없음 (2)")
+            left = re.findall("[a-z]{3,}", box.evaluate("n => n.textContent").replace("garden", "").replace("roof", "").replace(other, ""))
+            assert not left, left
         finally:
             outbox.path().unlink(missing_ok=True)
 
