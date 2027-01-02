@@ -200,7 +200,7 @@ class GateCase(test_digest.DigestCase):
             append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures=dict(names=True), set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
             keep_pattern=dict(project="p", start=k["start"], end=k["end"], sources=[dict(id=k[n], revision=1) for n in ("plain", "other")]),
-            configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"),
+            configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"), outbox={},
             annotate=dict(id=k["digest"], claim="The roof is done.", source=k["plain"], kind="Correction", note="new"), keep=view, delete=view, forget=view,
             undo=dict(id=k["closed"], expected=2), resolve=dict(id=k["decision"], outcome="right", notes="new", expected=store.load().entries[k["decision"]]),
             review=dict(id=k["decision"], days=3, notes="new", since="It rains"), reopen=dict(id=k["closed"]),
@@ -427,7 +427,7 @@ class Commands:
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 
