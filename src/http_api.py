@@ -180,7 +180,8 @@ class RemoteGate(Gate):
         scheme, _, token = (sent[0] if len(sent) == 1 else "").partition(" ")
         try:
             found = self.provider.session(token) if scheme.lower() == "bearer" else None
-            if not found and token and self.limits.full("wrong token", sign_in.PER_MINUTE["wrong token"]):
+            # A program whose token has ended has to hear that, also during a flood, or it never renews it.
+            if not found and token and not self.provider.sessions.knows(token) and self.limits.full("wrong token", sign_in.PER_MINUTE["wrong token"]):
                 return busy
             if not found:
                 return 401, "Sign in first.", "unauthorized", self.challenge('error="invalid_token", ' if token else "", "read")

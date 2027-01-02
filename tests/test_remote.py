@@ -246,6 +246,9 @@ class AttackTest(RemoteTest):
             codes = [self.get("/health", f"guess{n}").status_code for n in range(sign_in.PER_MINUTE["wrong token"] + 1)]
             self.assertEqual((codes[-2], codes[-1]), (401, 429))
             self.assertEqual(self.get("/health", token).status_code, 200)
+            self.clock += sign_in.ACCESS_SECONDS
+            codes = [self.get("/health", f"guess{n}").status_code for n in range(sign_in.PER_MINUTE["wrong token"] + 1)]
+            self.assertEqual((codes[-1], self.get("/health", token).status_code), (429, 401))
 
     def test_a_waiting_page_goes_on_after_a_flood(self):
         wait = self.authorize(self.register()).headers["location"].removeprefix(f"https://{HOST}")

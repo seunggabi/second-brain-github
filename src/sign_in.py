@@ -243,6 +243,10 @@ class Sessions:
         found = self.known.get(hashed(token))
         return found if found and found[1]["access_until"] > self.now() else None
 
+    def knows(self, token):
+        """Tell whether by_access found this token just now, even if it has expired."""
+        return hashed(token) in self.known
+
     def touch(self, key, session):
         """Note that a session was used, at most once a minute, so that a read does not become a write each time."""
         if session["used"] + 60 <= self.now():
