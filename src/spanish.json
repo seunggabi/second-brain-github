@@ -1648,6 +1648,9 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "La nota de esta incidencia no se puede actualizar: nunca se guardó, está en la papelera, espera revisión o está excluida.",
   "The note or the issue changed since the preview. Run it again without --seen.": "La nota o la incidencia cambió después de la vista previa. Ejecútalo de nuevo sin --seen.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "Esta nota cambió en otro lugar, así que no se eliminó. Léela de nuevo con get y vuelve a preguntar al usuario antes de eliminarla.",
-  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo."
+  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo.",
+  "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "Un proyecto superaría el límite de bytes que fijaste. No se escribió nada. Elimina notas para siempre o cambia el límite con cli.py disk --projects --most.",
+  "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "La importación haría que un proyecto superara el límite que fijaste. No se importó nada. La vista previa lo nombra. Estos proyectos cabrían: {1}",
+  "Give {} to {} bytes. 0 is no limit.": "Indica de {1} a {2} bytes. 0 es sin límite."
  }
 }

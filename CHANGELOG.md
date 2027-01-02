@@ -178,6 +178,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 - Setup names the steps that are finished, the one where it stopped and what to do next. A second run keeps the chosen account and repository. At the end it offers to save, recall and delete one made-up note through your client.
+- `cli.py disk --projects` shows the bytes of each project: notes, history and trash. The preview of an import shows what it adds, and you can set a limit for warnings and one that nothing may pass. Without them nothing is limited.
 
 ### Changed
 

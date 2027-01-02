@@ -1648,6 +1648,9 @@
   "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "이 이슈의 기억을 업데이트할 수 없습니다. 저장된 적이 없거나, 휴지통에 있거나, 검토를 기다리거나, 제외된 기억입니다.",
   "The note or the issue changed since the preview. Run it again without --seen.": "미리보기 뒤에 기억이나 이슈가 바뀌었습니다. --seen 없이 다시 실행해 주세요.",
   "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "이 기억이 다른 곳에서 바뀌어 삭제하지 않았습니다. get으로 다시 읽고, 삭제하기 전에 사용자에게 다시 확인해 주세요.",
-  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요."
+  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요.",
+  "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "프로젝트 용량이 정해 둔 한도를 넘게 됩니다. 아무것도 저장하지 않았습니다. 기억을 완전히 삭제하거나 cli.py disk --projects --most로 한도를 바꾸세요.",
+  "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "가져오면 정해 둔 한도를 넘는 프로젝트가 있습니다. 아무것도 가져오지 않았습니다. 어떤 프로젝트인지는 미리 보기에 나옵니다. 한도 안에 드는 프로젝트: {1}",
+  "Give {} to {} bytes. 0 is no limit.": "{1}~{2}바이트로 입력하세요. 0은 한도 없음입니다."
  }
 }

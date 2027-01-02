@@ -76,6 +76,7 @@
     "src/push_worker.js",
     "src/search_text.py",
     "src/sign_in.py",
+    "src/storage.py",
     "src/store.py",
     "src/sync.py",
     "src/tasks.py",

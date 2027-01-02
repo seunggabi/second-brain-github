@@ -577,6 +577,20 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 - Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE-CODE.vectors` next to it, one file for each account and each version of the packages that make them. Programs that save at the same time keep the results of all. Windows has no lock for this, so there the later one can win, and what is lost is computed again. A file that no program used for 30 days is deleted. A file `OWNER__REPO.CODE.vectors` of an earlier version is read and stays, because that version may still use it. A damaged, older or foreign file of vectors is made again by the next search by meaning.
 - Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
 
+## Space of each project
+
+```sh
+.venv/bin/python src/cli.py disk --projects
+.venv/bin/python src/cli.py disk --projects --project work --text "A note that I may save"
+.venv/bin/python src/cli.py disk --projects --warn 5000000 --most 10000000
+```
+
+The first command shows the bytes of the note files of each project: the notes, their history and the trash. The second shows what saving a text would add, and saves nothing. The preview of `import` has the same numbers under `storage`.
+
+- A note in several projects counts in full in each of them. Earlier commits in Git are not counted. Held notes and excluded projects are left out.
+- There is no limit until you set one. Above `--warn` a preview has a `warning`. Above `--most` nothing is saved that adds to the project, from any program on this computer. An import is checked as a whole before its first commit, and the error names the projects of the file that would fit.
+- Deleting, purging, restoring and undoing always work. 0 takes a limit away. The limits are in `storage.json` on this computer only.
+
 ## Space on this computer
 
 ```sh
