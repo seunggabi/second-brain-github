@@ -49,6 +49,7 @@
     "src/actions.py",
     "src/jobs.py",
     "src/maintenance.py",
+    "src/manifests.py",
     "src/memo.py",
     "src/mend.py",
     "src/notion.py",

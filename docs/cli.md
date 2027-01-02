@@ -627,6 +627,20 @@ Two worktrees of one repository can hold plans that contradict each other. A not
 - Lists, `get`, `find_memories`, capsules and the dashboard still show such notes.
 - Git is not run. Only its files are read.
 
+## Notes about a version
+
+Advice for an earlier release can mislead after an upgrade.
+
+```sh
+.venv/bin/python src/cli.py versions            # this folder
+```
+
+- It runs only when you call it. It reads `package.json`, `package-lock.json`, `pyproject.toml` and `uv.lock` of the folder, runs nothing of the project, follows no link and changes nothing.
+- `declared` is the range of the manifest, `locked` the version of the lock file. Without a lock file, a range that allows more than one answer is `unknown`.
+- Say for which version a note counts with the tag `version:NAME@NUMBER`, such as `version:react@18`. A note for another version stays and gets a warning.
+- A note that only names a package is suggested for a tag. The tag `version:none` stops that.
+- Folders that your hook settings leave out, and other repositories inside the folder, are not read.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

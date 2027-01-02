@@ -29,6 +29,7 @@ import github_capture
 import imap_mail
 import links
 import mail
+import manifests
 import mend
 import notion
 import notion_pages
@@ -272,6 +273,8 @@ def build_parser(tools):
     sub.add_argument("folder", nargs="?", default=".")
     sub.add_argument("--scope", default="", metavar="ID", help="recall this note only on the current branch")
     sub.add_argument("--promote", default="", metavar="ID", help="recall it in the whole project again, for example after a merge")
+    command("versions", "Show which notes fit the versions that the manifests of this folder declare. Reads package.json, pyproject.toml "
+            "and their lock files, runs nothing and changes nothing.").add_argument("folder", nargs="?", default=".")
     sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
                   "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
@@ -555,6 +558,8 @@ def run(name, arguments, confirmed, seen=None):
         if arguments["scope"] or arguments["promote"]:
             at_terminal("It asks before it changes a note.")
         return scope.command(**arguments, agree=agreed)
+    if name == "versions":
+        return manifests.command(**arguments)
     if name == "team":
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")

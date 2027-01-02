@@ -47,7 +47,7 @@ NO_PAGE_FIXED = {
     **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
                      "github_capture", "http_api", "imap_mail", "jobs", "mail", "notion", "notion_pages", "reports", "obsidian", "outbox.by_user", "outbox.keep", "phone.address", "phone.cleaned", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "share", "sync", "vault",
                      "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
-                     "proposals.merge", "proposals.pick", "scope", "sign_in", "sources.show", "tasks.export_calendar", "team"), "no action of the page"),
+                     "proposals.merge", "proposals.pick", "scope", "sign_in", "sources.show", "tasks.export_calendar", "team", "manifests"), "no action of the page"),
     # Only a tool of an AI client comes here, or the explorer in one.
     **dict.fromkeys(("brain.list_recent", "brain.owing", "brain.recall", "brain.resolve.owed_to_user", "brain.review_held",
                      "brain.review_stale", "brain.search_memories", "brain.suggest_links", "brain.suggest_merges",
