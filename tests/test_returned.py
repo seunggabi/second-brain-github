@@ -146,6 +146,53 @@ class ReturnedTest(Reads, RepositoryTest):
             self.assertTrue(self.ask("get", id=self.tea))
 
 
+class UsageTest(Reads, RepositoryTest):
+    def usage(self, *argv):
+        return self.run_command("--show", "usage", *argv)
+
+    def test_repeated_recalls_by_client_note_and_day(self):
+        long, short = brain.remember("tea " + "차를 마신다 word " * 40, "p")["id"], brain.remember("tea", "p")["id"]
+        self.assertFalse(self.usage()["recording"])
+        self.run_command("--record", "on")
+        for day, client, key in (("2026-06-10", "codex", long), ("2026-06-10", "codex", long), ("2026-06-11", "codex", short), ("2026-06-11", "", long)):
+            with patch.object(store, "today", lambda: day):
+                self.ask("get", client, id=key)
+        with patch.object(store, "today", lambda: "2026-06-11"):
+            found = self.usage("--price", "3")
+            only = self.usage("--client", "codex", "--note", short)
+            first = self.usage("--limit", "1")
+            self.assertIn("price must be", self.run_command("--show", "usage", "--price", "nan", code=1))
+            self.assertIn("--show usage", self.run_command("--show", "history", "--price", "3", code=1))
+            one = self.usage("--client", "unknown")["total"]["tokens"]
+            small = only["total"]["tokens"]
+            self.assertEqual([(n["id"], n["client"], n["times"], n["largest"], n["tokens"]) for n in found["notes"]],
+                             [(long, "codex", 2, one, 2 * one), (long, "unknown", 1, one, one), (short, "codex", 1, small, small)])
+            self.assertEqual([(c["client"], c["answers"], c["tokens"]) for c in found["clients"]], [("codex", 3, 2 * one + small), ("unknown", 1, one)])
+            self.assertEqual([(d["day"], d["client"], d["tokens"]) for d in found["days"]],
+                             [("2026-06-10", "codex", 2 * one), ("2026-06-11", "codex", small), ("2026-06-11", "unknown", one)])
+            self.assertEqual(found["total"], dict(tokens=3 * one + small, estimated_cost=round((3 * one + small) * 3 / 1e6, 6)))
+            self.assertNotIn("estimated_cost", only["total"])
+            self.assertEqual((len(first["notes"]), first["more"]), (1, 2))
+            self.run_command("--record", "clear")
+            self.assertEqual((self.usage()["total"], self.usage()["notes"]), (dict(tokens=0), []))
+
+    def test_only_what_was_returned_is_measured(self):
+        """recall returns a snippet and the text. A note that did not fit topK has no size, and a hidden one leaves no number."""
+        brain.remember("tea one", "a")
+        secret = brain.remember("tea two", "secret")["id"]
+        self.run_command("--record", "on")
+        self.ask("recall", query="tea", topK=1)
+        self.assertEqual(len(self.usage()["notes"]), 1)
+        before = self.usage()
+        self.ask("get", id=secret)
+        brain.forget(secret)
+        after = self.usage()
+        kept = [n for n in before["notes"] if n["id"] != secret]
+        self.assertEqual((after["notes"], after["total"]["tokens"]), (kept, sum(n["tokens"] for n in kept)))
+        masked = returned.entries(dict(id="a" * 32, text="x", links=[dict(id="b" * 32, text="y" * 60)]))
+        self.assertLess(masked[0][1], masked[1][1])
+
+
 class ListTest(Reads, ServerTest):
     def test_the_lists_over_http_count_too(self):
         key = brain.remember("green tea")["id"]

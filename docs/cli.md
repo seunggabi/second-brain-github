@@ -694,6 +694,15 @@ Off by default. Turn it on, and this computer records which revision of which no
 - Rows go after `--keep_days`, 1 to 90 days and 14 unless you choose, at the next answer that is recorded. The oldest also go when the record grows over 300 KB. `--record clear` empties it, `--record off` deletes it, and `recalled --off` deletes it together with the counts.
 - An answer never waits for the record, so a row can be missing when two programs answer at the same moment.
 
+See how much space the returned notes took, by client, note and day:
+
+```sh
+.venv/bin/python src/cli.py recalled --show usage
+.venv/bin/python src/cli.py recalled --show usage --client codex --price 3
+```
+
+The tokens are an estimate from the text as it was returned, after every cut and mask, and count rather too many. `--price` is your own price for a million input tokens. The sum is returned context and not what a provider billed: a client can send the same text again with each message, or leave it out.
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.

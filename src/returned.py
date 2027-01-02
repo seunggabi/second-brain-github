@@ -13,7 +13,7 @@ import activity
 import profiles
 import store
 
-OPTIONS = ("show", "record", "keep_days", "note", "client")
+OPTIONS = ("show", "record", "keep_days", "note", "client", "price")
 WAYS = dict(hook="session hook output", mcp="MCP result", http="HTTP answer")
 DAYS, KEEP, SIZE = (1, 90), 14, 300_000
 ID = re.compile(r"[0-9a-f]{32}")
@@ -26,9 +26,10 @@ def options(sub):
     group = sub.add_argument_group("record of returned notes", "Which revision went to which AI client. Off by default, without any text or query.")
     group.add_argument("--record", choices=("on", "off", "clear"), help="start the record, stop and delete it, or empty it")
     group.add_argument("--keep_days", type=int, help=f"delete rows after {DAYS[0]} to {DAYS[1]} days, {KEEP} unless you choose")
-    group.add_argument("--show", choices=("history",), help="history: each note that was returned, newest first")
+    group.add_argument("--show", choices=("history", "usage"), help="history: each note that was returned, newest first. usage: estimated tokens by client, note and day")
     group.add_argument("--note", help="only this note ID")
     group.add_argument("--client", help="only this client, or unknown")
+    group.add_argument("--price", type=float, help="with usage: your price for a million input tokens, for an estimated cost")
 
 
 # ---- the file ----
@@ -171,6 +172,31 @@ def history(rows, limit):
     return dict(returned=found[:limit], more=max(0, len(found) - limit), note=NOTE)
 
 
+def usage(rows, limit, price=None):
+    """Add up the estimated tokens of the texts as they were returned, so after every cut and every mask."""
+    import organize
+
+    if price is not None and not 0 <= price < 1_000_000:
+        raise ValueError("price must be 0 or more, for a million tokens.")
+    cost = lambda tokens: dict(tokens=tokens, **({} if price is None else dict(estimated_cost=round(tokens * price / 1_000_000, 6))))
+    clients, days, notes = {}, {}, {}
+    for row, client, found in rows:
+        size = sum(tokens for _, _, tokens in found)
+        for group, key in ((clients, client), (days, (row["day"], client))):
+            group.setdefault(key, []).append(size)
+        for note, _, tokens in found:
+            notes.setdefault((note["id"], client), (note, []))[1].append(tokens)
+    large = sorted(notes.items(), key=lambda pair: (-sum(pair[1][1]), pair[0]))
+    return dict(total=cost(sum(map(sum, clients.values()))),
+                clients=[dict(client=k, answers=len(v), **cost(sum(v))) for k, v in sorted(clients.items(), key=lambda pair: -sum(pair[1]))],
+                notes=[dict(id=key, title=organize.title(note), project=note["project"], client=client, times=len(sizes), largest=max(sizes),
+                            **cost(sum(sizes)), **store.mark(note)) for (key, client), (note, sizes) in large[:limit]],
+                more=max(0, len(large) - limit),
+                days=[dict(day=day, client=client, answers=len(v), **cost(sum(v))) for (day, client), v in sorted(days.items())],
+                method="Estimated from the returned text of each note by counting pieces of words, rather too many. No client tells its exact count.",
+                note="This is context that was returned, not what a provider billed. A client can send it again, shorten it or leave it out.")
+
+
 def command(given, limit, project):
     import brain
 
@@ -186,4 +212,7 @@ def command(given, limit, project):
         return dict(recording=False, note="The record of returned notes is off. Turn it on with recalled --record on.")
     snapshot = store.load()
     rows = visible(snapshot, record["rows"], brain.named_project(snapshot, project), given.get("note", ""), given.get("client", ""))
-    return dict(recording=True, keep_days=record["days"], **history(rows, limit))
+    if "price" in given and given.get("show") != "usage":
+        raise ValueError("Use --price with --show usage.")
+    found = usage(rows, limit, given.get("price")) if given.get("show") == "usage" else history(rows, limit)
+    return dict(recording=True, keep_days=record["days"], **found)
