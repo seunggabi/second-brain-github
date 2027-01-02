@@ -379,7 +379,8 @@ def page_text(page, body):
 
 
 def read(api, chosen, with_children):
-    """Return {ID: (title, text)} of the pages, and what the report says about the rest."""
+    """Return {ID: (title, text)} of the pages, what the report says about the rest, the refused ones and the IDs of those read only in part."""
+    partial = set()
     pages, left_out, missing, refused, queue = {}, Counter(), [], [], list(chosen)
     # Grows while it runs. A page can lie below two chosen ones.
     for key in queue:
@@ -401,17 +402,25 @@ def read(api, chosen, with_children):
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
             refused.append(dict(path=key, reason=str(error) if type(error) in (ValueError, Missing) else ODD))
             continue
+        # Notion sends only the first entries of a long relation.
+        if cut := sum(bool(f.get("has_more")) for f in found["properties"].values()):
+            page.left_out["field"] = cut
         left_out += page.left_out
+        if page.left_out.total():
+            partial.add(key)
         if with_children:
             queue += [p for p in dict.fromkeys(page.below) if p not in queue]
     unread = len(queue) - len(pages) - len(missing) - len(refused)
-    return pages, dict(missing=missing, left_out=dict(left_out), **(dict(over_the_limit=unread) if unread else {})), refused
+    return pages, dict(missing=missing, left_out=dict(left_out), **(dict(over_the_limit=unread) if unread else {})), refused, partial
 
 
 # ---- the notes ----
 
 CHANGED = ("The page has another text, and the note was or may have been edited or approved here, or it is no longer in use. "
            "Nothing is overwritten.")
+
+
+PARTS = "The page has parts that could not be read; the note stays as it is."
 
 
 def untouched(row):
@@ -431,7 +440,7 @@ def renew(revised, apply):
 
     def change(snapshot):
         changed = {}
-        for key, (_, text) in revised.items():
+        for key, (_, text, _) in revised.items():
             row = snapshot.entries.get(key)
             if key not in done and row and row["text"] != text and untouched(row) and all(
                     sources.allowed("import", p, rules) for p in brain.projects_of(row)):
@@ -495,24 +504,29 @@ def listing(api):
     tell(f"{len(rows)} pages{', the newest ones. Name an older one with --page' if more else ''}.")
 
 
-def saved(folder, apply, refused, about, **options):
-    """Preview or save the pages in the folder. A page whose note has another text brings that to the note, if nobody changed it here."""
+def saved(folder, apply, refused, about, partial, **options):
+    """Preview or save the pages in the folder. A page whose note has another text brings that to the note, if nobody changed it here.
+
+    partial: IDs of pages with parts that were not read. Their text would take words out of a note, so they renew none.
+    """
     revised = {}
     before = obsidian.import_vault(folder, notion=True, refused_before=refused, revised=revised, **options)
+    kept = {key: revised.pop(key)[0] for key, (_, _, source) in [*revised.items()] if source.removeprefix(obsidian.NOTION) in partial}
     new = renew(revised, apply)
     report = obsidian.import_vault(folder, notion=True, refused_before=refused, apply=True, **options) if apply else before
-    updated, changed = ([name for key, (name, _) in revised.items() if (key in new) == there] for there in (True, False))
+    updated, changed = ([name for key, (name, *_) in revised.items() if (key in new) == there] for there in (True, False))
     for name in updated:
         # The second look finds the new text in the note.
         if apply and name in report["unchanged"]:
             report["unchanged"].remove(name)
-    held = [name for key, (name, _) in revised.items() if digest.is_held(new.get(key) or {})]
+    held = [name for key, (name, *_) in revised.items() if digest.is_held(new.get(key) or {})]
     report.pop("missing"), report.pop("changed_reason", None)
     summary = ", ".join(f"{len(found)} {word}" for found, word in (
-        (report["new"], "new"), (updated, "updated"), (report["unchanged"], "unchanged"), (changed, "changed here and left alone"),
+        (report["new"], "new"), (updated, "updated"), (report["unchanged"], "unchanged"), (changed, "changed here and left alone"), (kept, "not read whole, their notes stay as they are"),
         (about["missing"], "gone or not shared, their notes stay"), (report["refused"], "refused"), (report["skipped"], "skipped"),
         (report.get("deleted_before", ()), "deleted for good before and left out (--include-deleted saves them)")) if found or word == "new")
-    return dict(report, updated=updated, changed=changed, **(dict(changed_reason=CHANGED) if changed else {}), **about, summary=summary,
+    return dict(report, updated=updated, changed=changed, **(dict(changed_reason=CHANGED) if changed else {}),
+                **(dict(not_read_whole=[*kept.values()], not_read_whole_reason=PARTS) if kept else {}), **about, summary=summary,
                 **(dict(held=[*report.get("held", ()), *held]) if held or report.get("held") else {}),
                 status="done" if apply else "preview, nothing was saved", note=store.FROM_OTHERS)
 
@@ -531,7 +545,7 @@ def notion_pages(pages=None, with_children=False, project="default", include_del
         api.end = time.monotonic() + TIME_LIMIT
     if not chosen:
         return dict(status="nothing was chosen, nothing was saved")
-    found, about, refused = read(api, chosen, with_children)
+    found, about, refused, partial = read(api, chosen, with_children)
     del api
     with tempfile.TemporaryDirectory() as folder:
         for key, (title, text) in found.items():
@@ -540,10 +554,10 @@ def notion_pages(pages=None, with_children=False, project="default", include_del
             name = "" if shown(title).startswith("[") and shown(title) != title else re.sub(r"[/\\:]", " ", shown(title))[:50].strip(" .")
             Path(folder, f"{name} {key}.md".strip()).write_text(text, encoding="utf-8")
         options = dict(project=project, include_deleted=include_deleted)
-        preview = saved(folder, False, refused, about, **options)
+        preview = saved(folder, False, refused, about, partial, **options)
         show(preview)
         if not preview["new"] and not preview["updated"]:
             return preview
         if ask("Save this? [y/N] ").lower() != "y":
             return dict(status="nothing was saved")
-        return saved(folder, True, refused, about, **options)
+        return saved(folder, True, refused, about, partial, **options)
