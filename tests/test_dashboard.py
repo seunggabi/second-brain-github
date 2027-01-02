@@ -45,7 +45,7 @@ NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client change
 NO_PAGE_FIXED = {
     # Only the command line, jobs, hooks, imports or the local API come here.
     **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
-                     "github_capture", "http_api", "imap_mail", "jobs", "mail", "notion", "notion_pages", "obsidian", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "share", "sync", "vault",
+                     "github_capture", "http_api", "imap_mail", "jobs", "mail", "notion", "notion_pages", "obsidian", "phone.address", "phone.cleaned", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "share", "sync", "vault",
                      "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
                      "proposals.merge", "proposals.pick", "sign_in", "sources.show", "tasks.export_calendar", "team"), "no action of the page"),
     # Only a tool of an AI client comes here, or the explorer in one.

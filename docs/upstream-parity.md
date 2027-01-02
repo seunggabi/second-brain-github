@@ -123,12 +123,12 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages; here a browser on this computer can get them, without the text of a note, if you [turn them on](reminders.md#messages-of-your-browser). Missing: push to a phone |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English, Korean and Spanish, all settings in one view. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
-| CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
+| CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check, unsigned test archives for macOS and Windows with checksums (`scripts/build_test_archives.js`) and a smoke test of install, upgrade, failed update, rollback and uninstall. Missing: signed and notarized installers, a published release |
 | REST and remote MCP | partial | `http_api.py`, with [sign-in](remote.md) behind an HTTPS proxy of the owner. Missing: a hosted gateway, a trial at a real public address |
 | Teams | partial | `cli.py team` with a [profile](team.md) for each shared private repository: members, roles, invitations, removal. Missing: rights to only the own notes, a pause for a member, which need a server |
 | Sharing | partial | `share.share` and `share.unshare` copy one note to the repository of another profile and take it back, on the command line only |
 | Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. When you run them, `mailbox` reads chosen days of an IMAP mailbox, `calendar_import --address` reads the private ICS address of one calendar and `notion_pages` reads chosen pages from Notion, tested with local servers only. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: lasting connections to accounts of the providers, with a choice among their calendars. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
-| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html`, `webpage.py` and the folder `extension` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: an extension in a store or for Firefox and Safari, other clients, and a try with the real Devin and OpenCode |
+| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html`, `webpage.py` and the folder `extension` save the selected part of a page after a preview. `phone.py` saves issues written on a phone, and [iPhone shortcuts](phone.md), not tried on a device, fill in that issue. Missing: an extension in a store or for Firefox and Safari, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -442,7 +442,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `devin-hooks` | implemented | `hook.py` with `setup --recall-in devin --capture-in devin`. Tested with events built from the documentation, not with Devin |
 | `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
-| `ios-shortcuts` | partial | `phone.py` imports notes that were written on a phone as GitHub issues. No shortcuts for text, voice or sharing |
+| `ios-shortcuts` | partial | `phone_shortcut` shows how to build [shortcuts](phone.md) for the share sheet, typed and dictated text that fill in a GitHub issue, which `phone.py` imports. Not tried on an iPhone, and no shortcut file to install |
 | `opencode-plugin` | implemented | `lib/opencode-plugin.js` with `setup --recall-in opencode --capture-in opencode`, and recall again after a compaction. Tested with events built from the documentation, not with OpenCode |
 | `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 

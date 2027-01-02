@@ -219,7 +219,7 @@ class ReminderTest(RepositoryTest):
             reminders.notify(HOSTILE)
         self.assertEqual(self.run_mock.call_args.args[0][:3], ["notify-send", "--", "Second brain"])
         self.assertIn("&lt;b&gt;&amp;", self.run_mock.call_args.args[0][3])
-        with patch.object(reminders.sys, "platform", "win32"):
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders.store, "program", str):
             reminders.notify(HOSTILE)
         self.assertEqual(self.run_mock.call_args.args[0][-1], reminders.POWERSHELL)
         self.assertEqual(self.run_mock.call_args.kwargs["env"]["REMINDER_BODY"], HOSTILE)

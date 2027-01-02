@@ -130,6 +130,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
 - Setup from a copy of the repository for Claude Code, Codex, Cursor and Claude Desktop (macOS), with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
+- Unsigned test archives for macOS and Windows with a start file to double-click, built by `node scripts/build_test_archives.js`. They are for tests only and are not releases. Setup can now start on Windows for these tests; Windows is still not supported.
 - Opt-in session hooks that recall notes when a session starts and save a short draft when it ends.
 - Opt-in desktop reminders for notes that are due.
 - Obsidian import from a local vault, with a preview and a way back.
@@ -163,6 +164,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py notion_pages` reads the pages you choose straight from Notion, read only, and asks for the token each time. A page that you imported from an export before stays the same note. Not tried with the real service yet. (#39)
 - A [team profile](docs/team.md): `cli.py team` shows who can use the private repository of each profile, and adds, changes and removes people after a preview. Open tasks can go to another member first. After GitHub ended the access, nothing of this profile is shown any more, also not from the copy on the computer. (#34, #87)
 - `cli.py share` copies one note to the private repository of another profile after a preview, and `cli.py unshare` puts that copy into the trash there. A stopped run goes on without a second copy. See [Share one note](docs/share.md). (#35)
+- `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
 
 ### Changed
 
