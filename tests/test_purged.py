@@ -97,6 +97,53 @@ class PurgedImportTest(RepositoryTest):
         self.assertEqual([n["status"] for n in mail.save_mail([file], subjects=["trip"], apply=True)["notes"]], ["deleted before"])
         self.assertEqual([n["status"] for n in mail.save_mail([file], subjects=["trip"], apply=True, include_deleted=True)["notes"]], ["new"])
 
+    def chain(self, *keys):
+        """Return a run over these messages. Each one names only the one before."""
+        words = dict(zip("abcd", ("apple", "banana", "cherry", "damson")))
+        file = self.folder / "mail.mbox"
+        file.write_bytes(mbox(*(message(f"<{k}@x>", words[k], "Re: Trip", In_Reply_To=f"<{chr(ord(k) - 1)}@x>" if k > "a" else None) for k in keys)))
+
+        def run(**options):
+            return [(n["id"], n["status"]) for n in mail.save_mail([file], subjects=["trip"], **options)["notes"]]
+        return run, lambda: sorted("".join(k for k in words if words[k] in r["text"]) for r in brain.live(store.load()))
+
+    def test_mail_of_a_thread_in_two_notes_when_one_or_both_are_deleted(self):
+        for deleted, left, after in (("a", ["c"], ["abc"]), ("c", ["a"], ["abc"]), ("ac", [], ["abc"])):
+            with self.subTest(deleted):
+                # Each part starts with an empty repository.
+                self.doCleanups()
+                self.setUp()
+                saved = {k: self.chain(k)[0](apply=True)[0][0] for k in "ac"}
+                for key in (saved[k] for k in deleted):
+                    brain.forget(key)
+                    trash.purge([brain.Source(id=key, revision=store.load().entries[key]["revision"])], True)
+                rows, commits = store.load().entries, self.github.commits
+                # What is left takes no reply either, because nobody can tell it from what was deleted.
+                for keys in ("abc", "abcd"):
+                    run, notes = self.chain(*keys)
+                    shown = run()
+                    self.assertEqual([status for _, status in shown], ["deleted before"])
+                    self.assertEqual(run(apply=True), shown)
+                    self.assertEqual((notes(), store.load().entries, self.github.commits), (left, rows, commits))
+                # A file with nothing new says nothing about it.
+                for key in left:
+                    self.assertEqual(self.chain(key)[0](apply=True), [(saved[key], "unchanged")])
+                run, notes = self.chain(*"abc")
+                shown = run(include_deleted=True)
+                self.assertEqual(run(apply=True, include_deleted=True), shown)
+                self.assertEqual(notes(), after)
+                self.assertEqual([status for _, status in run(apply=True)], ["unchanged"])
+
+    def test_questions_about_deleted_mail(self):
+        """A thread with nothing new needs none, and 50 messages share one."""
+        file = self.folder / "mail.mbox"
+        rows = [message(f"<{n}@x>", f"Word {n}", "Trip", In_Reply_To=f"<{n - 1}@x>" if n else None) for n in range(200)]
+        for count, questions in ((100, 2), (200, 4), (200, 0)):
+            file.write_bytes(mbox(*rows[:count]))
+            with patch.object(store, "graphql", wraps=store.graphql) as asked:
+                mail.save_mail([file], subjects=["trip"], apply=True)
+            self.assertEqual(sum("history(" in c.args[0] for c in asked.call_args_list), questions)
+
     def test_the_commands_take_the_option(self):
         export, vault = self.folder / "export.zip", self.folder / "vault"
         with zipfile.ZipFile(export, "w") as archive:
