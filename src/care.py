@@ -16,6 +16,7 @@ import memo
 import operations
 import outbox
 import portability
+import rerank
 import store
 
 # ---- the local copy ----
@@ -94,6 +95,7 @@ def disk_use(clear=False, apply=False):
                   browser="Drafts, unsaved changes, saved searches and templates of the dashboard are in your browser. "
                           "They cannot be measured from here.",
                   import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"), unsent_notes=size_of(outbox.path()),
+                  second_model=size_of(rerank.folder()),
                   search_model=size_of(Path(constants.HF_HUB_CACHE, f"models--{brain.MODEL.replace('/', '--')}")))
     if not clear:
         return report
