@@ -429,6 +429,10 @@
  "forget": {
   "input": {
    "properties": {
+    "expected_revision": {
+     "default": 0,
+     "type": "integer"
+    },
     "id": {
      "type": "string"
     },

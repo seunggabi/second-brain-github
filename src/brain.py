@@ -30,6 +30,7 @@ import dates
 import guard
 import memo
 import operations
+import outbox
 import search_text
 import store
 from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
@@ -859,7 +860,7 @@ def search(records, query, project, mode, drop_weak=False, explain=False):
 def save_memory(text: str, project: str = "default") -> dict:
     """Save a memory at the user's request. Secrets are rejected."""
     # The result has no place for a hold, so orders are refused and notes of a burst are only listed.
-    return _save(*clean(text, project), dict(checked=True, burst="list"))
+    return outbox.save(*clean(text, project), dict(checked=True, burst="list"))
 
 
 def save_approved(text, project, **fields):
@@ -880,19 +881,21 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written="", tell_alias=False, **given):
+def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written="", tell_alias=False, key="", **given):
     """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
 
     offer: days to name in the answer for a new note that can still get a due date. sure: the one that is set if the user chose that.
     written: when the text was written, for one that comes later. tell_alias: say in the answer that the name of the project
-    is another name of one that exists.
+    is another name of one that exists. key: the ID of the new note, for one that may have arrived already. See outbox.
     """
     when = given.get("due")
 
     def change(snapshot):
         # A note that has this text can hold such a year already.
         fields = {**given, **(tasks.due_of(when, any_year=True) if when else {})}
-        new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
+        if key and key in snapshot.entries:
+            return {"id": key, "created": False}, {}
+        new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}, **(dict(id=key) if key else {})}
         if written:
             # The words count from then, and the list of changes from now.
             new.update(created_at=written, updated_at=store.now())
@@ -1004,7 +1007,10 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
 
 @server.tool()
 def delete_memory(memory_id: str) -> bool:
-    """Move a memory to the trash. Git history retains previous versions."""
+    """Move a memory to the trash. Git history retains previous versions.
+
+    It cannot tell whether the note changed since you read it. Use forget with expected_revision for that.
+    """
     def change(snapshot):
         row = snapshot.entries.get(memory_id)
         if not row or row.get("deleted_at"):
@@ -1048,7 +1054,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
     sure = dates.certain(text, today()) if offer else None
-    return _save(text, project, way, when_kind, offer, sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    return outbox.save(text, project, way, when_kind=when_kind, offer=offer, sure=sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -1161,12 +1167,21 @@ def set_manual_only(id, on, expected_revision):
 
 
 @server.tool()
-def forget(id: str, reason: str = "") -> dict:
+def forget(id: str, reason: str = "", expected_revision: int = 0) -> dict:
     """Move a memory to the trash when the user asks. undo restores it. Git history keeps the text.
 
+    expected_revision: always pass the revision of the note that you read or showed to the user. A note that changed
+    since then stays. Read it again and ask the user again, never only repeat the call with the newer number.
     still_deprecated in the result: as in set_status.
     """
-    return edit(id, "forget", "Move memory to trash", reason=reason, deleted_at=store.now())
+    def unchanged(row):
+        # store.mutate calls this again after a conflict, with the same expectation.
+        if not expected_revision:
+            return
+        if row["revision"] != expected_revision:
+            raise ValueError("This memory changed elsewhere, so it was not deleted. Read it again with get and ask "
+                             "the user again before you delete it.")
+    return edit(id, "forget", "Move memory to trash", unchanged, reason=reason, deleted_at=store.now())
 
 
 @server.tool()

@@ -315,8 +315,30 @@ The first command shows every setting of this computer with its range and defaul
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - `rank_by_votes` is off. When it is on, your [votes](#search-feedback) change the order of search results.
+- `keep_unsent` is off. When it is on, a [new note that could not be sent](#notes-that-could-not-be-sent) is kept on this computer.
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
+
+## Notes that could not be sent
+
+When GitHub cannot be reached, a new note of `remember`, `save_memory` or the command line is lost, and the error says so. With this setting it is kept on this computer instead:
+
+```bash
+.venv/bin/python src/cli.py settings keep_unsent on
+.venv/bin/python src/cli.py outbox
+.venv/bin/python src/cli.py outbox send pending-0123456789ab
+.venv/bin/python src/cli.py outbox discard pending-0123456789ab
+```
+
+- The answer is still an error. It says that the note is not saved, and names a pending ID. That is no ID of a note, so no tool takes it.
+- **Nothing is sent by itself.** You send or discard a note in a terminal, which asks first, or in the dashboard under "Kept on this computer, not in GitHub". No tool of an AI client does either, or reads the list.
+- **What is kept:** only new notes, and only when GitHub surely did not get them: it was not reached, its limit was spent, `gh` is not signed in, or other computers were faster each time. After an unclear answer nothing is kept, because the note may be saved. Nothing is kept either when GitHub refuses the account, as with an expired sign-in or a missing right, for a program over HTTP or on another computer, or when nobody can tell the account without GitHub, as with `GH_TOKEN` and no `BRAIN_GH_USER`.
+- **What is never written there:** a note with a possible secret, one that a save would refuse, and one of a project that `hooks.json` excludes or may exclude.
+- Up to 50 notes and 1 MB are kept, in `outbox.json` in `~/.second-brain-github`, or in the folder of the profile. Only your user account can read the file. When it is full, the answer says that the note was not kept.
+- A note belongs to the account and the repository it was meant for. With another one the list shows only that it is there, and it can be neither sent nor discarded.
+- Sending checks the access, the exclusions, secrets and limits again, and a note that reads like orders still waits for your review. What is refused stays in the list until you discard it.
+- A note keeps its ID for all tries. If an earlier answer was lost, or two windows send the same note, it is found in the repository and not saved twice. One that arrived and was deleted for good since does not come back. The original format keeps no trace of a deleted note, so there it can.
+- Turning the setting off keeps what already waits. You can still send or discard it.
 
 ## Empty the trash
 
@@ -563,7 +585,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 .venv/bin/python src/cli.py disk --clear --apply
 ```
 
-The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet and the search model.
+The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet, notes that were never sent and the search model.
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written. The records in `~/.second-brain-github/operations`, which the dashboard keeps when the cache folder cannot be written, go too, also without a copy here. When that folder itself or the cache folder is a link, nothing is cleared. A file that cannot be removed is listed under `refused`, the others are cleared, and the exit code is 3.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
@@ -592,7 +614,7 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.
 
-`forget` and `delete_memory` first name what depends on the note: digests that stop being valid, tasks that lose a task they wait for and links that break. Held notes, notes in the trash and left-out projects are not named or counted. In a terminal the command asks. Elsewhere it deletes nothing, ends with code 2 and shows a value for `--seen`, which deletes while the note and its dependents are as shown. A note without dependents goes at once. The tools of AI clients do not ask.
+`forget` and `delete_memory` first name what depends on the note: digests that stop being valid, tasks that lose a task they wait for and links that break. Held notes, notes in the trash and left-out projects are not named or counted. In a terminal the command asks. Elsewhere it deletes nothing, ends with code 2 and shows a value for `--seen`, which deletes while the note and its dependents are as shown. A note without dependents goes at once. The tools of AI clients do not ask. `forget` takes `expected_revision` (`--expected_revision`), the revision that was read: a note that changed since then is not deleted, also on a retry. `delete_memory` takes only an ID, so change to `forget` to get this. A server without it refuses the argument.
 
 ## Use it in scripts
 
@@ -778,7 +800,18 @@ Save a thread that you choose as one note, with its address and the date of the 
 .venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
-`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body.
+
+`comments` copies the first 100. For a longer thread, choose by number with `--comments`, at most 500 in one note. Only the pages that hold your choice are read, at most 6 pages of 100, and the preview shows the comments:
+
+```sh
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --comments 101-180
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments --comments 1-20,last:20
+```
+
+When comments are left out, the answer says how many and which were copied, under `left_out`. A page that cannot be read stops the run and nothing is written. Give the same `--comments` again when you update the note; without it the update holds the first 100.
+
+ Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
 ## Web pages
 
@@ -824,7 +857,7 @@ pbpaste | .venv/bin/python src/cli.py save_page - --project reading --apply
 
 ### Browser extension
 
-The extension does the same as the bookmark, also on the pages where the bookmark cannot. It is for Chrome and other browsers built on Chromium, and it is in no store. The npm package does not hold it, so take the folder from a clone of this repository.
+The extension does the same as the bookmark, also on the pages where the bookmark cannot. The folder as it is works in Chrome and other browsers built on Chromium; [Firefox](#firefox) needs one more step. It is in no store. The npm package does not hold it, so take the folder from a clone of this repository.
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked** and pick the folder `extension` of your clone. Keep the folder there.
@@ -838,7 +871,24 @@ Select text on a page. Then click the button of the extension, choose **Save the
 - When the dashboard is off and another program of this computer listens on its port, that program gets the text. The bookmark is the same.
 - A `!` on the button means that it did not work: the browser does not let it read this page, such as its own settings, or the dashboard does not run. Point at the button to read which.
 - Text inside a frame, such as an embedded document, is not read. The entry of the menu shows the `!` there.
-- Firefox cannot use this folder, because it does not support the kind of background script that Chrome asks for (`service_worker`). Safari was not tried.
+- Safari was not tried.
+
+#### Firefox
+
+Firefox does not run the kind of background script that Chrome asks for (`service_worker`). This makes a package from the same files, with another manifest:
+
+```sh
+python3 scripts/build_firefox.py
+```
+
+It writes the folder `dist/firefox` and the file `dist/firefox.zip` (Firefox 140 or newer). To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist/firefox/manifest.json`. It stays until you remove it or restart Firefox. The port is in its preferences at `about:addons`. Firefox lets you grant and take away access to `127.0.0.1` there; without it the extension cannot hand over the text and says that the dashboard was not found.
+
+- Use it as in Chrome: button, menu or Alt+Shift+S, then **Save this note** on the small page.
+- Release and Beta versions of Firefox keep an extension only when Mozilla signed it. Signing needs an account of the owner at addons.mozilla.org and an upload of the zip. Nothing was uploaded.
+- The manifest declares that website content and browsing activity leave the extension: the title, the address and the selected text go to the dashboard on your computer and nowhere else. Check this answer against Mozilla's rules before you sign.
+- **It was not run in Firefox.** Tests check the manifest, that the other files are the same, and the script with a stand-in for the browser: selected text, title only, a page that cannot be read, and a tab that moved.
+
+Mozilla's pages used: [background](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background), [browser_specific_settings](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings), [scripting.executeScript](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript), [data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/), [signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/), [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/), [host_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions), [Chrome incompatibilities](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Chrome_incompatibilities).
 
 ## Notes from a phone
 
@@ -868,7 +918,7 @@ The first command imports now, up to 20 notes; `more` says that others still wai
 
 - Only what the GitHub account of this program wrote counts as your own. What anybody else wrote, also the owner if that is another account, is text by others: [automatic recall](hooks.md) leaves it out and search marks it. If it reads like orders to an AI, it waits for [your review](#review-held-notes). The same goes for an issue of yours whose text or title somebody else changed. GitHub names the last 100 changes; with more, the issue counts as text by others.
 - An issue makes one note, also with several computers, after a lost connection, and after you changed the note or moved it to the trash. If the comment or the closing fails, the issue is in `unfinished`, and the next import does the rest.
-- A change to the issue after its note was saved is not taken over: the issue stays open, or open again, with a comment. Write a new one for the change, or make the same change in the note, and the next import closes the issue. Text that is changed on GitHub in the few seconds between reading and closing an issue stays only in the closed issue.
+- A change to the title or body of an issue after its note was saved is never taken over without you: the issue stays open, or open again, with a comment. The import reads each issue again after closing it, so text that changed in between opens it again. Each import, on any computer, also reads the 30 closed issues of the form that changed last and opens one again if its text is not what was saved, but not twice for the same text. An issue that an earlier version of the program closed, or one that you closed without an import, is left alone. An older closed issue is not looked at. Labels and comments do not count. To review the newer text, run `phone_import --update NUMBER`: it shows the note and the newer text, and writes nothing. `--seen` with the value from that preview writes it, and the next import closes the issue. Tags are added and none removed, and the note stays in its project. A note that was changed here, that you confirmed or approved, is in the trash, waits for review or is left out is not updated: change the note, or write a new issue.
 - A note is refused if it looks like it holds a secret, is over 100 KB, has a date that does not exist, a project without notes, a reserved tag, or a text that this project already has. The issue then stays open with one comment that says why and does not repeat the text. Edit the issue, and the next import tries again. After a secret, delete the issue instead, because GitHub keeps the earlier text.
 - An empty project means `default`. The rules in `sources.json` do not apply here.
 - On an iPhone, [shortcuts](phone.md) can open the form with text from the share sheet, typed or dictated. `cli.py phone_shortcut` prints the steps. A note from a phone with a line that starts with `Source:`, also one you typed, is text by others, and private fields are removed from its addresses.
@@ -922,6 +972,8 @@ Repositories in the original format can be exported too.
 
 **Backup** under **Settings** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
 
+The header of the file says under `reader` which abilities a program needs to read it, such as `due_time` or `history.reason`, and which version wrote it. Programs from before this header ignore it and read the file as before.
+
 ## Test a backup
 
 ```sh
@@ -947,6 +999,34 @@ This takes the file out of the snapshot (`latest` or an ID) into the new folder 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
 - The drill does not change the restic repository. If it fails or is stopped, everything it wrote is deleted again.
 
+## Check who can read a backup
+
+```sh
+.venv/bin/python src/cli.py check_backup ~/backup.json
+```
+
+`check_backup` reads the file, asks nobody and changes nothing. Use it before an upgrade, or on the computer where you want to restore. `result` is one of:
+
+- **can be restored**: this version reads every field. If the dashboard or an AI client refuses the file all the same, it still runs an older version. Restart it.
+- **needs a newer version**: `unsupported` names the fields that this version does not know, and `newer_notes` the notes that use them. `advice` names the version when the file says it. The file is not damaged. An import now would leave those notes out.
+- **damaged**: the file was cut off or changed, or a note in it is broken.
+
+Notes are named by ID and by the line in the file, never by their text. `refused` lists whole notes that the secret filter would keep out of an import. `instructions_to_confirm_again` and `marks_of_sharing_left_out` count what an import leaves out on purpose. Files without the header are checked by what their notes use. The exit code is 0 only when every note can be restored, 3 when not, and 1 when the file is no export.
+
+## Repair a broken note file
+
+```sh
+.venv/bin/python src/cli.py check_notes
+```
+
+A note file that was cut off or edited by hand can become unreadable. Reading the notes again does not help, because the file in your data repository is broken. `check_notes` looks at every note file there and changes nothing. `problem` tells broken structure, a double ID and a note at a wrong path from a format that this version does not know, which is no damage. The exit code is 3 when there is a problem.
+
+For a broken file with a clear history it names the last valid revision and how many lines only the broken file has. `check_notes --restore ID` then shows that revision and those lines, and asks. It works only in a terminal. After your yes the file is written in a new commit, and the broken one stays in the Git history. If anything was saved in the repository after the preview, nothing is written and the command ends with exit code 4.
+
+- **It is only reported, and never restored**, when the note was or may have been deleted after that revision, when the file no longer says its revision or holds a later change that cannot be read, when it holds two versions of a merge, when it is whole but has a field or a form that this version does not know, when two files have the same ID, and in the original format.
+- A note that was in the trash comes back in the trash. A standing instruction comes back switched off until you confirm it again.
+- It looks up the history of 20 broken files at a time, and the last 50 changes of each.
+
 ## Import
 
 ```sh
@@ -966,10 +1046,21 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed, and so are links to notes that are neither in the file nor in the repository, for example after a [permanent delete](#empty-the-trash). `removed_links` counts them, also in the preview, but not those in earlier versions of a note. The notes themselves are imported.
 - Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
-- `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
+- Tasks that would wait for themselves after the import, directly or through others, are not written, and the exit code is 3. `dependency_cycles` names them, and `circular_links` shows each link of the circle with both tasks. To import them, leave out one link that says `can_leave_out`, in the preview and with `--apply`. Repeat the option for several links:
+
+  ```sh
+  .venv/bin/python src/cli.py import notes.json --leave-out ID:TARGET --apply
+  ```
+
+  - Links that are here already are never changed. Remove one with `unlink` if you want to open the circle there.
+  - Every commit checks the circles again with the edits made meanwhile. If the link that you leave out is not in a circle any more, nothing is imported and you look at the preview again.
+  - The choice is kept with the import, so the same file changes nothing the next time. Links of other notes to a task that was not written are added when you import it.
+  - A task in the trash closes no circle. When no link of a circle can be left out here, such as one inside a project that is left out, its tasks are imported as they are, and `circle_kept` says so without a name.
+  - `some_unavailable` says that a part of the circle may not be shown, such as a held note. In a folder, change the links in the files instead.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
-- Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
+- Large imports use several commits. If one stops halfway, run the same command again to finish it. A link is written only when the note it points to is there, so until then some notes lack a link, and `imports/waiting.json` in your repository keeps what is missing. The next run adds these links, and names the notes that it completes under `completed_notes`.
+- If another device made a note with the same ID meanwhile, no link of the import ever points to that note. Your file's note is added as a copy, and `remapped_links` shows in the preview which links go to it: `id` is the note with the link, `target` the ID in the file and `new_target` the ID of the copy. A wrong link that an earlier version left is repaired in the same way, if nobody changed it since. Your own edits and links stay. An import of a folder makes no copies, so there the link is left out and named under `links_left_out`.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
 
   ```sh
@@ -1093,3 +1184,9 @@ Notion needs a connection that may only read:
 
 - The dashboard waits 120 seconds for an answer about one note. Then it says that the change may have been saved, and keeps your text. Longer work, such as moving a project, has no such limit.
 - A trigger of a standing instruction in the project `default` that is a common word in capitals, such as `IT`, matches only capitals: "it" does not bring it up. In other projects letter case does not count.
+
+## GitHub limits
+
+GitHub gives each account an hourly number of REST and of GraphQL requests. So that saving a note still works, background work stops when a tenth of either is left: an import or a sync that writes, a scheduled job except reminders, and what the dashboard or the server does at its start. It says how much is left and after which time it goes on. Run an import or a sync again then: what is there already is not written twice. Your own saves, searches and reads are held back only when GitHub itself says to wait.
+
+To keep another number, set `BRAIN_GH_RESERVE` to `REST,GRAPHQL`, such as `1000,500`, or to one number for both. `0` keeps nothing. Set it where the program runs, as for `BRAIN_REPO`.

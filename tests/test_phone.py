@@ -1,5 +1,7 @@
 import contextlib
 import io
+import limits
+import actions
 import json
 import os
 import re
@@ -45,7 +47,7 @@ class PhoneTest(RepositoryTest):
 
         def api(path, payload=None):
             query = payload["query"] if payload else ""
-            step = next((s for s in ("addComment", "closeIssue", "createLabel", "createCommitOnBranch") if s in query), None)
+            step = next((s for s in ("addComment", "closeIssue", "reopenIssue", "createLabel", "createCommitOnBranch") if s in query), None)
             if not step:
                 return self.read(query, payload["variables"]) if "ssue" in query else real(path, payload)
             applied, when = True, self.cut and self.cut[1]
@@ -65,12 +67,15 @@ class PhoneTest(RepositoryTest):
         self.addCleanup(item.stop)
 
     def read(self, query, values):
+        if "states:CLOSED" in query:
+            rows = [dict(i, id=k) for k, i in self.issues.items() if i["state"] == "CLOSED"]
+            return dict(data=dict(repository=dict(issues=dict(nodes=json.loads(json.dumps(rows[::-1][:30]))))))
         if "node(id:" in query:
             return dict(data=dict(node=json.loads(json.dumps(self.issues[values["id"]]))))
         if "hasIssuesEnabled" in query:
             return dict(data=dict(repository=dict(id="R1", hasIssuesEnabled=self.has_issues,
                                                   label=dict(id="L1") if values["label"] in self.labels else None)))
-        rows = [dict(id=k, author=i["author"]) for k, i in self.issues.items() if i["state"] == "OPEN"]
+        rows = [dict(id=k, number=i["number"], author=i["author"]) for k, i in self.issues.items() if i["state"] == "OPEN"]
         start = int(values["after"] or 0)
         return dict(data=dict(viewer=dict(login=self.viewer), repository=dict(issues=dict(nodes=rows[start:start + 2], pageInfo=dict(
             hasNextPage=len(rows) > start + 2, endCursor=str(start + 2))))))
@@ -78,8 +83,8 @@ class PhoneTest(RepositoryTest):
     def write(self, step, given):
         if step == "addComment":
             self.issues[given["subjectId"]]["comments"]["nodes"].append(dict(body=given["body"]))
-        elif step == "closeIssue":
-            self.issues[given["issueId"]]["state"] = "CLOSED"
+        elif step in ("closeIssue", "reopenIssue"):
+            self.issues[given["issueId"]]["state"] = "CLOSED" if step == "closeIssue" else "OPEN"
         else:
             self.labels.add(given["name"])
         return dict(data={})
@@ -98,7 +103,7 @@ class PhoneTest(RepositoryTest):
         return list(store.load().entries.values())
 
     def said(self, issue):
-        return [c["body"] for c in issue["comments"]["nodes"]]
+        return [c["body"].partition("\n\n<!-- sbg ")[0] for c in issue["comments"]["nodes"]]
 
 
 class FormTest(PhoneTest):
@@ -278,6 +283,31 @@ class ImportTest(PhoneTest):
         self.assertEqual(([s["issue"] for s in result["saved"]], [r["issue"] for r in result["refused"]]), ([1, 4], [2, 3]))
         self.assertTrue(store.from_others(store.load().entries[result["saved"][0]["id"]]))
 
+    def test_an_import_that_stops_at_the_low_mark_goes_on_and_writes_nothing_twice(self):
+        now, api, who = [1_800_000_000.0], store.api, limits.account(dict(os.environ))
+        left = dict(value=5000, reset=int(now[0]) + 900)
+
+        def gated(path, payload=None, method=""):
+            limits.hold_back(who, path)
+            answer = api(path, payload)
+            if "createCommitOnBranch" in (payload or {}).get("query", ""):
+                # Somebody else used the rest while the first note was saved.
+                left["value"] = 10
+            limits.seen(who, path, {"x-ratelimit-remaining": str(left["value"]), "x-ratelimit-limit": "5000",
+                                    "x-ratelimit-reset": str(left["reset"])}, b"")
+            return answer
+        first, second = self.issue(text=body("first")), self.issue(text=body("second"))
+        with patch.object(store, "api", gated), patch.object(limits.time, "time", lambda: now[0]):
+            with limits.background(), patch.dict(os.environ, BRAIN_LOGIN="user"):
+                said, failed = actions.import_phone()
+            self.assertRegex(said, "1 saved.*10 of 5000 GraphQL.*goes on after ")
+            self.assertEqual((failed, first["state"], second["state"], self.said(first)), (False, "OPEN", "OPEN", []))
+            now[0], left["reset"] = left["reset"] + 2, left["reset"] + 3600
+            left["value"] = 5000
+            self.assertEqual(len(phone.import_notes()["saved"]), 2)
+        self.assertEqual((first["state"], second["state"], len(self.said(first))), ("CLOSED", "CLOSED", 1))
+        self.assertEqual(len([r for r in self.notes() if r.get("source")]), 2)
+
     def test_a_failure_later_in_the_run_still_reports_what_was_saved(self):
         self.issue(text=body("first")), self.issue(text=body("second"))
         real = self.read
@@ -426,6 +456,127 @@ CHECKSUMS = {
     "Source: HTTPS://E.org/x": "glljgklhcoddnkgnlokpbihgoplbgdffkhaldecpeegacnoeihokhocdfcolokml",
     "Source: https://a@e.org/x": "npmijihjonmjgcamfabencfhapkfclmnnjocfoeeoinabeicnnbdkladkggcpkpl",
 }
+
+
+class LateEditTest(PhoneTest):
+    def edit_at_close(self, issue, **fields):
+        """The phone saves new text after the note was made and before GitHub closes the issue."""
+        real, left = self.write, [True]
+
+        def write(step, given):
+            if step == "closeIssue" and left:
+                left.pop()
+                issue.update(body=body(**fields))
+            return real(step, given)
+        item = patch.object(self, "write", write)
+        item.start()
+        self.addCleanup(item.stop)
+
+    def test_text_changed_while_closing_opens_the_issue_and_is_taken_after_a_review(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint", tags="home")
+        first = phone.import_notes()
+        self.assertEqual((issue["state"], len(first["refused"]), len(self.notes())), ("OPEN", 1, 1))
+        self.assertIn("--update 1", self.said(issue)[-1])
+        said = len(self.said(issue))
+        phone.import_notes()
+        self.assertEqual((len(self.said(issue)), issue["state"]), (said, "OPEN"))
+        shown = phone.command(update=1)
+        self.assertEqual((shown["current"], shown["newer"], shown["saved"], self.notes()[0]["text"]),
+                         ("Buy paint", "Buy blue paint", False, "Buy paint"))
+        issue["body"] = body(text="Buy red paint")
+        self.assertRaisesRegex(ValueError, "since the preview", phone.command, update=1, seen=shown["seen"])
+        self.assertTrue(phone.command(update=1, seen=phone.command(update=1)["seen"])["saved"])
+        phone.import_notes()
+        [note] = self.notes()
+        self.assertEqual((note["text"], note.get("from_others"), issue["state"]), ("Buy red paint", None, "CLOSED"))
+
+    def lose_the_close_and_the_read_after_it(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint")
+        self.cut, real, down = ("closeIssue", "after"), self.read, [True]
+
+        def read(query, values):
+            if "node(id:" in query and issue["state"] == "CLOSED" and down:
+                down.pop()
+                raise store.Unconfirmed("GitHub did not respond in time.")
+            return real(query, values)
+        with patch.object(self, "read", read):
+            self.assertEqual(phone.import_notes()["unfinished"], [1])
+        self.assertEqual(issue["state"], "CLOSED")
+        return issue
+
+    def test_another_computer_with_an_empty_home_finds_text_that_was_lost_at_the_closing(self):
+        issue = self.lose_the_close_and_the_read_after_it()
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, HOME=home, BRAIN_CACHE_DIR=home):
+            phone.import_notes()
+        self.assertEqual((issue["state"], len(self.notes()), self.notes()[0]["text"]), ("OPEN", 1, "Buy paint"))
+        # Closed by hand after that: the same text does not open it again.
+        issue["state"] = "CLOSED"
+        phone.import_notes()
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 1))
+
+    def test_a_closed_issue_without_a_saved_version_is_left_alone(self):
+        issue = self.issue()
+        phone.import_notes()
+        issue["comments"]["nodes"] = [dict(body=f"Saved as note {self.notes()[0]['id']}.")]
+        issue["body"] = body(text="Buy blue paint")
+        phone.import_notes()
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 0))
+
+    def test_a_page_of_closed_issues_that_cannot_be_read_does_not_stop_the_import(self):
+        self.issue()
+        real = self.read
+
+        def read(query, values):
+            if "states:CLOSED" in query:
+                raise store.Unconfirmed("GitHub did not respond in time.")
+            return real(query, values)
+        with patch.object(self, "read", read):
+            self.assertEqual(len(phone.import_notes()["saved"]), 1)
+
+    def test_an_edit_after_a_run_that_did_not_close_is_offered_by_another_computer(self):
+        issue = self.issue()
+        self.cut = ("closeIssue", "before")
+        phone.import_notes()
+        issue["body"] = body(text="Buy blue paint")
+        phone.import_notes()
+        self.assertEqual((issue["state"], len(self.notes()), phone.command(update=1)["newer"]), ("OPEN", 1, "Buy blue paint"))
+
+    def test_an_unchanged_issue_stays_closed_and_labels_and_comments_do_not_count(self):
+        issue = self.issue()
+        phone.import_notes()
+        issue["comments"]["nodes"].append(dict(body="a bot"))
+        self.assertIsNone(phone.missed(issue))
+        self.assertEqual((issue["state"], self.log.count("reopenIssue")), ("CLOSED", 0))
+
+    def test_an_update_is_not_written_over_an_edit_made_here_and_rechecks_the_text(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text="Buy blue paint")
+        phone.import_notes()
+        [note] = self.notes()
+        issue["body"] = body(text=f"Buy {SECRET}")
+        self.assertRaisesRegex(ValueError, "Not updated", phone.command, update=1)
+        issue["body"] = body(text=ORDERS)
+        issue["userContentEdits"] = dict(totalCount=1, nodes=[dict(editor=dict(__typename="User", login="stranger"))])
+        shown = phone.command(update=1)
+        self.assertEqual((shown["newer"], bool(shown["from_others"])), ("[withheld]", True))
+        brain.set_status(note["id"], "canonical")
+        self.assertRaisesRegex(ValueError, "confirmed", phone.command, update=1)
+        brain.set_status(note["id"], "active")
+        brain.update(note["id"], "Buy green paint")
+        self.assertRaisesRegex(ValueError, "changed here", phone.command, update=1, seen=shown["seen"])
+        self.assertEqual(self.notes()[0]["text"], "Buy green paint")
+        brain.forget(note["id"])
+        self.assertRaisesRegex(ValueError, "cannot be updated", phone.command, update=1)
+
+    def test_an_update_with_orders_by_others_waits_for_review(self):
+        issue = self.issue()
+        self.edit_at_close(issue, text=ORDERS)
+        phone.import_notes()
+        issue["userContentEdits"] = dict(totalCount=1, nodes=[dict(editor=dict(__typename="User", login="stranger"))])
+        self.assertEqual(phone.command(update=1, seen=phone.command(update=1)["seen"])["held"], "instructions")
+        self.assertEqual(brain.search_memories("instructions"), [])
 
 
 class ShortcutTest(PhoneTest):

@@ -874,6 +874,35 @@ test("uninstall names the file of renames, which holds project names", (t) => {
   assert(box.ok(["uninstall", "--yes"]).includes(box.file(".second-brain-github", "renamed.json")));
 });
 
+test("uninstall counts the notes that were never sent, and removes them only after a yes of their own", (t) => {
+  const box = sandbox(t, { hook: true }), root = box.file(".second-brain-github"), work = path.join(root, "profiles", "work");
+  box.ok(["--yes", "--capture"]);
+  const main = ["outbox.json", "outbox.lock", "keep-unsent.json"].map((name) => path.join(root, name));
+  const other = ["outbox.json", "outbox.lock", "keep-unsent.json"].map((name) => path.join(work, name));
+  fs.mkdirSync(work, { recursive: true });
+  for (const file of [...main, ...other]) fs.writeFileSync(file, file.endsWith("outbox.json") ? "[]" : "");
+  assert.doesNotMatch(box.ok(["uninstall", "--dry-run"]), /never sent to GitHub|cannot be read/);
+  fs.writeFileSync(main[0], JSON.stringify([{ note: { text: "PLANT one" } }, { note: { text: "PLANT two" } }]));
+  fs.writeFileSync(other[0], JSON.stringify([{ note: { text: "PLANT three" } }]));
+  const doctor = box.run(["doctor"]).text;
+  assert.match(doctor, /3 new notes wait on this computer/);
+  // --yes answers for the program only. So does a no to the second question.
+  for (const [args, input] of [[["uninstall", "--yes"]], [["uninstall"], "y\nn\n"]]) {
+    const said = box.ok(args, input);
+    assert.match(said, /3 new notes that were never sent to GitHub \(asked separately\)/);
+    assert.match(said, /They were kept\./);
+    for (const file of main) assert(said.includes(file), file);
+    assert(said.includes(work));
+    assert.doesNotMatch(said + doctor, /PLANT/);
+    for (const file of [...main, ...other]) assert(fs.existsSync(file), file);
+  }
+  fs.writeFileSync(other[0], "{");
+  const last = box.ok(["uninstall"], "y\ny\n");
+  assert.match(last, /2 new notes that were never sent/);
+  assert(last.includes(`${other[0]}: cannot be read`));
+  for (const file of [...main, ...other]) assert(!fs.existsSync(file), file);
+});
+
 test("the diagnostics report holds no planted secret, name, path or note", (t) => {
   const box = sandbox(t, { accounts: ["PLANT-account"], clients: ["cursor"] });
   box.ok(["--yes", "--repo", "PLANT-account/PLANT-repo"]);

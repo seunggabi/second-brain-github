@@ -37,6 +37,7 @@ import limits
 import links as proposed_links
 import operations
 import organize
+import outbox
 import overview
 import phone
 import portability
@@ -888,6 +889,7 @@ def import_file(data):
 
     run: names this import. The page sends the file again with it to import what it saw, or to go on after a stop.
     added: how many notes this run wrote, for take_back_import.
+    leave_out: prerequisites in a circle that are not imported, as ID:TARGET with commas between them.
     """
     key = data.get("run") or secrets.token_hex(16)
     run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
@@ -898,6 +900,7 @@ def import_file(data):
             run["receipts"] |= portability.receipts_of(data["file"])
             known(True)
         found = portability.import_notes(data["file"], apply, wrote=run["wrote"], run=key,
+                                         leave_out=data["leave_out"].split(",") if data.get("leave_out") else (),
                                          progress=lambda written, total: run.update(written=written, total=total))
         if apply:
             known(False) if run["wrote"] else whole_projects.dropped(key)
@@ -914,6 +917,8 @@ def import_file(data):
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
+                remapped_links=len(found.get("remapped_links", [])), completed_notes=len(found.get("completed_notes", [])),
+                circular_links=found.get("circular_links", [])[:IMPORT_SHOWN], circular=len(found.get("dependency_cycles", [])), some_unavailable="some_unavailable" in found, circle_kept="circle_kept" in found,
                 added=len(run["wrote"]), run=key)
 
 
@@ -929,6 +934,13 @@ def take_back_import(data):
         return found
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
+
+
+
+def settle_kept(data):
+    """List the notes that could not be sent, after sending or discarding one of them if the user pressed that."""
+    done = dict(send=outbox.send, discard=outbox.discard)[known(data["how"], ("send", "discard"))](data["id"]) if data.get("how") else None
+    return dict(waiting=outbox.waiting(), done=done)
 
 
 ACTIONS = dict(
@@ -958,6 +970,7 @@ ACTIONS = dict(
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
+    outbox=settle_kept,
     proposals=lambda d: proposals.page(),
     review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),

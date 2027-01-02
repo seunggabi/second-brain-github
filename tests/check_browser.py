@@ -5,6 +5,7 @@ Usage: python -m tests.check_browser [check ...] [--shots DIR]. Without names ev
 import argparse
 import contextlib
 import hashlib
+import json
 import os
 import re
 import socket
@@ -21,6 +22,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 import brain
+import portability
 import profiles
 import proposals
 import store
@@ -8496,6 +8498,31 @@ def large_changes(page):
     fits(page)
 
 
+def circle_import(page):
+    """The preview of an import names tasks that would wait for themselves, and brings them without the link that is left out."""
+    one, two = (dict(store.new_entry(f"Paint the {t}", "home"), id=i * 32, task="todo") for t, i in (("fence", "a"), ("gate", "b")))
+    one["links"], two["links"] = ([dict(target=i * 32, type="depends_on")] for i in "ba")
+    data = json.dumps(dict(format=portability.KIND, version=portability.VERSION, count=2, sha256=hashlib.sha256(portability.canonical([one, two])).hexdigest(), notes=[one, two])).encode()
+    page.click("nav a[href='#settings']")
+    box = page.locator("#backup")
+    box.get_by_label("Bring back notes").set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=data)])
+    expect(box.get_by_role("list", name="Links in a circle").get_by_role("listitem")).to_have_count(2)
+    expect(box).to_contain_text("There is nothing to import.")
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    box.get_by_role("button", name="Leave out: “Paint the gate” waits for “Paint the fence”").press("Enter")
+    expect(box).to_contain_text("Links of circles that you leave out: 1.")
+    expect(box.get_by_role("button", name="Keep them again")).to_be_focused()
+    box.get_by_role("button", name="Keep them again").press("Enter")
+    expect(box).to_contain_text("There is nothing to import.")
+    box.get_by_role("button", name="Leave out: “Paint the gate” waits for “Paint the fence”").press("Enter")
+    fits(page)
+    box.get_by_role("button", name="Import 2 memories").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories imported.")
+    rows = store.load().entries
+    assert (len(rows["a" * 32]["links"]), rows["b" * 32]["links"]) == (1, [])
+
+
 def backup_file(page):
     """A backup is downloaded, and brings notes back after a preview. The import can be taken back."""
     page.click("nav a[href='#settings']")
@@ -8906,7 +8933,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(20)
+    expect(box.locator("form")).to_have_count(21)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -9179,8 +9206,51 @@ def push_delivered(page):
     assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
 
 
-CHECKS = dict(automatic_recall=automatic_recall, dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
-              owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
+
+def unsent_notes(page):
+    """A note that could not be sent is shown with its text, and only a press sends or discards it, also at 320 px and in Korean."""
+    import outbox
+    import store
+
+    def kept(text):
+        return outbox.keep(dict(text=text, project="garden", tags=["roof"], due=None, task=None, way=dict(checked=True, orders="hold", owns=[])))
+    saved = lambda text: [r for r in store.load().entries.values() if r["text"] == text]
+    with patch.dict(os.environ, BRAIN_GH_USER="ada"):
+        first, second, other = kept("Order the gutter"), kept("Call the roofer"), kept("Not of this account")
+        outbox.change(other, account="bob")
+        try:
+            page.set_viewport_size(dict(width=320, height=700))
+            page.evaluate("outbox()")
+            box = page.locator("#outbox")
+            expect(box.get_by_role("heading")).to_have_text("Kept on this computer, not in GitHub (3)")
+            expect(box).not_to_contain_text("Not of this account")
+            expect(box.locator(f'li[data-key="{other}"] button')).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            row = box.locator(f'li[data-key="{first}"]')
+            with patch.object(outbox, "send", side_effect=RuntimeError("GitHub did not respond in time.")):
+                row.get_by_role("button", name="Send to GitHub").press("Enter")
+                expect(row.get_by_role("alert")).to_contain_text("This try saved nothing.")
+            expect(row.get_by_role("button", name="Send to GitHub")).to_be_focused()
+            row.get_by_role("button", name="Send to GitHub").press("Enter")
+            expect(row).to_have_count(0)
+            assert len(saved("Order the gutter")) == 1
+            page.once("dialog", lambda d: d.accept())
+            box.locator(f'li[data-key="{second}"]').get_by_role("button", name="Discard").click()
+            expect(box.locator("li")).to_have_count(1)
+            assert not saved("Call the roofer")
+            kept("지붕을 고친다")
+            page.click("nav a[href='#settings']")
+            page.locator("#language").select_option("ko")
+            expect(page.locator("#settings h1")).to_have_text("설정")
+            expect(box.get_by_role("heading")).to_have_text("이 컴퓨터에만 있고 GitHub에는 없음 (2)")
+            left = re.findall("[a-z]{3,}", box.evaluate("n => n.textContent").replace("garden", "").replace("roof", "").replace(other, ""))
+            assert not left, left
+        finally:
+            outbox.path().unlink(missing_ok=True)
+
+
+CHECKS = dict(unsent_notes=unsent_notes, automatic_recall=automatic_recall, dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+              owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file, circle_import=circle_import,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, long_name=long_name, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,

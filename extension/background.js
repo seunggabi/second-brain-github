@@ -9,6 +9,8 @@ async function send(tab, framed = false) {
     }
     const [{result: page}] = await chrome.scripting.executeScript({target: {tabId: tab.id},
       func: () => ({title: String(document.title), url: location.href, text: String(getSelection())})})
+    // Firefox puts an error into the result where Chromium rejects.
+    if (!page) throw new Error(problem)
     const {port = 8765} = await chrome.storage.local.get('port')
     const address = `http://127.0.0.1:${port}/clip`
     problem = `The dashboard was not found at ${address}. Start it, go back to the page and try again.`
@@ -23,8 +25,10 @@ async function send(tab, framed = false) {
     const [{result: found, documentId}] = await chrome.scripting.executeScript({target: {tabId: shown}, func: () => location.href})
     if (found !== address) throw new Error(problem)
     // take() of clip.html. Only a script inside that page can call it, so no other site has this way.
-    const [{result: taken}] = await chrome.scripting.executeScript({target: {tabId: shown, documentIds: [documentId]}, world: 'MAIN', args: [page],
-      func: page => { take(page, new URL(page.url).origin); return true }})
+    // A browser without document IDs has only the address to compare, in the same step as the handover.
+    const [{result: taken}] = await chrome.scripting.executeScript({target: documentId ? {tabId: shown, documentIds: [documentId]} : {tabId: shown},
+      world: 'MAIN', args: [page, address],
+      func: (page, address) => location.href === address && (take(page, new URL(page.url).origin), true)})
     if (!taken) throw new Error(problem)
   } catch {
     await chrome.action.setBadgeText({tabId: shown, text: '!'})

@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ class CaptureTest(RepositoryTest):
         self.thread = dict(id=7001, title="Printer is slow", state="open", body=f"Key {SECRET}",
                            updated_at="2026-01-02T00:00:00Z")
         real = self.github.api
+        self.replies, self.failing = ["Restart it"], 0
 
         def api(path, payload=None):
             if "/issues/" not in path:
@@ -27,8 +29,11 @@ class CaptureTest(RepositoryTest):
             if self.private:
                 raise RuntimeError("GitHub request failed.")
             if "/comments" in path:
-                return [dict(user=dict(login="someone"), body="Restart it")]
-            return dict(self.thread, html_url=f"https://github.com/{self.name}/issues/5")
+                page = int(path.partition("&page=")[2] or 1)
+                if page == self.failing:
+                    raise store.Offline("GitHub did not respond in time.")
+                return [dict(user=dict(login="someone"), body=body) for body in self.replies[(page - 1) * 100:page * 100]]
+            return dict(self.thread, html_url=f"https://github.com/{self.name}/issues/5", comments=len(self.replies))
         item = patch.object(store, "api", api)
         item.start()
         self.addCleanup(item.stop)
@@ -128,6 +133,60 @@ class CaptureTest(RepositoryTest):
             with self.assertRaisesRegex(ValueError, "original format.*migrate"):
                 github_capture.capture("acme/tools", 5, apply=True)
         self.assertEqual(self.github.files, files)
+
+    def copied(self, **arguments):
+        self.requests.clear()
+        result = github_capture.capture("acme/tools", 5, fields="title,comments", **arguments)
+        return result, [int(n) for n in re.findall(r"Comment: r(\d+)", result.get("text", ""))]
+
+    def test_a_page_boundary_is_not_an_incomplete_read(self):
+        for count, more in ((99, False), (100, False), (101, True)):
+            with self.subTest(count):
+                self.replies = [f"r{n}" for n in range(1, count + 1)]
+                result, got = self.copied()
+                self.assertEqual((got, result["more_comments"], "left_out" in result, len(self.requests)),
+                                 (list(range(1, min(count, 100) + 1)), more, more, 2))
+        self.assertIn("100 of the 101 comments (numbers 1-100)", result["left_out"])
+
+    def test_chosen_ranges_read_only_their_pages(self):
+        self.replies = [f"r{n}" for n in range(1, 451)]
+        result, got = self.copied(comments="last:2, 101")
+        self.assertEqual(got, [101, 449, 450])
+        self.assertEqual([p.partition("per_page=100")[2] for p in self.requests[1:]], ["&page=2", "&page=5"])
+        self.assertIn("3 of the 450 comments (numbers 101, 449-450)", result["left_out"])
+        self.assertEqual(self.copied(comments="99-102")[1], [99, 100, 101, 102])
+        self.replies = self.replies[:101]
+        result, got = self.copied(comments="1-500")
+        self.assertEqual((got, result["more_comments"], "left_out" in result), (list(range(1, 102)), False, False))
+        # --comments alone asks for the comments.
+        self.assertIn("Comment: r101", github_capture.capture("acme/tools", 5, comments="last:1")["text"])
+
+    def test_a_range_that_cannot_be_copied_is_refused(self):
+        self.replies = [f"r{n}" for n in range(1, 1001)]
+        for spec in ("0", "5-4", "1-501", "last:0", "last:501", "1-", "all", "1,,2", "9" * 20):
+            with self.subTest(spec), self.assertRaisesRegex(ValueError, "at most 500"):
+                self.copied(comments=spec)
+            self.assertEqual(self.requests, [])
+        with self.assertRaisesRegex(ValueError, "at most 500"):
+            self.copied(comments="1-300,301-501")
+        with self.assertRaisesRegex(ValueError, "on 7 pages of 100. One run reads at most 6"):
+            self.copied(comments="1,101,201,301,401,501,601")
+        self.assertEqual(len(self.requests), 1)
+        with self.assertRaisesRegex(ValueError, "has 1000 comments"):
+            self.copied(comments="1001-1002")
+        self.replies = ["x" * 3000] * 100
+        with self.assertRaisesRegex(ValueError, "over 100 KB.*--comments"):
+            self.copied(comments="1-100", apply=True)
+        self.assertEqual(self.github.commits, 0)
+
+    def test_a_failed_second_page_keeps_the_complete_copy(self):
+        self.replies = [f"r{n}" for n in range(1, 151)]
+        key = self.copied(comments="1-150", apply=True)[0]["id"]
+        text, commits = brain.get(key)["text"], self.github.commits
+        self.failing = 2
+        with self.assertRaisesRegex(RuntimeError, "Could not read this thread"):
+            self.copied(comments="1-150", apply=True)
+        self.assertEqual((brain.get(key)["text"], self.github.commits), (text, commits))
 
     def test_a_thread_that_may_not_be_read(self):
         self.private = True

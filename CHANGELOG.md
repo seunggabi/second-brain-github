@@ -14,6 +14,8 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
+- `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
 - **Path to another memory** in the graph of a note shows a shortest path of links to another memory of its project, in the picture and as a list with the type and direction of each link.
 - `recall` brings a second standing instruction of the same project that fits, as `more_instructions`. `standing_instruction` stays the best one.
 - `calibration` and the Decisions view say in one sentence whether you were right as often as you expected, with the Brier score and the tags that stand out. Below 10 decisions they only say how many there are.
@@ -119,6 +121,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py check_cache` compares the local copy of your notes with GitHub, and `--repair` reads damaged or missing files again.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
 - `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works. With `--restic` it takes the file from an encrypted restic snapshot.
+- `cli.py check_backup` says without a connection whether this version can restore an export file, needs a newer version or a restart, or whether the file is damaged. An export now names in its header what its reader needs. Older versions ignore that. (#489)
+- `cli.py check_notes` finds broken note files, double IDs and notes at a wrong path in the data repository. `--restore ID` shows the last valid revision and what would be lost, and writes it in a new commit after a yes. (#461)
 - `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one, the tool `identity` names the one in use, and each has its own reminder schedule.
 - A server or dashboard that still runs after `uninstall` stops answering and does not write its local copy again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
@@ -171,6 +175,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Automatic recall** under **Settings** shows the exact text that a client would get at the start of a session in a folder, or why it gets nothing. It only reads and works while recall is off.
 - **Make manual only** at a note keeps it out of automatic recall. Searches and reads still find it. An older version does not know the mark: it still recalls the note and cannot import an export that holds it.
 - A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
+- Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
+- A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 
 ### Changed
 
@@ -290,6 +296,10 @@ Nothing has been released yet. This is what the first version holds so far.
 - When a captured session goes on while you review it, the page says that its new part was added only when it stands there. Until then it says that it is being read. (#404)
 - A Notion page whose note you moved to another project stays one note: `notion` and `notion_pages` with that `--project` use the moved note. A moved note that you deleted does not come back, and when a project has several notes of one page, none is changed. (#39)
 - In the window of a note, a search for a memory to link to keeps its results when the note is drawn again, such as after another link was made. They were gone until you pressed **Find** again.
+- `forget` takes `expected_revision`: a note that changed since it was read is not deleted, also on a retry. `delete_memory` still deletes by ID alone, so change to `forget` for this check. (#490)
+- Text that somebody changes on a phone while its issue is closed is no longer lost: the import reads the issue again and opens it again. `phone_import --update NUMBER` shows the newer text and writes it into the note only with the `--seen` value of that preview. (#486)
+- An import that stops halfway leaves no link to a note that another device made under the same ID. The next run adds the missing links, shows in the preview which ones go to a copy, and repairs those that an earlier version left.
+- An import no longer writes tasks that would wait for themselves. The preview names the tasks and links of each circle, also in the dashboard, and `import --leave-out ID:TARGET` brings the tasks without the link that you choose.
 
 ### Security
 

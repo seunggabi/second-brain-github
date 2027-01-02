@@ -29,16 +29,19 @@ import github_capture
 import imap_mail
 import links
 import mail
+import mend
 import notion
 import notion_pages
 import organize
 import obsidian
+import outbox
 import phone
 import portability
 import preferences
 import privacy
 import profiles
 import proposals
+import readers
 import share
 import sources
 import store
@@ -182,7 +185,9 @@ def build_parser(tools):
     sub.add_argument("repo", help="OWNER/NAME")
     sub.add_argument("number", type=int)
     sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
-                     help="comma-separated: title, body, comments (up to 100), labels, state")
+                     help="comma-separated: title, body, comments (the first 100), labels, state")
+    sub.add_argument("--comments", default="", metavar="RANGE",
+                     help=f"copy these comments, such as 101-150 or 1-20,last:20, at most {github_capture.MOST}")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("save_page", "Preview the page that the bookmark copied, and save it. Writes only with --apply.")
@@ -198,6 +203,12 @@ def build_parser(tools):
     switch.add_argument("--off", action="store_true", help="stop that")
     sub.add_argument("--allow", action="append", metavar="LOGIN",
                      help="also import issues of this person; repeat it. Replaces the list, and an empty value clears it")
+    sub.add_argument("--update", type=int, default=0, metavar="NUMBER",
+                     help="show the newer text of an issue whose note was saved from an earlier version of it")
+    sub.add_argument("--seen", default="", help="write the update that the preview with this value showed")
+    sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
+    sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
+    sub.add_argument("id", nargs="?", help="the pending ID from the list")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -235,6 +246,10 @@ def build_parser(tools):
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
     sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
+    sub = command("check_backup", "Say whether this version can restore an export file, without GitHub and without a change.")
+    sub.add_argument("path", help="a file that export wrote")
+    sub = command("check_notes", "Look for broken note files in your data repository. Changes nothing without --restore, which asks at this terminal.")
+    sub.add_argument("--restore", default="", metavar="ID", help="show the last valid revision of this note, and bring it back after a yes")
     command("profile", "Show the repository and account in use, and the profiles on this computer.")
     sub = command("remote", "Allow a program on another computer, list what is allowed, or end it. See docs/remote.md.\n\n"
                   "approve CODE asks at this terminal. sessions lists them. revoke ID ends one, and revoke --all ends every one.")
@@ -295,6 +310,8 @@ def build_parser(tools):
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub.add_argument("--leave-out", action="append", default=[], metavar="ID:TARGET",
+                     help="import the tasks of a circle without this prerequisite, as circular_links names it. Repeat it for several. Without it these tasks are not written")
     sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
     sub.add_argument("path", help="the imported file, or the record that an import of mail names")
     sub.add_argument("--apply", action="store_true", help="move the listed notes")
@@ -484,6 +501,12 @@ def run(name, arguments, confirmed, seen=None):
     if name in ("model_export", "model_check", "model_import"):
         action = dict(model_export=bundle.export, model_check=bundle.check, model_import=bundle.install)[name]
         return action(**arguments)
+    if name == "check_backup":
+        return readers.check_backup(**arguments)
+    if name == "check_notes":
+        if arguments["restore"]:
+            at_terminal("It asks before it writes.")
+        return mend.check_notes(**arguments, agree=agreed)
     if name == "compare_models":
         return compare.compare(**arguments)
     if name == "votes" and arguments["reset"] and not confirmed:
@@ -514,6 +537,8 @@ def run(name, arguments, confirmed, seen=None):
         return phone.shortcut()
     if name == "phone_import":
         return phone.command(**arguments)
+    if name == "outbox":
+        return outbox_command(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -576,7 +601,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "rollback":
         return portability.rollback_import(**arguments)
     run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
-    return run_import(**arguments, progress=report_progress if watching else None)
+    result = run_import(**arguments, progress=report_progress if watching else None)
+    if result.get("circular_links"):
+        result["how_to_import_the_circle"] = "Run the same command with --leave-out ID:TARGET, with the id and the target of one link above that says can_leave_out."
+    return result
 
 
 def at_terminal(why):
@@ -610,6 +638,20 @@ def read_mailbox(host, user, folder_name, port, **choice):
             return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
+
+
+def outbox_command(action, id):
+    if action == "list":
+        if id:
+            raise ValueError("list takes no ID.")
+        return outbox.waiting()
+    if not id:
+        raise ValueError("Give the pending ID from the list.")
+    at_terminal("It asks before it sends or discards a note.")
+    outbox.mine(id)
+    if not agreed(next(r for r in outbox.waiting() if r["id"] == id), dict(send="Send this note to GitHub now?", discard="Discard this note? It is stored nowhere else.")[action]):
+        return dict(status="Nothing was changed.")
+    return dict(send=outbox.send, discard=outbox.discard)[action](id)
 
 
 def settings_command(setting, value, reset, apply, add, remove):
@@ -671,7 +713,7 @@ def main(argv=None):
             return 0
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
-        if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
+        if arguments.get("path") == "-" and name in ("export", "import", "rollback", "check_backup"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         result = run(name, arguments, confirmed, seen)
@@ -699,8 +741,8 @@ def main(argv=None):
         feedback.PLAIN.reset(plain)
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
+    return 3 if name in ("export", "check_backup", "check_notes", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("problems") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or result.get("dependency_cycles") or result.get("some_unavailable") or name == "notion_pages" and result.get("missing")
         or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 

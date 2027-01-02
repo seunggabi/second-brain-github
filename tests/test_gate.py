@@ -55,7 +55,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
@@ -63,7 +63,7 @@ WRITERS = {
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
-    "store.py": {"commit_if_private", "mutate"}}
+    "store.py": {"commit_if_private", "mutate", "replace_broken"}}
 
 
 def texts(schema, given=None):
@@ -200,7 +200,7 @@ class GateCase(test_digest.DigestCase):
             append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures=dict(names=True), set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
             keep_pattern=dict(project="p", start=k["start"], end=k["end"], sources=[dict(id=k[n], revision=1) for n in ("plain", "other")]),
-            configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"),
+            configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"), outbox={},
             annotate=dict(id=k["digest"], claim="The roof is done.", source=k["plain"], kind="Correction", note="new"), keep=view, delete=view, forget=view,
             undo=dict(id=k["closed"], expected=2), resolve=dict(id=k["decision"], outcome="right", notes="new", expected=store.load().entries[k["decision"]]),
             review=dict(id=k["decision"], days=3, notes="new", since="It rains"), reopen=dict(id=k["closed"]),
@@ -428,8 +428,8 @@ class Commands:
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
-            check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
+            outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 
 class OutTest(GateCase):
