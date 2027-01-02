@@ -6,7 +6,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 
 On the branch of the release:
 
-- [ ] In `CHANGELOG.md`, the heading is `## [VERSION] - YYYY-MM-DD` with the day on which you publish. Until then it says `not published yet`, or `## [Unreleased]` for a later version. The package check fails without the date.
+- [ ] In `CHANGELOG.md`, the heading is `## [VERSION] - YYYY-MM-DD` with the day on which you publish. Until then it has no date. The package check fails without the date.
 - [ ] One line directly under that heading sums up the version, with an empty line after it. The dashboard shows it once after an update, and a test fails without it.
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
 - [ ] The version numbers in `README.md` are current. npm shows this file.
@@ -19,7 +19,7 @@ On npm:
 - [ ] Two-factor authentication is on for your npm account. npm requires it to publish.
 - [ ] Before the first version, `npm view second-brain-github` answers `E404`. If it shows a package, somebody else has the name: **stop, and do not merge**, because every command in the documents would run their program.
 
-**Merge only when you can publish right away.** From the merge on, `README.md` and the program tell people to run `npx second-brain-github@latest`.
+**Merge only when you can publish right away.** With the first version, `README.md` and the program begin to tell people to run `npx second-brain-github@latest`, and until you publish, anybody can take that name.
 
 ## Check
 
