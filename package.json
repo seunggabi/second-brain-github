@@ -49,6 +49,7 @@
     "src/jobs.py",
     "src/maintenance.py",
     "src/memo.py",
+    "src/mend.py",
     "src/notion.py",
     "src/notion_pages.py",
     "src/obsidian.py",

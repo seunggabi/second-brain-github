@@ -962,6 +962,20 @@ This takes the file out of the snapshot (`latest` or an ID) into the new folder 
 
 Notes are named by ID and by the line in the file, never by their text. `refused` lists whole notes that the secret filter would keep out of an import. `instructions_to_confirm_again` and `marks_of_sharing_left_out` count what an import leaves out on purpose. Files without the header are checked by what their notes use. The exit code is 0 only when every note can be restored, 3 when not, and 1 when the file is no export.
 
+## Repair a broken note file
+
+```sh
+.venv/bin/python src/cli.py check_notes
+```
+
+A note file that was cut off or edited by hand can become unreadable. Reading the notes again does not help, because the file in your data repository is broken. `check_notes` looks at every note file there and changes nothing. `problem` tells broken structure, a double ID and a note at a wrong path from a format that this version does not know, which is no damage. The exit code is 3 when there is a problem.
+
+For a broken file with a clear history it names the last valid revision and how many lines only the broken file has. `check_notes --restore ID` then shows that revision and those lines, and asks. It works only in a terminal. After your yes the file is written in a new commit, and the broken one stays in the Git history. If anything was saved in the repository after the preview, nothing is written and the command ends with exit code 4.
+
+- **It is only reported, and never restored**, when the note was or may have been deleted after that revision, when the file holds a later change that cannot be read, two versions of a merge or fields of a newer version, when two files have the same ID, and in the original format.
+- A note that was in the trash comes back in the trash. A standing instruction comes back switched off until you confirm it again.
+- It looks up the history of 20 broken files at a time, and the last 50 changes of each.
+
 ## Import
 
 ```sh

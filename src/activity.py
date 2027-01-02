@@ -25,7 +25,7 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Undo memory change", "Move project", "Link memories", "Link proposed memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Import from phone", "Import calendar events", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
-              "Resolve item", "Move task", "Migrate", "Roll back format",
+              "Resolve item", "Move task", "Migrate", "Roll back format", "Restore broken note",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest", "Mark memory as shared",
               "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently")

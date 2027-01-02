@@ -29,6 +29,7 @@ import github_capture
 import imap_mail
 import links
 import mail
+import mend
 import notion
 import notion_pages
 import organize
@@ -238,6 +239,8 @@ def build_parser(tools):
     sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
     sub = command("check_backup", "Say whether this version can restore an export file, without GitHub and without a change.")
     sub.add_argument("path", help="a file that export wrote")
+    sub = command("check_notes", "Look for broken note files in your data repository. Changes nothing without --restore, which asks at this terminal.")
+    sub.add_argument("--restore", default="", metavar="ID", help="show the last valid revision of this note, and bring it back after a yes")
     command("profile", "Show the repository and account in use, and the profiles on this computer.")
     sub = command("remote", "Allow a program on another computer, list what is allowed, or end it. See docs/remote.md.\n\n"
                   "approve CODE asks at this terminal. sessions lists them. revoke ID ends one, and revoke --all ends every one.")
@@ -489,6 +492,10 @@ def run(name, arguments, confirmed, seen=None):
         return action(**arguments)
     if name == "check_backup":
         return readers.check_backup(**arguments)
+    if name == "check_notes":
+        if arguments["restore"]:
+            at_terminal("It asks before it writes.")
+        return mend.check_notes(**arguments, agree=agreed)
     if name == "compare_models":
         return compare.compare(**arguments)
     if name == "votes" and arguments["reset"] and not confirmed:
@@ -704,8 +711,8 @@ def main(argv=None):
         feedback.PLAIN.reset(plain)
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "check_backup", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
+    return 3 if name in ("export", "check_backup", "check_notes", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("problems") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
         or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 

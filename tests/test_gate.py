@@ -63,7 +63,7 @@ WRITERS = {
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
-    "store.py": {"commit_if_private", "mutate"}}
+    "store.py": {"commit_if_private", "mutate", "replace_broken"}}
 
 
 def texts(schema, given=None):
@@ -428,7 +428,7 @@ class Commands:
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
-            check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], sources=[], settings=[])
+            check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 
 class OutTest(GateCase):

@@ -120,6 +120,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
 - `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works. With `--restic` it takes the file from an encrypted restic snapshot.
 - `cli.py check_backup` says without a connection whether this version can restore an export file, needs a newer version or a restart, or whether the file is damaged. An export now names in its header what its reader needs. Older versions ignore that. (#489)
+- `cli.py check_notes` finds broken note files, double IDs and notes at a wrong path in the data repository. `--restore ID` shows the last valid revision and what would be lost, and writes it in a new commit after a yes. (#461)
 - `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one, the tool `identity` names the one in use, and each has its own reminder schedule.
 - A server or dashboard that still runs after `uninstall` stops answering and does not write its local copy again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
