@@ -38,7 +38,7 @@ NEEDS = {name: scope for scope, names in dict(
         /connections /brief /digest /prompt-capsules/core /prompt-capsules/project""",
     write="""save_memory update_memory delete_memory remember append update set_status forget undo move_project link unlink resolve
         move_task save_digest keep bulk_edit undo_bulk set_project rename_tag set_repeat finish_occurrence record_decision
-        resolve_decision
+        resolve_decision claim_task
         /capture /append /update /status /forget /undo /link /unlink /loops/resolve /loops/move""").items()
     for name in names.split()}
 # What is open without a session. Everything else is closed, also an address that somebody adds and names nowhere.

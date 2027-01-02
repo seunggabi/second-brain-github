@@ -498,6 +498,9 @@ def view(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    # The name in the claim of a held note is text that waits too.
+    if claims.live(row) and not digests.is_held(row):
+        out["claim"] = claims.shown(row)
     if row.get("manual_only") and store.WRITER.get() == store.USER:
         out["manual_only"] = True
     return out
@@ -1238,6 +1241,8 @@ def undoing(id, to_revision=0, expected_revision=0):
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
+        # A claim that was given back must not come back with an earlier version.
+        changed[id]["tags"] = claims.without(changed[id]["tags"])
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
         # Checked here already, because a note that waits blocks no other one with the same text.
@@ -2403,6 +2408,7 @@ if __name__ == "__main__":
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
+import claims  # noqa: E402  registers the claim tool
 
 if __name__ == "__main__":
     import phone

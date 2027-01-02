@@ -509,6 +509,24 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+## One AI client at a time on a task
+
+```sh
+.venv/bin/python src/cli.py claim_task CLAIMED_ID claim --key KEY_OF_THIS_SESSION --expected_revision 1 --minutes 60
+.venv/bin/python src/cli.py claim_task CLAIMED_ID progress --key KEY_OF_THIS_SESSION --expected_revision 2 --note "The pump works"
+.venv/bin/python src/cli.py claim_task CLAIMED_ID done --key KEY_OF_THIS_SESSION --expected_revision 3
+.venv/bin/python src/cli.py claim_task CLAIMED_ID release
+```
+
+An AI client claims an open task before it works on it. When two try at once, one gets the task and the other one gets `claimed` no, with the name of the holder and the end.
+
+- The key is 16 to 200 random characters that the client makes up once for its session. Only a fingerprint of it is stored. Who knows the key holds the claim.
+- A claim ends by itself after 1 to 240 minutes. `renew` starts the minutes again. After the end another client needs `take_over`, and the earlier one can change nothing with its key.
+- While a claim runs, every other tool of an AI client refuses to change the text, the state, the dates or the status of this task, or to delete it. Tags and links stay open.
+- You are never stopped: change or finish the task yourself, or give the claim back with `release` and no key. A task without a claim works as before.
+- The end is compared with the clock of each computer. To finish one date of a repeating task, release it and use `finish_occurrence`.
+- The claim is the tag `claim:...` of the note. An older version shows the tag and does not stop anyone, so update every computer whose AI clients share tasks.
+
 ## Who owes what to whom
 
 ```sh

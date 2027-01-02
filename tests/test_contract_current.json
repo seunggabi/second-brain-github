@@ -241,6 +241,60 @@
   },
   "output": null
  },
+ "claim_task": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "claim",
+      "renew",
+      "progress",
+      "done",
+      "release",
+      "take_over"
+     ],
+     "type": "string"
+    },
+    "expected_revision": {
+     "default": 0,
+     "type": "integer"
+    },
+    "id": {
+     "type": "string"
+    },
+    "key": {
+     "default": "",
+     "type": "string"
+    },
+    "minutes": {
+     "default": 60,
+     "maximum": 240,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "note": {
+     "default": "",
+     "type": "string"
+    },
+    "state": {
+     "default": "in_progress",
+     "enum": [
+      "todo",
+      "in_progress",
+      "in_review",
+      "blocked"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "action"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "connections": {
   "input": {
    "properties": {

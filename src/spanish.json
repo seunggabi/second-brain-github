@@ -118,6 +118,8 @@
   "'Done for one date'": "'Hecho para una fecha'",
   "'One date skipped'": "'Una fecha omitida'",
   "'One date changed'": "'Una fecha cambiada'",
+  "'Claimed by an AI client'": "'Reservada por un cliente de IA'",
+  "'Claim given back'": "'Reserva devuelta'",
   "'Repeats daily'": "'Se repite cada día'",
   "'Repeats weekly'": "'Se repite cada semana'",
   "'Repeats monthly'": "'Se repite cada mes'",

@@ -116,6 +116,8 @@
   "'Done for one date'": "'한 날짜 완료'",
   "'One date skipped'": "'한 날짜 건너뜀'",
   "'One date changed'": "'한 날짜 변경됨'",
+  "'Claimed by an AI client'": "'AI 클라이언트가 맡음'",
+  "'Claim given back'": "'맡은 일을 돌려줌'",
   "'Repeats daily'": "'매일 반복'",
   "'Repeats weekly'": "'매주 반복'",
   "'Repeats monthly'": "'매월 반복'",

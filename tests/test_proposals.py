@@ -332,7 +332,7 @@ class EveryToolTest(ProposalTest):
         import tasks
 
         new, old, tagged, other = self.notes("new", "old", "tagged", "other")
-        todo, repeating = self.notes("todo", "repeating", task=True, when=brain.today())
+        todo, repeating, claimed = self.notes("todo", "repeating", "claimed", task=True, when=brain.today())
         proposals.switch(False)
         brain.link(new, old, "supersedes")
         tasks.set_repeat(repeating, "daily", "UTC")
@@ -358,6 +358,7 @@ class EveryToolTest(ProposalTest):
             save_digest=dict(project="a", text="Summary", sources=[dict(id=tagged, revision=row(tagged)["revision"])], **period),
             resolve=dict(id=todo, action="done"), move_task=dict(id=todo, state="done"), set_repeat=dict(id=todo, every="weekly", timezone="UTC"),
             finish_occurrence=dict(id=repeating, occurrence=now, action="done"),
+            claim_task=dict(id=claimed, action="claim", key="k" * 16, expected_revision=row(claimed)["revision"]),
             record_decision=dict(prediction="It rains", confidence=50, review_on="2099-01-01"),
             resolve_decision=dict(id=judged, outcome="right"), add_standing_instruction=dict(instruction="Be kind", project="a"),
             set_standing_instruction=dict(id=rule, action="stop"),
@@ -384,7 +385,7 @@ class EveryToolTest(ProposalTest):
             self.github.commits += 1
         self.assertEqual(proposed, {"link", "unlink", "undo", "move_project", "rename_tag", "bulk_edit", "undo_bulk", "set_project",
                                     "save_digest"})
-        self.assertEqual(wrote, set(list(calls)[:26]) - proposed)
+        self.assertEqual(wrote, set(list(calls)[:27]) - proposed)
 
     def test_only_store_commits(self):
         """Tools reach GitHub through store.mutate alone, where the decision is."""

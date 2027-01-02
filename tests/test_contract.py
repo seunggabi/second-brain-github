@@ -293,6 +293,8 @@ def normalised(log):
     text = re.sub(r'"semantic_help": "[^"]*", ', "", text)
     # Only stdio reports a name of the client.
     text = re.sub(r'AI client \\*"mcp\\*"|Program over HTTP', "<program>", text)
+    text = re.sub(r'(client\\*": \\*")(mcp|AI client)\b', r"\1<client>", text)
+    text = re.sub(r"claim:\w+:[a-z]{16}:(mcp|AI client)\b", "<claim>", text)
     text = re.sub(rf'({re.escape(brain.NOTHING_FOUND)})[^"\\]*', r"\1<model>", text)
     return json.loads(text)
 
@@ -703,6 +705,8 @@ class ScenarioTest(TransportContract):
                      action="done")
             await server.call("link", source_id=chore, target_id=await remember("Buy a can", task=True), type="depends_on")
             await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
+            shelf = (await server.call("remember", content="Build a shelf", project="ops", task=True))["id"]
+            await ok(server, dict(claimed=True, changed=True), "claim_task", id=shelf, action="claim", key="k" * 16, expected_revision=1)
 
             await ok(server, dict(project="ops", applied=True, before={}, after=dict(description="Our servers", aliases=["infra"],
                                                                                      archived=False)),

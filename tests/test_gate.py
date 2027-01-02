@@ -46,7 +46,7 @@ STORED = {
     "save_memory": {"text", "project"}, "update_memory": {"text", "project"}, "remember": {"content", "project", "tags", "source", "owed_by", "owed_to"},
     "append": {"addition"}, "update": {"content", "project", "tags"}, "record_decision": {"prediction", "project"}, "resolve_decision": {"notes"},
     "add_standing_instruction": {"instruction", "project", "triggers"}, "save_digest": {"text"}, "bulk_edit": {"project", "add_tags"},
-    "rename_tag": {"target"}, "move_project": {"target"}, "set_project": {"description", "aliases"}, "finish_occurrence": {"note"}}
+    "rename_tag": {"target"}, "move_project": {"target"}, "set_project": {"description", "aliases"}, "finish_occurrence": {"note"}, "claim_task": {"note"}}
 # These show a held note, because that is what they are for. Its status says so.
 SHOWS_HELD = {"get", "review_held"}
 # The functions that write. Each says in its call to store.mutate how its text comes in, or gets the strict rules.
@@ -55,7 +55,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "claims.py": {"claim_task"}, "weekly.py": {"keep_pattern"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
@@ -118,6 +118,8 @@ class GateCase(test_digest.DigestCase):
         k["task"] = brain.remember("water the plants", "p", task=True, when=on)["id"]
         brain.tasks.set_repeat(k["task"], "daily", "Asia/Seoul")
         k["job"] = brain.remember("paint the door", "p", task=True, when=on)["id"]
+        k["shelf"] = brain.remember("build a shelf", "p", task=True)["id"]
+        brain.claims.claim_task(k["shelf"], "claim", "k" * 16, 1)
         k["decision"] = brain.decisions.record_decision("It rains", 60, "2030-01-01", "p")["id"]
         k["closed"] = brain.decisions.record_decision("It snows", 60, "2030-01-01", "p")["id"]
         brain.decisions.resolve_decision(k["closed"], "right")
@@ -178,7 +180,8 @@ class GateCase(test_digest.DigestCase):
             bulk_edit=dict(ids=[plain, k["theirs"]], add_tags=["new"], apply=True), undo_bulk=dict(group="x"),
             set_project=dict(project="p", description="new", apply=True), list_tags={}, rename_tag=dict(source="mine", target="new", apply=True),
             check_links={}, set_repeat=dict(id=job, every="weekly", timezone="Asia/Seoul"),
-            finish_occurrence=dict(id=k["task"], occurrence=on, action="edit", note="new"), blocked_tasks={})
+            finish_occurrence=dict(id=k["task"], occurrence=on, action="edit", note="new"), blocked_tasks={},
+            claim_task=dict(id=k["shelf"], action="progress", key="k" * 16, expected_revision=self.revision(k["shelf"]), note="new"))
 
     def client(self, name, arguments):
         """Call a tool as an AI client does. Return (result, None) or (None, error)."""
