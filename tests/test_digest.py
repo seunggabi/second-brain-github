@@ -492,7 +492,7 @@ class HiddenEverywhereTest(DigestCase):
              "get_handoff",
              # test_team looks at what its preview of a removal names.
              "team",
-             "share", "unshare"}
+             "share", "unshare", "phone_copy"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):

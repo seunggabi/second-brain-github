@@ -591,6 +591,24 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 - `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
 - A file whose text, fields or links differ from the note is listed under `changed` and is not written back. Copy the edit with `update`.
 
+## Search notes on a phone without a network
+
+```sh
+.venv/bin/python src/cli.py phone_copy work home --file ~/notes.html --days 14
+```
+
+This writes the notes of the projects that you name to one encrypted page. The page has its own search and needs neither GitHub nor your computer. Run the command yourself in a terminal. It lists every note that would go in and the size, and writes only after your yes and a new passphrase. Nothing is sent: bring the file to the phone yourself, for example with a cable or AirDrop.
+
+- **Never in it:** notes in the trash, held or listed for a review, drafts, outdated and manual-only notes, digests, descriptions of projects, and projects that `hooks.json` excludes. What looks like a password or a key is replaced with `[redacted]`.
+- **On the phone:** open the file in a browser and type the passphrase. Every word of a search must be in the note, and `"quoted words"` are a phrase. The page shows from which day the copy is, and that later changes are missing. **Lock** closes it, and it locks itself when you come back after more than 5 minutes.
+- **Refresh:** run the command again with the same file name. The new page replaces the old one in one step, and a run that stops leaves the old one whole. Then bring it to the phone again.
+- **End:** the page opens until the day that it shows, 30 days after the copy if you do not choose, and refuses after it. This is a check in the page with the clock of the phone. Somebody who has the passphrase can get around it.
+- **A copy that was handed out cannot be called back.** A note that you delete or exclude later stays in it. To remove the copy, delete the file on each device, also from a cloud folder or a message that you used to send it.
+- The passphrase is stored nowhere. Without it the file cannot be read, so make a new copy if you forget it. The dates can be read without it, and nobody can change them unnoticed.
+- Encryption needs Node.js. The page uses AES-256-GCM, with a key from the passphrase by PBKDF2 (600,000 rounds of SHA-256).
+
+**This was not tried on a phone.** It is tested without a network in Chromium and WebKit on a computer. A preview, such as that of a file app or a mail app, may not run the page; it then says to open it in a browser. Some browsers on phones may refuse to decrypt a local file, and the page says that too. Try it before you rely on it.
+
 ## Link to a person or a project
 
 ```sh
