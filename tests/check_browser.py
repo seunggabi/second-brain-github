@@ -5358,6 +5358,59 @@ def typed_while_undoing(page):
     page.unroute("**/api")
 
 
+def two_presses(page):
+    """Who presses another note and then types in the first one keeps it, with its newest text. Without typing the pressed note opens."""
+    toast, text, field = page.locator("#toast"), page.locator("#sheet .text"), page.locator(UPDATE)
+    open_note(page, "Use one commit")
+    first = note_with("Use one commit")["id"]
+    other = page.locator("#sheet section .item").first
+    title = other.inner_text()
+    for lost_answer in (False, True):
+        brain.append(first, f"Theirs {lost_answer}.")
+        held, arrive = hold_back(page, "detail")
+        page.evaluate("void view(open.note.id)")
+        happens(page, lambda: held)
+        other.click()
+        happens(page, lambda: len(held) == 2)
+        field.focus()
+        page.keyboard.type("typed")
+        arrive()
+        held.pop(0).abort() if lost_answer else arrive()
+        arrive()
+        expect(text).to_contain_text(f"Theirs {lost_answer}.")
+        expect(field).to_have_value("typed")
+        expect(field).to_be_focused()
+        expect(page.locator("#sheet button:disabled")).to_have_count(0)
+        page.unroute("**/api")
+        field.fill("")
+    # Edit and Cancel after the press go back to the first note.
+    held, arrive = hold_back(page, "detail")
+    other.click()
+    happens(page, lambda: held)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Cancel").click()
+    happens(page, lambda: len(held) == 2)
+    arrive()
+    arrive()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    expect(text).to_contain_text("Theirs True.")
+    page.unroute("**/api")
+    # An Undo that ends while the other note is on its way does not take its place.
+    page.fill(UPDATE, "Mine.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "detail")
+    other.click()
+    happens(page, lambda: held)
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("The earlier version is back")
+    arrive()
+    expect(text).to_contain_text(title.rstrip("…"))
+    assert not held, "the first note was read again"
+    page.unroute("**/api")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -8274,7 +8327,7 @@ CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

@@ -3647,8 +3647,15 @@ async function retain(days, before, pick) {
 
 // Off while the note is read again after a change, because they would act on the version before it.
 let behind = []
+// True while another note is on its way, which the reader wants more than the one on screen.
+let elsewhere = false
+/* Show a note, or read the one on screen again. That keeps what is typed, so it may be called at any time. */
 async function view(id, from = document.activeElement) {
-  const again = open?.note.id === id && $('detail').open, mine = ++views
+  const again = onScreen(id)
+  // Who opened the editor since then stays with this note, and Cancel has to work.
+  if (again && elsewhere && !$('sheet').querySelector('[data-editing]')) return
+  const mine = ++views
+  elsewhere = !again
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
@@ -3661,6 +3668,12 @@ async function view(id, from = document.activeElement) {
   // A refresh keeps the added text, so only a replaced window stops it. Another note also must not cover new typing.
   const here = $('sheet').firstElementChild, unchanged = watchSheet()
   const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
+  // Typing kept the note on screen. Its own new text may have been given up for this one.
+  const stay = () => {
+    if (again || mine !== views || !open || !$('detail').open || !here.isConnected) return
+    elsewhere = false
+    return view(open.note.id)
+  }
   if (again) for (const b of $('sheet').querySelectorAll('.top ~ * button:enabled:not(form *,.item)')) {
     b.disabled = true
     behind.push(b)
@@ -3669,7 +3682,7 @@ async function view(id, from = document.activeElement) {
     const fresh = await request('detail', {id})
     if (again && $('sheet').contains(composed)) await new Promise(done => uncomposed(composed, done))
     // Only the latest request may draw, and only while the dialog is open.
-    if (stale()) return
+    if (stale()) return stay()
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
     // An editor that holds typed text stays. Its save meets the newer version and shows it.
@@ -3702,7 +3715,7 @@ async function view(id, from = document.activeElement) {
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
-    if (stale()) return
+    if (stale()) return stay()
     if (again && dirty()) {
       // Beside what is typed, because the notice can hold the Undo of what was just saved. The next drawing takes it away.
       $('sheet').querySelector('[data-unread]')?.remove()
@@ -3713,7 +3726,10 @@ async function view(id, from = document.activeElement) {
         button('Close', close)))
     $('detail-title').focus()
   } finally {
-    if (mine === views) behind.splice(0).forEach(b => b.disabled = false)
+    if (mine === views) {
+      elsewhere = false
+      behind.splice(0).forEach(b => b.disabled = false)
+    }
   }
 }
 
