@@ -15,6 +15,7 @@ import feedback
 import hook
 import preferences
 import proposals
+import rerank
 import search_text
 import store
 
@@ -62,6 +63,7 @@ def found(snapshot, query, side):
             ranked, used, _ = brain.search_days(rows, query, "", period, LIMIT, explain=True)
         else:
             ranked, used = brain.rank(rows, query, "", "hybrid", True, explain=True), "hybrid"
+            ranked, _ = rerank.ranked(query, ranked)
     finally:
         brain.OTHER_MODEL.reset(tokens[0])
         brain.TRIED.reset(tokens[1])

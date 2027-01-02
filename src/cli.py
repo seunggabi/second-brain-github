@@ -47,6 +47,7 @@ import portability
 import preferences
 import privacy
 import reports
+import rerank
 import profiles
 import proposals
 import readers
@@ -257,6 +258,8 @@ def build_parser(tools):
     sub.add_argument("projects", nargs="+", metavar="PROJECT")
     sub.add_argument("--file", required=True, help="the page to write, such as notes.html. An earlier copy is replaced")
     sub.add_argument("--days", type=int, default=30, help="how long the page opens, 1 to 365 days")
+    sub = command("model_rerank", "Turn a second model for the order of recall on or off, or show its state. Turning it on asks first, and only in a terminal.")
+    sub.add_argument("action", nargs="?", choices=["on", "off"])
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
@@ -642,6 +645,10 @@ def run(name, arguments, confirmed, seen=None):
         return team.command(**arguments, agree=agreed)
     if name in ("share", "unshare"):
         return dict(share=share.share, unshare=share.unshare)[name](**arguments)
+    if name == "model_rerank":
+        if arguments["action"] == "on":
+            at_terminal("It asks before it downloads the model.")
+        return rerank.command(**arguments, agree=agreed)
     if name == "phone_copy":
         return phone_copy.phone_copy(**arguments)
     if name == "github_capture":

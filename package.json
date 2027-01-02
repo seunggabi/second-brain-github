@@ -84,6 +84,7 @@
     "src/phone_seal.cjs",
     "src/portability.py",
     "src/readers.py",
+    "src/rerank.py",
     "src/preferences.py",
     "CHANGELOG.md",
     "src/privacy.py",

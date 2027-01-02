@@ -32,6 +32,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report fixes` finds recorded failures like a new one, and `cli.py report preflight` warns before a task that failed before. (#454, #458)
   Turned on with `--on`, a save of a symptom names the confirmed fixes, and taking a task names the warnings.
 - `cli.py report reviews` shows review requests that came back in several pull requests, as checklist items that you save yourself. (#463)
+- `cli.py model_rerank on` lets a second model on your computer put the first 20 results of `recall` in a better order. It is off until you turn it on, and it shows the download, the memory and the time before it asks. (#431)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.

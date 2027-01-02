@@ -1418,11 +1418,15 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     if not project:
         rows = unarchived(snapshot, rows)
     settle_ties(rows)
-    period, asked = None if after or before or as_of else dates.asked(query, on), {}
+    period, asked, normal_order = None if after or before or as_of else dates.asked(query, on), {}, None
     if period:
         ranked, used, asked = search_days(rows, query, project, period, topK)
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
+        if used == "hybrid":
+            import rerank
+
+            ranked, normal_order = rerank.ranked(query, ranked)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
     top = ranked[:topK]
     # Notes of the days that a question names stay first.
@@ -1456,7 +1460,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {}), **noted.said(snapshot, allowed[r["id"]])) for r in results]
-    found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
+    found, failed = dict(mode=used, semantic_model=model_state(), results=results, **(dict(second_pass=normal_order) if normal_order else {})), []
 
     def by_meaning(texts):
         try:
