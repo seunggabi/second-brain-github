@@ -22,6 +22,7 @@ import bundle
 import calendar_import
 import care
 import chats
+import cleanup
 import compare
 import completions
 import feedback
@@ -281,6 +282,14 @@ def build_parser(tools):
     sub.add_argument("project")
     sub.add_argument("source", nargs="?", default="", help="the project whose instructions it gets too")
     sub.add_argument("--stop", action="store_true", help="end this subscription")
+    sub = command("cleanup", "Say a cleanup in plain words and see which notes would change, for example \"tag unreviewed drafts older "
+                  "than 30 days for review\". Without --apply or --save nothing is written. Both ask at this terminal.")
+    sub.add_argument("sentence", nargs="?", default="")
+    sub.add_argument("--rule", default="", metavar="NAME", help="run a saved rule")
+    sub.add_argument("--save", default="", metavar="NAME", help="keep the sentence as a rule, after the preview")
+    sub.add_argument("--apply", action="store_true", help="change the notes, after the preview")
+    sub.add_argument("--disable", default="", metavar="NAME")
+    sub.add_argument("--enable", default="", metavar="NAME")
     sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
                   "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
@@ -570,6 +579,10 @@ def run(name, arguments, confirmed, seen=None):
         if arguments["source"]:
             at_terminal("It asks before it changes what a project gets.")
         return subscriptions.command(**arguments, agree=agreed)
+    if name == "cleanup":
+        if arguments["save"] or arguments["apply"]:
+            at_terminal("It asks before it writes.")
+        return cleanup.command(**arguments, agree=agreed)
     if name == "team":
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")

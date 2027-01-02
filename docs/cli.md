@@ -654,6 +654,28 @@ A family of related projects can share standing instructions. Other projects get
 - Instructions of the project count where shared ones disagree. `standing_instructions` and `recall` list them apart under `shared_instructions`, each with its source.
 - The subscriptions stay on this computer. An exclusion or the archive of SOURCE counts at once. A rename of SOURCE is followed, and a new project with its old name is not subscribed to.
 
+## Clean up in plain words
+
+```sh
+.venv/bin/python src/cli.py cleanup "tag unreviewed drafts older than 30 days for review"
+.venv/bin/python src/cli.py cleanup                   # the saved rules
+```
+
+The sentence is read by a fixed grammar, not by a model. The preview shows how it was understood and each note before and after. What is not fully understood is refused.
+
+| Language | Forms |
+| --- | --- |
+| English | `tag NOTES for TAG` (also `as`, `with`), `untag NOTES from TAG`, `mark NOTES as draft, active or deprecated` |
+| 한국어 | `NOTES에 TAG 태그 달아` (`달기`, `붙여`, `붙이기`), `NOTES에서 TAG 태그 떼` (`떼기`, `제거`), `NOTES를 초안, 활성 or 폐기로 표시` |
+| Español | `etiquetar NOTES como TAG` (also `para`), `quitar la etiqueta TAG de NOTES`, `marcar NOTES como borrador, activas or obsoletas` |
+
+- NOTES is one of `drafts`, `unreviewed drafts`, `unreviewed notes`, `active notes`, `canonical notes`, `notes`, then optionally `in project NAME` and `older than N days`, in that order. Age counts from the day the note was made.
+- 한국어: `NAME 프로젝트의`, then `N일 넘은` (`지난`), then `초안`, `검토 안 한 초안`, `검토 안 한 노트`, `활성 노트`, `확정 노트` or `노트`.
+- Español: `borradores`, `borradores sin revisar`, `notas sin revisar`, `notas activas`, `notas canónicas` or `notas`, then `del proyecto NAME` and `de más de N días`.
+- `--apply` changes the notes after a yes at this terminal, and stops if a note changed since the preview. The result has a `group`: `undo --group GROUP --apply` takes the run back.
+- `--save NAME` keeps the sentence as a rule, `--rule NAME` runs it, `--disable NAME` and `--enable NAME` switch it. Rules stay on this computer.
+- Standing instructions, digests, held notes and projects that your hook settings leave out are never changed. The text of a note is never read as a command.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.
