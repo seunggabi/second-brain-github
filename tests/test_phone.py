@@ -23,6 +23,7 @@ import cli
 import dashboard
 import phone
 import store
+import sync
 from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
@@ -418,6 +419,15 @@ class ImportTest(PhoneTest):
             brain.remember("x", source="phone:7397580365")
 
 
+# What main stored for these texts: sync.checksum(json.dumps((text, "", [], None))).
+CHECKSUMS = {
+    "Source: https://example.org/a?code=abc123": "igeobbhladmfmnnepgknolkenajopcabjcdjbifdpemngmhdjncbfehefgepdiaa",
+    "Source: https://example.org/a#part": "cmmlnaihjeaabnbingjgcfgoalagabaajfigijpnpikfnmdihobgmheflfnfflbf",
+    "Source: HTTPS://E.org/x": "glljgklhcoddnkgnlokpbihgoplbgdffkhaldecpeegacnoeihokhocdfcolokml",
+    "Source: https://a@e.org/x": "npmijihjonmjgcamfabencfhapkfclmnnjocfoeeoinabeicnnbdkladkggcpkpl",
+}
+
+
 class ShortcutTest(PhoneTest):
     def pressed(self, text):
         """Open the address as GitHub does, and press the button of its page."""
@@ -479,6 +489,36 @@ class ShortcutTest(PhoneTest):
         text = "See https://example.org/a?code=abc123#part, the source: of it"
         # The checksum of what was imported before comes from these four values.
         self.assertEqual(phone.parsed(self.pressed(text)), ((text, "", [], None), False))
+
+    def test_a_note_saved_before_its_issue_was_closed_is_recognised(self):
+        # Written as main writes it: the text and its checksum as they came, without cleaning.
+        old = [("Source: https://example.org/a?code=abc123", "0fe0"), ("Source: https://example.org/a#part", "0fe1"),
+               ("Source: HTTPS://E.org/x", "0fe2"), ("Source: https://a@e.org/x", "0fe3")]
+        for text, _ in old:
+            with self.subTest("main", text=text):
+                issue = self.issue(text=body(text))
+                key = sync.digest(f"phone:{issue['fullDatabaseId']}")[:32]
+                row = store.new_entry(text, "default") | dict(
+                    id=key, source=f"phone:{issue['fullDatabaseId']}", source_checksum=CHECKSUMS[text], tags=[])
+                store.mutate(lambda snapshot: (None, {key: row}), "As main saved it", writer=store.USER)
+                before = store.load().entries[key]
+                result = phone.import_notes()
+                self.assertEqual((result["refused"], issue["state"], store.load().entries[key]), ([], "CLOSED", before))
+        self.assertEqual(len(self.notes()), len(old))
+        for number, (text, _) in enumerate(old[:3]):
+            for then in ("untouched", "edited", "deleted"):
+                with self.subTest("this version", text=text, then=then):
+                    issue = self.issue(text=body(f"{number} {then}\n{text}"))
+                    self.cut = ("closeIssue", "before")
+                    [saved] = phone.import_notes()["saved"]
+                    if then == "edited":
+                        brain.update(saved["id"], content=f"Mine now {number}")
+                    elif then == "deleted":
+                        brain.forget(saved["id"])
+                    before, count = store.load().entries[saved["id"]], len(self.notes())
+                    result = phone.import_notes()
+                    self.assertEqual((result["refused"], issue["state"], store.load().entries[saved["id"]], len(self.notes())),
+                                     ([], "CLOSED", before, count))
 
     def test_many_source_lines_take_no_time(self):
         begin = time.monotonic()

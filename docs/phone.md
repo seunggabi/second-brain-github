@@ -32,7 +32,7 @@ Then, in each of the three:
 
 Apple's [Shortcuts User Guide](https://support.apple.com/guide/shortcuts/welcome/ios) describes the share sheet in *Launch a shortcut from another app* and *Limit the input for a shortcut*, **Ask for Input** in *Use the Ask for Input action in a shortcut*, and **Open URL** in *Intro to URL schemes*. The input types **URLs** and **Safari web pages** and the names **Text**, **Dictate Text**, **Get URLs from Input**, **URL Encode**, **Count** and **Show Alert** were not checked there. The tests encode the text as this program does; how **URL Encode** treats `&`, `#`, `+` and `%` was not tried.
 
-Keep `Source: shared` as the first line in the shortcut for the share sheet. A note with any line that starts with `Source:`, also one that you typed, is treated as text by others and can wait for your review; private fields and the part after `#` are removed from all its addresses, as in the [web capture](cli.md#web-pages).
+Keep `Source: shared` as the first line in the shortcut for the share sheet. A note with any line that starts with `Source:`, also one that you typed, is treated as text by others and can wait for your review; private fields and the part after `#` are removed from the addresses that start with `http://` or `https://`, as in the [web capture](cli.md#web-pages). Others, such as `www.…` or an app's own address, stay as they are. An address with something that looks like a token refuses the whole issue. Text that is written directly after an address, without a space, can be removed with its private part; the closed issue keeps the original.
 
 ## Save, cancel, send twice
 

@@ -180,8 +180,6 @@ def parsed(issue):
         raise Refused(f"this looks like it contains a {', '.join(kinds)}. Delete this issue, because GitHub keeps "
                       "earlier versions of its text.")
     marked = shared(text)
-    if marked:
-        text = re.sub(r"https?://\S+", cleaned, text, flags=re.IGNORECASE)
     if len(text.encode()) > store.NOTE_LIMIT:
         raise Refused("the text is over 100 KB, the limit of one note.")
     try:
@@ -227,7 +225,7 @@ def save(issue, others):
                     raise Refused(f"note {key} was made from an earlier version of this issue. Write a new one for the "
                                   "changes, or change the note.")
                 return row, {}
-            row = new_note(snapshot, given, others, fields)
+            row = new_note(snapshot, given, marked, others, fields)
         except Refused as error:
             # Returned, because the log of writes would list an exception as a failed write at every start.
             return error, {}
@@ -248,10 +246,12 @@ def writer_of(others):
     return store.OTHERS if others else store.USER
 
 
-def new_note(snapshot, given, others, fields):
-    text, project, tags, due = given
+def new_note(snapshot, given, marked, others, fields):
+    # The checksum and holds() keep the text as written, so notes that were saved before are still recognised.
+    written, project, tags, due = given
+    text = re.sub(r"https?://\S+", cleaned, written, flags=re.IGNORECASE) if marked else written
     project = known_project(snapshot, project)
-    if other := next((r["id"] for r in snapshot.entries.values() if brain.in_use(r) == (text, project)), None):
+    if other := next((r["id"] for r in snapshot.entries.values() if brain.in_use(r) in ((written, project), (text, project))), None):
         raise Refused(f"note {other} already has this text.")
     row = store.new_entry(text, project) | fields | dict(tags=tags)
     if due:
