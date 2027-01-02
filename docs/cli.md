@@ -1038,7 +1038,9 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
 
-A page whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` saves it.
+A page whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` saves it, unless the note was first saved in `default` or in a project whose notes you moved to that one: then it may be the same note, so it is left out too.
+
+A note that you moved to another project stays the note of its page when you import with that `--project`. When the project has several notes of one page, they are left alone and the page is listed under `skipped`.
 
 ### Pages straight from Notion
 

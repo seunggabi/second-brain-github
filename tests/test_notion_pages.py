@@ -113,7 +113,7 @@ class Server:
         return (200, {}, self.pages[key]) if kind == "pages" else self.part(self.blocks[key], parse_qs(address.query).get("start_cursor", [""])[0])
 
 
-class NotionPagesTest(RepositoryTest):
+class NotionPagesCase(RepositoryTest):
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
@@ -152,6 +152,8 @@ class NotionPagesTest(RepositoryTest):
     def rows(self):
         return {r["source"].removeprefix("notion/"): r for r in brain.live(store.load())}
 
+
+class NotionPagesTest(NotionPagesCase):
     def test_a_person_chooses_from_the_list_and_only_that_page_is_read(self):
         for number in range(5):
             self.notion.page(f"{number}" * 32, f"Page {number}", *[block("paragraph", f"part {n}") for n in range(5)])
@@ -510,6 +512,98 @@ pasted [address left out] here
         report, _ = self.run_command("--page", HOME)
         self.assertEqual((report["updated"], "not_read_whole" in report), ([f"Home {HOME}.md"], False))
         self.assertEqual(self.rows()[HOME]["text"], "# Home\n\nsecond\n\n- more\n    inside")
+
+
+class MovedCases:
+    """A page whose note was moved to another project since. The same cases run for each of the two commands."""
+
+    def changed(self, report):
+        """Return the changed pages that the report names. Only Notion itself brings its text to a note."""
+        return report["updated"] if self.renews else report["changed"]
+
+    def one(self, project, text):
+        row, = brain.live(store.load())
+        self.assertEqual((row["id"], row["project"], row["text"]), (self.key, project, text))
+
+    def first(self):
+        self.assertEqual(len(self.bring("first", "default")["new"]), 1)
+        self.key = self.rows()[HOME]["id"]
+
+    def test_a_moved_note_stays_the_note_of_its_page(self):
+        self.first()
+        moves = (lambda: brain.move_project("default", "work", apply=True), lambda: brain.update(self.key, project="home"), lambda: brain.update(self.key, project="default"))
+        text = "first"
+        for number, (move, project) in enumerate(zip(moves, ("work", "home", "default"))):
+            with self.subTest(project):
+                move()
+                self.assertEqual(len(self.bring(text, project)["unchanged"]), 1)
+                report = self.bring(f"text {number}", project)
+                self.assertEqual((report["new"], self.changed(report)), ([], [f"Home {HOME}.md"]))
+                text = f"text {number}" if self.renews else "first"
+                self.one(project, f"# Home\n\n{text}")
+                commits = self.github.commits
+                self.assertEqual(len(self.bring(text, project)["unchanged"]), 1)
+                self.assertEqual(self.github.commits, commits)
+
+    def test_a_moved_and_edited_note_is_left_alone(self):
+        self.first()
+        brain.update(self.key, project="work")
+        brain.edit(self.key, "update", "Edit", text="mine")
+        report = self.bring("second", "work")
+        self.assertEqual((report["new"], report["changed"]), ([], [f"Home {HOME}.md"]))
+        self.one("work", "mine")
+
+    def test_a_moved_and_deleted_note_does_not_come_back(self):
+        self.bring("first", "home")
+        self.key = self.rows()[HOME]["id"]
+        # Another note shows that this project became a part of work.
+        brain.save_memory("Another", "home")
+        brain.move_project("home", "work", apply=True)
+        brain.forget(self.key)
+        for text in ("first", "second"):
+            self.assertEqual(self.bring(text, "work")["new"], [])
+        self.github.files.pop(store.entry_path(self.key))
+        self.github.commits += 1
+        for text in ("first", "second"):
+            report = self.bring(text, "work", code=3)
+            self.assertEqual((report["new"], report["deleted_before"]), ([], [f"Home {HOME}.md"]))
+        self.assertEqual([r["text"] for r in brain.live(store.load())], ["Another"])
+
+    def test_two_notes_of_one_page_are_both_left_alone(self):
+        self.first()
+        self.bring("first", "home")
+        for name in ("default", "home"):
+            brain.move_project(name, "work", apply=True)
+        before = dict(self.github.files)
+        report = self.bring("second", "work")
+        self.assertEqual((report["new"], self.changed(report), [s["path"] for s in report["skipped"]]), ([], [], [f"Home {HOME}.md"]))
+        self.assertIn("several notes", report["skipped"][0]["reason"])
+        self.assertEqual(self.github.files, before)
+
+    def test_a_link_leads_to_the_moved_note_and_a_rollback_leaves_it(self):
+        self.first()
+        brain.update(self.key, project="work")
+        report = self.bring("first", "work", other=True)
+        self.assertEqual(report["new"], [f"Other {OTHER}.md"])
+        self.assertEqual([e["target"] for e in self.rows()[OTHER]["links"]], [self.key])
+        portability.rollback_import(report["rollback"].split("rollback ", 1)[1].strip("'"), apply=True)
+        self.one("work", "# Home\n\nfirst")
+
+
+class MovedByNotionTest(MovedCases, NotionPagesCase):
+    renews = True
+
+    def bring(self, text, project, other=False, code=0):
+        self.notion.page(HOME, "Home", block("paragraph", text))
+        self.notion.page(OTHER, "Other", below(HOME, "Home"))
+        return self.run_command("--page", HOME, *(["--page", OTHER] if other else []), "--project", project, code=code)[0]
+
+
+class MovedByExportTest(MovedCases, NotionPagesCase):
+    renews = False
+
+    def bring(self, text, project, other=False, code=0):
+        return self.export({f"Home {HOME}.md": f"# Home\n\n{text}", **({f"Other {OTHER}.md": f"# Other\n\n[Home](Home%20{HOME}.md)"} if other else {})}, project=project)
 
 
 class AddressTest(unittest.TestCase):

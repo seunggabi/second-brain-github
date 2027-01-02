@@ -330,11 +330,27 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         inside = [f for f in mapped if name.casefold().startswith(f + "/")]
         return mapped[max(inside, key=len)] if inside else project
 
+    def page_of(name):
+        page = PAGE.search(name)
+        return page[1] if page else name
+
+    def page_key(project, name):
+        return hashlib.sha256("\0".join(("notion", project, page_of(name))).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+
+    # Also those in the trash, so that a page does not come back. neighbours: the projects that notes of a project were in before.
+    pages_in, neighbours = {}, {}
+    for key, row in entries.items() if notion else ():
+        if row.get("source", "").startswith(NOTION):
+            pages_in.setdefault((row["project"], row["source"]), []).append(key)
+        if len(been := {s["project"] for s in portability.states(row)}) > 1:
+            neighbours.setdefault(row["project"], set()).update(been)
+
     def note_id(name):
         project = project_of(name)
         if notion:
-            page = PAGE.search(name)
-            return hashlib.sha256("\0".join(("notion", project, page[1] if page else name)).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+            key, moved = page_key(project, name), pages_in.get((project, NOTION + page_of(name)), ())
+            # The ID of a note holds the project where the page was first saved, and the note can have been moved here since.
+            return moved[0] if key not in entries and len(moved) == 1 else key
         # Earlier imports hashed a decomposed project name as it was given.
         key, old = (hashlib.sha256("\0".join(("obsidian", nfc(vault.name), form, name)).encode(
             "utf-8", "surrogateescape")).hexdigest()[:32] for form in (project, unicodedata.normalize("NFD", project)))
@@ -355,8 +371,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             if secret_name(name):
                 raise ValueError("the file name looks like a secret")
             name.encode()
-            page = PAGE.search(name)
-            source = NOTION + (page[1] if page else name) if notion else PREFIX + name
+            source = NOTION + page_of(name) if notion else PREFIX + name
             note = build(vault, path, key, source, target, notion)
             if notion and digest.waits(note["text"], entries.get(key)):
                 waiting.add(name)
@@ -378,6 +393,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             refused.append(dict(path=shown(name), reason=reason))
         elif key in names:
             skipped.append(dict(path=shown(name), reason="same note as another file"))
+        elif notion and key not in entries and len(pages_in.get((target, source), ())) > 1:
+            skipped.append(dict(path=shown(name), reason="several notes of this project are this page, so all of them were left alone"))
         elif key in entries:
             if exported:
                 names[key], known_notes[key] = name, note
@@ -403,7 +420,11 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         same = given <= pairs(row["links"]) and kept <= given and all(
             (row.get(k) or None) == (note.get(k) or None) for k in ("text", *vaults.FIELDS) if k != "created_at")
         (unchanged if same else changed).append(names[key])
-    lost = set() if include_deleted else store.gone(snapshot, [*(note["id"] for note in notes), *(key for _, key, _ in twins)])
+    asked = {note["id"]: (note["project"], names[note["id"]]) for note in notes} | {key: (pair[0], name) for name, key, pair in twins}
+    # A note that was moved here and then deleted for good had the ID of its first project.
+    first = {page_key(other, name): key for key, (into, name) in asked.items() for other in {"default", *neighbours.get(into, ())}} if notion else {}
+    lost = set() if include_deleted else store.gone(snapshot, [*asked, *first])
+    lost |= {first[key] for key in lost if key in first}
     # Files with one text are one note here. A purge of any of their IDs is a purge of that text.
     erased = {pair for pair, key in queued.items() if key in lost} | {pair for _, key, pair in twins if key in lost}
     deleted = [names.pop(note["id"]) for note in notes if note["id"] in lost]
