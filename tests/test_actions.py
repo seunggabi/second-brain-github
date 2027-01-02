@@ -55,12 +55,15 @@ class Cloud(FakeGitHub):
         viewer = dict(login="github-actions[bot]" if jobs.RUNNER == "actions" else self.login)
         if query == "query{viewer{login}}":
             return dict(data=dict(viewer=viewer))
+        if "states:CLOSED" in query:
+            closed = [copy.deepcopy(i) for i in self.issues if "author" in i and i["state"] == "CLOSED"]
+            return dict(data=dict(repository=dict(issues=dict(nodes=closed[:-31:-1]))))
         if "labels:[$label]" in query:
             return dict(data=dict(viewer=viewer, repository=dict(issues=dict(pageInfo=dict(hasNextPage=False, endCursor=None), nodes=[
-                dict(id=i["id"], author=i["author"]) for i in self.issues if "author" in i and i["state"] == "OPEN"]))))
+                dict(id=i["id"], number=i["number"], author=i["author"]) for i in self.issues if "author" in i and i["state"] == "OPEN"]))))
         if "on Issue{number" in query:
             return dict(data=dict(node=copy.deepcopy(next(i for i in self.issues if i["id"] == values["id"]))))
-        name = next((n for n in ("addComment", "createIssue", "closeIssue", "updateIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
+        name = next((n for n in ("addComment", "createIssue", "closeIssue", "reopenIssue", "updateIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
         if name in self.denied:
             raise RuntimeError("GitHub request failed. SECRET TEXT")
         given = values.get("input", {})
@@ -70,6 +73,8 @@ class Cloud(FakeGitHub):
             next(i for i in self.issues if i["id"] == given["subjectId"])["comments"]["nodes"].append(dict(body=given["body"]))
         elif name == "closeIssue":
             next(i for i in self.issues if i["id"] == given["issueId"])["state"] = "CLOSED"
+        elif name == "reopenIssue":
+            next(i for i in self.issues if i["id"] == given["issueId"])["state"] = "OPEN"
         elif name == "updateIssue":
             next(i for i in self.issues if i["id"] == given["id"]).update(state=given["state"], body=given["body"])
         elif name == "deleteRef":
@@ -534,7 +539,7 @@ class ActionsTest(RepositoryTest):
         code, out = self.cloud()
         [row] = store.load().entries.values()
         self.assertEqual((code, row["text"], issue["state"]), (0, "secret plan", "CLOSED"), out)
-        self.assertEqual([c["body"] for c in issue["comments"]["nodes"]], [f"Saved as note {row['id']}."])
+        self.assertEqual([c["body"] for c in issue["comments"]["nodes"]], [f"Saved as note {row['id']}.\n\n{phone.version(issue)}"])
         self.assertIn("phone: 1 saved, 0 refused, 0 unfinished, 0 left alone\n", out)
         self.assertIn(row["id"], self.github.issues[1]["body"])
         self.at += timedelta(hours=1)
@@ -630,7 +635,7 @@ class ActionsTest(RepositoryTest):
                 [key] = set(store.load().entries) - before
                 self.assertEqual(ran, [{key}], "the second one saved it first")
                 self.assertFalse(store.from_others(store.load().entries[key]))
-                self.assertEqual((issue["state"], {c["body"] for c in issue["comments"]["nodes"]}), ("CLOSED", {f"Saved as note {key}."}))
+                self.assertEqual((issue["state"], {c["body"] for c in issue["comments"]["nodes"]}), ("CLOSED", {f"Saved as note {key}.\n\n{phone.version(issue)}"}))
                 self.assertEqual(sum(key in i["body"] for i in self.github.issues), 1, "one reminder")
                 self.at += timedelta(hours=1)
 
