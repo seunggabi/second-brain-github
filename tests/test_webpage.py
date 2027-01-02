@@ -159,5 +159,21 @@ class PageTest(RepositoryTest):
         self.assertEqual(self.github.commits, commits)
 
 
+class ExtensionTest(unittest.TestCase):
+    def test_it_asks_for_these_permissions_and_no_more(self):
+        folder = Path(__file__).resolve().parents[1] / "extension"
+        manifest = json.loads((folder / "manifest.json").read_text("utf-8"))
+        self.assertEqual(manifest["permissions"], ["activeTab", "contextMenus", "scripting", "storage"])
+        self.assertEqual(manifest["host_permissions"], ["http://127.0.0.1/*"])
+        # A key that is not listed here could be a script on every page or a way in for other pages.
+        self.assertEqual(set(manifest), {"manifest_version", "name", "version", "description", "minimum_chrome_version", "permissions",
+                                         "host_permissions", "background", "action", "options_ui", "commands"})
+        self.assertEqual({p.name for p in folder.iterdir()}, {"manifest.json", "background.js", "options.html", "options.js"})
+        code = "".join(p.read_text("utf-8") for p in folder.glob("*.*s"))
+        # It sends nothing itself and keeps only the port.
+        self.assertNotRegex(code, r"fetch|XMLHttpRequest|WebSocket|sendBeacon|import|eval|token|https:")
+        self.assertEqual(re.findall(r"storage\.\w+\.set\((.*)\)", code), ["{port: port.valueAsNumber}"])
+
+
 if __name__ == "__main__":
     unittest.main()
