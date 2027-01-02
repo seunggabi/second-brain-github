@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -9249,7 +9250,54 @@ def unsent_notes(page):
             outbox.path().unlink(missing_ok=True)
 
 
-CHECKS = dict(unsent_notes=unsent_notes, automatic_recall=automatic_recall, dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+def phone_copy(page):
+    """The file opens from the disk without a network, finds notes, shows HTML as text, locks, and refuses to open after its end."""
+    import phone_copy as made
+
+    passphrase, asked = "correct horse 가나다", []
+    row = dict(projects=["work"], tags=["travel"], changed="2026-01-02", until="", others=False)
+    rows = [dict(row, title="Train <img src=x onerror=alert(1)>", text="Train <img src=x onerror=alert(1)>\nplatform nine"),
+            dict(row, title="기차는 아홉 시에 떠난다", text="기차는 아홉 시에 떠난다", others=True)]
+    today = date.today()
+    with tempfile.TemporaryDirectory() as folder:
+        for name, ends in (("open", today), ("ended", today - timedelta(days=1))):
+            about = dict(made="2026-01-02", ends=ends.isoformat(), rounds=made.ROUNDS)
+            Path(folder, f"{name}.html").write_bytes(made.page(made.seal(passphrase, about, rows)))
+        context = page.context.browser.new_context(offline=True, viewport=dict(width=320, height=640))
+        phone, problems = context.new_page(), []
+        phone.on("request", lambda r: asked.append(r.url))
+        phone.on("pageerror", lambda e: problems.append(str(e)))
+        phone.on("console", lambda m: problems.append(m.text))
+        phone.goto(Path(folder, "open.html").as_uri())
+        expect(phone.locator("#dates")).to_contain_text("Copied on 2026-01-02, and it can be old")
+        phone.get_by_label("Passphrase").fill("wrong passphrase")
+        phone.keyboard.press("Enter")
+        expect(phone.get_by_role("status")).to_have_text("The passphrase is wrong, or the file is damaged.")
+        # A Korean keyboard of another system can send the letters in parts.
+        phone.get_by_label("Passphrase").fill(unicodedata.normalize("NFD", passphrase))
+        phone.keyboard.press("Enter")
+        expect(phone.get_by_role("status")).to_have_text("2 of 2 notes")
+        expect(phone.get_by_role("searchbox")).to_be_focused()
+        assert phone.locator("img").count() == 0
+        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for query, found in (("NINE train", "Train <img"), ('"platform nine"', "Train <img"), ("기차", "기차는"), ("travel 아홉", "기차는")):
+            phone.get_by_role("searchbox").fill(query)
+            expect(phone.get_by_role("status")).to_have_text("1 of 2 notes")
+            expect(phone.locator("article")).to_contain_text(found)
+        phone.get_by_role("searchbox").fill('"nine platform"')
+        expect(phone.get_by_role("status")).to_have_text("0 of 2 notes")
+        phone.get_by_role("button", name="Lock").click()
+        expect(phone.get_by_role("status")).to_have_text("Locked.")
+        assert phone.locator("article").count() == 0 and not phone.get_by_label("Passphrase").input_value()
+        phone.goto(Path(folder, "ended.html").as_uri())
+        expect(phone.locator("#dates")).to_contain_text("This copy ended on")
+        expect(phone.get_by_label("Passphrase")).to_be_hidden()
+        assert all(url.startswith("file:") for url in asked), asked
+        assert not problems, problems
+        context.close()
+
+
+CHECKS = dict(phone_copy=phone_copy, unsent_notes=unsent_notes, automatic_recall=automatic_recall, dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file, circle_import=circle_import,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

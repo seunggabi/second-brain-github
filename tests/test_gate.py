@@ -415,7 +415,9 @@ class Commands:
              # It changes who owes a task and no text. test_team shows that the preview leaves out the text of what waits.
              "team",
              # test_share answers their questions and sends orders and secrets.
-             "share", "unshare"}
+             "share", "unshare",
+             # It brings nothing in. test_phone_copy looks at what goes out.
+             "phone_copy"}
 
     def __init__(self, case, k):
         file, events = case.home / "out", case.home / "empty.ics"
