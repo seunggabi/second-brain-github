@@ -486,6 +486,11 @@ class AddressTest(CalendarImportTest):
                 code, _, err = self.typed(*options, **more)
                 self.assertEqual((code, self.asked, self.service.got), (1, False, []))
                 self.assertIn(text, err)
+        # argparse would repeat the value.
+        problems = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(problems):
+            cli.main(["calendar_import", "--address=" + ADDRESS])
+        self.said.append(problems.getvalue())
         self.nothing_kept()
 
     def refused(self, text, address=ADDRESS):
