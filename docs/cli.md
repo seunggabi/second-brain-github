@@ -694,6 +694,64 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 
 Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. The answer also holds `recalls`, the sum for all notes that the list may name, and `replaced`, how many of them a newer note replaced. `--off` stops counting and deletes the counts.
 
+## Which revisions AI clients received
+
+Off by default. Turn it on, and this computer records which revision of which note it handed to which AI client.
+
+```sh
+.venv/bin/python src/cli.py recalled --record on --keep_days 14
+.venv/bin/python src/cli.py recalled --show history
+.venv/bin/python src/cli.py recalled --show history --note ID --client codex
+```
+
+- The record holds the day, the name that the client gave itself, the way, a random session number, note IDs, revisions and estimated sizes. It never holds text, queries or project names.
+- The way is `session hook output`, `MCP result` or `HTTP answer`. Whether the provider of the client received it is unknown. What you read in the dashboard or on the command line does not count.
+- A session is one answer, or one start of a conversation with automatic recall.
+- A client can have two names, such as `Claude Code` for its hook and `claude-code` for its MCP server. They are not joined.
+- Only notes that you can see now are listed. Notes that wait for your review are not recorded. One that is in the trash, held, or in a project that `hooks.json` leaves out is not named and not counted.
+- Rows go after `--keep_days`, 1 to 90 days and 14 unless you choose, at the next answer that is recorded. The oldest also go when the record grows over 300 KB. `--record clear` empties it, `--record off` deletes it, and `recalled --off` deletes it together with the counts.
+- An answer never waits for the record, so a row can be missing when two programs answer at the same moment.
+
+See how much space the returned notes took, by client, note and day:
+
+```sh
+.venv/bin/python src/cli.py recalled --show usage
+.venv/bin/python src/cli.py recalled --show usage --client codex --price 3
+```
+
+The tokens are an estimate from the text as it was returned, after every cut and mask, and count rather too many. `--price` is your own price for a million input tokens. The sum is returned context and not what a provider billed: a client can send the same text again with each message, or leave it out.
+
+When an AI client misquotes a note, compare its words with the revision that it got. `--show history` lists the `cite` of each one: the note ID, a colon and the revision.
+
+```sh
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June"
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June" --problem wrong_match
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June" --problem outdated --correction "The lease ends in July."
+```
+
+- The answer shows the cited revision and the note as it is now, whether the words are in each, the nearest sentence, other notes that hold the words, and which clients got this revision.
+- `--problem inaccurate` and `wrong_match` change nothing and say what you can do. `--problem outdated` with `--correction` shows a draft, and saves it beside the note only with `--apply`. The note itself never changes here.
+- The quotation is not saved. This program does not see what the client or its provider answered, so it compares only the words that you enter.
+
+Say whether an answer helped, and compare clients by that alone:
+
+```sh
+.venv/bin/python src/cli.py recalled --rate useful --session SESSION
+.venv/bin/python src/cli.py recalled --show outcomes --project home --way mcp
+.venv/bin/python src/cli.py recalled --rate none
+```
+
+- A rating is `useful`, `irrelevant` or `missing`, when context was missing. It stays in the same record, without any text, and goes with its row. `--rate none` takes back the rating of one `--session`, or all of them without it.
+- For each client, and for each project in it, you see all sessions, the rated and the unrated ones, the coverage and the useful ones divided by the rated ones. `too_few` marks fewer than 10 ratings, and clients are only called comparable when at least two have 10 each.
+- Without your rating nothing counts as a success. How often a note was returned says nothing about that.
+
+Empty the record, or stop and delete it:
+
+```sh
+.venv/bin/python src/cli.py recalled --record clear
+.venv/bin/python src/cli.py recalled --record off
+```
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.

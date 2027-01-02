@@ -38,6 +38,7 @@ from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match,
 import digest as digests
 import explorer
 import proposals
+import returned
 import walkthrough
 
 
@@ -55,9 +56,9 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            if key is None:
-                return await self.checked_call(name, arguments)
-            return await self.once(key, name, arguments)
+            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            returned.answered(name, arguments, result)
+            return result
         finally:
             store.WRITER.reset(token)
 
@@ -2144,7 +2145,10 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    return capsule(store.load(), kind, project)[0]
+    found, slots = capsule(store.load(), kind, project)
+    # The answer is one text that names no note.
+    returned.answered("get_prompt_capsule", {}, ([], [view(slots[s][0]) for s in slots if s not in found["omitted"]]))
+    return found
 
 
 def capsule(snapshot, kind, project=""):

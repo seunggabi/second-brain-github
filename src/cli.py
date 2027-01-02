@@ -43,6 +43,7 @@ import reports
 import profiles
 import proposals
 import readers
+import returned
 import share
 import simulate
 import sources
@@ -137,6 +138,7 @@ def build_parser(tools):
     switch = sub.add_mutually_exclusive_group()
     switch.add_argument("--off", action="store_true", help="stop counting and delete the counts")
     switch.add_argument("--on", action="store_true", help="count again")
+    returned.options(sub)
     command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
     for name, about in (("model_export", "Write the search model and its manifest to a folder."),
                         ("model_check", "Check a model bundle against the hashes of this version."),
@@ -503,6 +505,11 @@ def run(name, arguments, confirmed, seen=None):
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":
         path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
+        chosen = {k: arguments.pop(k) for k in returned.OPTIONS if k in arguments}
+        if any(v is not None for v in chosen.values()):
+            if off or on:
+                raise ValueError("Use --off and --on alone. --off also deletes the record of returned notes.")
+            return returned.command(chosen, **arguments)
         # Without the lock, a recall that is writing could turn counting on again.
         if off or on:
             with store.locked(path):
