@@ -702,7 +702,7 @@ The first command only shows what the file holds: the senders, the labels and th
 - A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with headers over 256 KB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
 - `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
-A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` does not know about it and saves the thread. The same is true for a later file that lacks the first messages of the thread when the others name only the one before.
+A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. If the thread had two notes and you deleted one, the other stays as it is, and new replies of this thread also need `--include-deleted`. An import into another `--project` does not know about it and saves the thread. The same is true for a later file that lacks the first messages of the thread when the others name only the one before.
 
 ### From an IMAP mailbox
 

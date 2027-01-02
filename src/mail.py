@@ -665,8 +665,8 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         entries, held = ChainMap(changed, snapshot.entries), holders(snapshot.entries, project)
         nonlocal lost
         if lost is None:
-            lost = set() if include_deleted else store.gone(snapshot, [
-                note_key(i) for n in notes if note_key(home(entries, held, n["ids"], n["blocks"])) not in entries for i in n["ids"]])
+            # A thread with nothing new brings nothing back, so it needs no question.
+            lost = set() if include_deleted else store.gone(snapshot, [note_key(i) for n in notes if not n["blocks"].keys() <= held.keys() for i in n["ids"]])
         for note in notes[len(done):]:
             id = home(entries, held, note["ids"], note["blocks"])
             key = note_key(id)
@@ -677,8 +677,12 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
                 continue
             # What another note holds stays there.
             text = joined(dict(note, blocks={k: b for k, b in note["blocks"].items() if not set(held.get(k, ())) - {id}}), row["text"] if row else "")
-            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=id, scope="import", text=text)], changed,
-                                    gone={key} if any(note_key(i) in lost for i in note["ids"]) else ())
+            deleted = any(note_key(i) in lost for i in note["ids"])
+            if deleted and row and not row.get("deleted_at") and text != row["text"]:
+                # Nobody can tell which messages the deleted note had, so the note that is left takes none of them.
+                counts, new = dict(deleted=1), {}
+            else:
+                counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=id, scope="import", text=text)], changed, gone={key} if deleted else ())
             if key in new and not row:
                 # The date of the mail, as an imported file keeps its own. A date in the future is wrong.
                 new[key]["created_at"] = min(note["last"] or datetime.now(timezone.utc), datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
