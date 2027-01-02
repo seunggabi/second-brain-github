@@ -324,12 +324,14 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "mail", "mailbox", "notion", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "mail", "notion", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
              # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
-             "phone_form", "phone_import"}
+             "phone_form", "phone_import",
+             # test_mailbox.CommandTest.test_orders_to_an_ai_wait_for_review answers its question.
+             "mailbox"}
 
     def __init__(self, case, k):
         file, events = case.home / "out", case.home / "empty.ics"
