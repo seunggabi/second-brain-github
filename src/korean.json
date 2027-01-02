@@ -1672,6 +1672,10 @@
   "This project has no such note.": "이 프로젝트에는 그런 메모가 없습니다.",
   "Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.": "--repo OWNER/NAME으로 저장소를, --pull로 풀 리퀘스트를 두 개 이상 지정해 주세요.",
   "Only the first 100 threads were read.": "처음 100개의 스레드만 읽었습니다.",
+  "Only you can choose this, on the command line of your own computer.": "이 선택은 본인 컴퓨터의 명령줄에서 직접 해야 합니다.",
+  "The file suggest.json of your settings cannot be read, so nothing was done.": "설정의 suggest.json 파일을 읽을 수 없어 아무것도 하지 않았습니다.",
+  "Use --on or --off, not both.": "--on과 --off 중 하나만 사용하세요.",
+  "This choice does not fit the report. See cli.py report --help.": "이 보고서에는 맞지 않는 선택입니다. cli.py report --help를 확인하세요.",
   "Name the project.": "프로젝트 이름을 적어 주세요."
  }
 }

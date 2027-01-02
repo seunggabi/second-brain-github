@@ -1672,6 +1672,10 @@
   "This project has no such note.": "Este proyecto no tiene esa nota.",
   "Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.": "Indica el repositorio con --repo OWNER/NAME y al menos dos pull requests con --pull.",
   "Only the first 100 threads were read.": "Solo se leyeron los primeros 100 hilos.",
+  "Only you can choose this, on the command line of your own computer.": "Solo tú puedes elegir esto, en la línea de comandos de tu propio equipo.",
+  "The file suggest.json of your settings cannot be read, so nothing was done.": "No se puede leer el archivo suggest.json de tus ajustes, así que no se hizo nada.",
+  "Use --on or --off, not both.": "Usa --on o --off, no ambos.",
+  "This choice does not fit the report. See cli.py report --help.": "Esta elección no corresponde al informe. Consulta cli.py report --help.",
   "Name the project.": "Escribe el nombre del proyecto."
  }
 }

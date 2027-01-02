@@ -868,7 +868,10 @@ def search(records, query, project, mode, drop_weak=False, explain=False):
 def save_memory(text: str, project: str = "default") -> dict:
     """Save a memory at the user's request. Secrets are rejected."""
     # The result has no place for a hold, so orders are refused and notes of a burst are only listed.
-    return outbox.save(*clean(text, project), dict(checked=True, burst="list"))
+    import suggest
+
+    text, project = clean(text, project)
+    return suggest.hinted(outbox.save(text, project, dict(checked=True, burst="list")), text, project)
 
 
 def save_approved(text, project, **fields):
@@ -1062,7 +1065,9 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
     sure = dates.certain(text, today()) if offer else None
-    return outbox.save(text, project, way, when_kind=when_kind, offer=offer, sure=sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    import suggest
+
+    return suggest.hinted(outbox.save(text, project, way, when_kind=when_kind, offer=offer, sure=sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end), text, project)
 
 
 @server.tool()
@@ -2132,7 +2137,10 @@ def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "
 @server.tool()
 def move_task(id: str, state: Literal["todo", "in_progress", "in_review", "blocked", "done"]) -> dict:
     """Move a memory to a task board column."""
-    return edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
+    import suggest
+
+    moved = edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
+    return suggest.task_warnings(moved, id) if state == "in_progress" else moved
 
 
 @server.tool()

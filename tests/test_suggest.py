@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import os
+import tempfile
 import shlex
 import unittest
 from unittest.mock import patch
@@ -10,6 +12,7 @@ import cli
 import digest
 import reports
 import store
+import suggest
 from tests.test_brain import RepositoryTest
 
 BASE, HEAD, COMMIT = "a" * 40, "b" * 40, "c" * 40
@@ -236,6 +239,20 @@ class ReviewsTest(RepositoryTest):
         brain.save_memory(command.text, command.project)
         self.assertEqual((self.found()["items"][0]["saved"], "next" in self.found()["items"][0]), (True, False))
 
+    def test_a_discarded_item_does_not_come_back(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = patch.dict(os.environ, HOME=folder.name)
+        home.start()
+        self.addCleanup(home.stop)
+        command = parsed(self.found()["items"][0]["discard"])
+        reports.run("reviews", command.project, discard=command.discard)
+        self.assertEqual(self.found()["items"], [])
+        self.assertNotIn("test for this branch", suggest.state_file().read_text("utf-8"))
+        self.assertNotIn("github.com", suggest.state_file().read_text("utf-8"))
+        reports.run("reviews", "p", forget=True)
+        self.assertEqual(len(self.found()["items"]), 1)
+
     def test_contrary_orders_and_a_pull_request_that_is_gone(self):
         self.threads[2][0] = ("Please do not add a test for this branch", self.url(2, 4), False)
         self.assertIn("contrary", self.found()["items"][0])
@@ -246,6 +263,56 @@ class ReviewsTest(RepositoryTest):
         self.assertNotIn("next", found["items"][0])
         self.threads[2] = None
         self.assertEqual((self.found()["items"], len(self.found()["unread"])), ([], 1))
+
+
+class ChoicesTest(RepositoryTest):
+    SYMPTOM = "Symptom: database connection refused by server"
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = patch.dict(os.environ, HOME=folder.name)
+        home.start()
+        self.addCleanup(home.stop)
+        self.addCleanup(suggest.SHOWN.clear)
+        self.key = brain.save_memory(f"{self.SYMPTOM}\nSystem: Linux\nFixed: raise the limit\nAction: database migration\n"
+                                     "Prevent: back up first", "p")["id"]
+        brain.set_status(self.key, "canonical")
+
+    def test_hints_after_a_save_only_when_turned_on(self):
+        self.assertEqual(set(brain.save_memory(self.SYMPTOM + " again", "p")), {"id", "created"})
+        reports.run("fixes", on=True)
+        found = brain.save_memory(self.SYMPTOM + " today", "p")
+        self.assertEqual([(x["id"], x["revision"], x["fixed"]) for x in found["recorded_fixes"]], [(self.key, 2, "raise the limit")])
+        self.assertIn("Ask", found["ask"])
+        self.assertNotIn("recorded_fixes", brain.save_memory(self.SYMPTOM + " here\nSystem: Windows", "p"))
+        self.assertNotIn("recorded_fixes", brain.save_memory(self.SYMPTOM + " elsewhere", "q"))
+        self.assertIn("recorded_fixes", brain.remember(self.SYMPTOM + " once more", "p"))
+        self.assertEqual(suggest.state_file().stat().st_mode & 0o777, 0o600)
+        suggest.state_file().write_text("{", "utf-8")
+        self.assertEqual(set(brain.save_memory(self.SYMPTOM + " broken file", "p")), {"id", "created"})
+        with self.assertRaises(ValueError):
+            reports.run("fixes", on=True)
+
+    def test_warning_when_a_task_is_taken(self):
+        first, second = (brain.remember(f"Run the database migration {n}", "p", task=True)["id"] for n in (1, 2))
+        self.assertNotIn("warnings", brain.move_task(first, "in_progress"))
+        reports.run("preflight", "p", on=True)
+        found = brain.move_task(first, "in_progress")["warnings"]
+        self.assertEqual([(x["id"], x["prevent"]) for x in found], [(self.key, ["back up first"])])
+        self.assertEqual(parsed(found[0]["dismiss"]).dismiss, self.key)
+        self.assertNotIn("warnings", brain.move_task(first, "in_progress"))
+        reports.run("preflight", task=second, dismiss=self.key)
+        suggest.SHOWN.clear()
+        self.assertNotIn("warnings", brain.move_task(second, "in_progress"))
+        self.assertIn("warnings", brain.move_task(first, "in_progress"))
+
+    def test_a_client_cannot_choose(self):
+        by_client(self)
+        for choice in (dict(kind="fixes", on=True), dict(kind="preflight", project="p", on=True)):
+            with self.assertRaises(ValueError):
+                reports.run(**choice)
 
 
 if __name__ == "__main__":
