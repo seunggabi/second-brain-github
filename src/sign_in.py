@@ -7,6 +7,11 @@ import hashlib
 import json
 import secrets
 import time
+from urllib.parse import urlsplit
+
+from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizeError, RefreshToken, RegistrationError,
+                                      TokenError)
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 import excluded
 import store
@@ -202,3 +207,89 @@ class Sessions:
         """End everything, also when the file cannot be read."""
         with store.locked(self.path):
             excluded.replace(self.path, json.dumps(dict(clients={}, waiting={}, sessions={}, wrong=[])), follow=False)
+
+
+def safe_redirect(address):
+    """Accept https, or http to the computer of the client itself, which never leaves that computer."""
+    parts = urlsplit(address)
+    return len(address) <= 500 and "@" not in parts.netloc and not parts.fragment and bool(parts.hostname) and (
+        parts.scheme == "https" or parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1"))
+
+
+class Provider:
+    """Answer the questions of mcp.server.auth from the sessions file. address is https://host without a path."""
+
+    def __init__(self, sessions, address):
+        self.sessions, self.address = sessions, address
+
+    def ours(self, resource):
+        return resource in (self.address, self.address + "/", self.address + "/mcp")
+
+    async def get_client(self, client_id):
+        row = self.sessions.read()["clients"].get(client_id)
+        # Registering gives nothing yet, so a client may ask for each scope. The owner decides on every request.
+        return row and OAuthClientInformationFull(client_id=client_id, redirect_uris=row["redirects"], client_name=row["name"],
+                                                  token_endpoint_auth_method="none", scope=" ".join(SCOPES))
+
+    async def register_client(self, client):
+        redirects = [str(u) for u in client.redirect_uris or ()]
+        if not 1 <= len(redirects) <= 5 or not all(map(safe_redirect, redirects)):
+            raise RegistrationError("invalid_redirect_uri", "Use 1 to 5 redirect addresses with https, or http on localhost.")
+        try:
+            self.sessions.add_client(client.client_id, client.client_name, redirects)
+        except ValueError as error:
+            raise RegistrationError("invalid_client_metadata", str(error)) from None
+        # Every client is public and proves itself with PKCE, so there is no client secret to keep. The answer says so.
+        client.token_endpoint_auth_method, client.client_secret, client.client_secret_expires_at = "none", None, None
+
+    async def authorize(self, client, params):
+        if not self.ours(params.resource):
+            raise AuthorizeError("invalid_request", f"Send resource={self.address}/mcp.")
+        if len(params.code_challenge) != 43 or len(params.state or "") > 2000:
+            raise AuthorizeError("invalid_request", "Send an S256 code_challenge, and a state of at most 2000 characters.")
+        # Every writing tool answers with notes, so writing without reading would be a promise that is not kept.
+        scopes = list(SCOPES) if "write" in (params.scopes or ()) else ["read"]
+        try:
+            page = self.sessions.ask(client.client_id, scopes, redirect=str(params.redirect_uri), state=params.state,
+                                     explicit=params.redirect_uri_provided_explicitly, challenge=params.code_challenge,
+                                     resource=self.address)
+        except ValueError as error:
+            raise AuthorizeError("temporarily_unavailable", str(error)) from None
+        return f"{self.address}/authorize/wait?request={page}"
+
+    async def load_authorization_code(self, client, code):
+        row = self.sessions.by_code(client.client_id, code)
+        return row and AuthorizationCode(code=code, scopes=row["scopes"], expires_at=row["until"], client_id=row["client"],
+                                         code_challenge=row["challenge"], redirect_uri=row["redirect"],
+                                         redirect_uri_provided_explicitly=row["explicit"], resource=row["resource"])
+
+    async def exchange_authorization_code(self, client, code):
+        try:
+            return self.tokens(self.sessions.open(client.client_id, code.code), code.scopes)
+        except ValueError as error:
+            raise TokenError("invalid_grant", str(error)) from None
+
+    async def load_refresh_token(self, client, token):
+        found = self.sessions.by_refresh(client.client_id, token)
+        return RefreshToken(token=token, client_id=client.client_id, scopes=found[1]["scopes"],
+                            expires_at=found[1]["refresh_until"]) if found and found[1]["resource"] == self.address else None
+
+    async def exchange_refresh_token(self, client, token, scopes):
+        try:
+            return self.tokens(self.sessions.rotate(client.client_id, token.token, scopes), scopes)
+        except ValueError as error:
+            raise TokenError("invalid_grant", str(error)) from None
+
+    def tokens(self, pair, scopes):
+        return OAuthToken(access_token=pair[0], expires_in=ACCESS_SECONDS, scope=" ".join(scopes), refresh_token=pair[1])
+
+    async def load_access_token(self, token):
+        found = self.sessions.by_access(token)
+        return AccessToken(token=token, client_id=found[1]["client"], scopes=found[1]["access_scopes"], subject=found[0],
+                           expires_at=found[1]["access_until"], resource=found[1]["resource"]) if (
+            found and found[1]["resource"] == self.address) else None
+
+    async def revoke_token(self, token):
+        found = self.sessions.by_access(token.token) or self.sessions.by_refresh(token.client_id, token.token)
+        if found:
+            self.sessions.revoke(found[0])
