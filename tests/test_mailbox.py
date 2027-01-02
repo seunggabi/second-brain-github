@@ -116,8 +116,9 @@ class FetchTest(MailboxCase):
         self.assertEqual(self.fetch(server), dict(found=3, fetched=3, too_large=0, unreadable=0, over_the_limit=0))
         self.assertEqual(sorted(p.name for p in self.copies.iterdir()), ["7.eml", "8.eml", "9.eml"])
         # One day more on each side, for the clock of the server.
-        self.assertEqual([n for n in server.lines if not n.startswith("LOGIN")], [
-            "CAPABILITY", 'EXAMINE "INBOX"', "UID SEARCH SINCE 28-Feb-2026 BEFORE 05-Mar-2026",
+        # Python 3.14 asks for the capabilities again after the sign-in.
+        self.assertEqual([n for n in server.lines if not n.startswith(("LOGIN", "CAPABILITY"))], [
+            'EXAMINE "INBOX"', "UID SEARCH SINCE 28-Feb-2026 BEFORE 05-Mar-2026",
             *(f"UID FETCH {n} {part}" for n in (9, 8, 7) for part in ("(RFC822.SIZE)", "(BODY.PEEK[])")), "LOGOUT"])
 
     def test_the_newest_come_first(self):
@@ -125,7 +126,7 @@ class FetchTest(MailboxCase):
         counts = self.fetch(server, limit=2, until="")
         self.assertEqual((counts["fetched"], counts["over_the_limit"]), (2, 3))
         self.assertEqual(sorted(p.name for p in self.copies.iterdir()), ["4.eml", "5.eml"])
-        self.assertEqual(server.lines[3], "UID SEARCH SINCE 28-Feb-2026")
+        self.assertIn("UID SEARCH SINCE 28-Feb-2026", server.lines)
 
     def test_wrong_password(self):
         server = self.server({1: message("<1@x>")})
@@ -185,7 +186,7 @@ class FetchTest(MailboxCase):
             with self.subTest(name):
                 server = self.server({})
                 self.fetch(server, name=name)
-                self.assertEqual(server.lines[2], f"EXAMINE {sent}")
+                self.assertIn(f"EXAMINE {sent}", server.lines)
         for name in ("INBOX\r\nA1 DELETE INBOX", "a\0b", "", "\udcff"):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "mailbox"):
                 self.fetch(server := self.server({}), name=name)
