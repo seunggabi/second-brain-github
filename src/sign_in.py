@@ -12,8 +12,9 @@ import sys
 import time
 from collections import Counter
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizeError, RefreshToken, RegistrationError,
                                       TokenError, construct_redirect_uri)
@@ -40,6 +41,9 @@ NEEDS = {name: scope for scope, names in dict(
         resolve_decision
         /capture /append /update /status /forget /undo /link /unlink /loops/resolve /loops/move""").items()
     for name in names.split()}
+# What is open without a session. Everything else is closed, also an address that somebody adds and names nowhere.
+OPEN = ("/register", "/authorize", "/authorize/wait", "/token", "/revoke", "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-protected-resource/mcp")
 # Closed on purpose, because an instruction reaches every other AI at once. store.admit() keeps the other tools from it.
 CLOSED = ("add_standing_instruction", "set_standing_instruction")
 WAIT_SECONDS, CODE_SECONDS, ACCESS_SECONDS = 600, 300, 3600
@@ -49,11 +53,16 @@ CLIENT_SECONDS = 24 * 3600
 CLIENTS, WAITING, SESSIONS, WRONG_TRIES = 200, 150, 50, 5
 # Requests in one minute, for everybody together. Each address has its own count, so a flood of one leaves the others open.
 # At 10 a minute neither the clients nor the waiting requests above can be filled before the old ones end.
-PER_MINUTE = {"/register": 10, "/authorize": 10, "/token": 60, "/revoke": 60}
+PER_MINUTE = {"/register": 10, "/authorize": 10, "/token": 60, "/revoke": 60, "wrong token": 60}
 OTHERS_PER_MINUTE, SESSION_PER_MINUTE = 300, 120
 OPEN_BODY_LIMIT = 64 * 1024
 # Letters that nobody confuses, and no vowels, so that no words appear.
 LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
+
+
+# What a row of the file has at least. One without is damaged.
+NEEDED = dict(clients={"name", "redirects", "created"}, waiting={"client", "name", "scopes", "page", "until", "answer"}, sessions={
+    "client", "name", "scopes", "resource", "family", "code", "created", "used", "access", "access_until", "access_scopes", "refresh", "refresh_until"})
 
 
 def hashed(value):
@@ -76,16 +85,22 @@ class Sessions:
 
     def __init__(self, path, now=time.time):
         self.path, self.now = path, now
+        self.seen, self.known = None, {}
 
     def read(self):
         try:
             state = json.loads(self.path.read_text())
-            if not all(isinstance(state[k], dict) for k in ("clients", "waiting", "sessions")):
+            if not all(NEEDED[part] <= set(row) for part in NEEDED for row in state[part].values()):
                 raise ValueError
+            return self.current(state)
         except FileNotFoundError:
             return dict(clients={}, waiting={}, sessions={}, wrong=[])
-        except (ValueError, KeyError, TypeError):
-            raise ValueError("The file with the remote sessions cannot be read. Run: remote revoke --all") from None
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            raise ValueError("The file with the remote sessions is damaged, so nobody can connect from another computer. To repair it, "
+                             "run: remote revoke --all. Every program then has to connect again.") from None
+
+    def current(self, state):
+        """Drop what has ended."""
         now = self.now()
         state["waiting"] = {k: w for k, w in state["waiting"].items() if w["until"] > now}
         state["sessions"] = {k: s for k, s in state["sessions"].items() if s["refresh_until"] > now}
@@ -215,16 +230,21 @@ class Sessions:
             return self.fresh(session, token.partition(".")[0], scopes)
 
     def by_access(self, token):
-        digest = hashed(token)
-        for key, session in self.read()["sessions"].items():
-            if session["access"] == digest and session["access_until"] > self.now():
-                return key, session
-        return None
+        # Each write makes a new file, so a guessed token costs no second reading and a revocation still counts at once.
+        try:
+            stat = self.path.stat()
+        except FileNotFoundError:
+            return None
+        seen = stat.st_ino, stat.st_mtime_ns, stat.st_size
+        if seen != self.seen:
+            self.known = {s["access"]: (key, s) for key, s in self.read()["sessions"].items()}
+            self.seen = seen
+        found = self.known.get(hashed(token))
+        return found if found and found[1]["access_until"] > self.now() else None
 
-    def touch(self, key):
+    def touch(self, key, session):
         """Note that a session was used, at most once a minute, so that a read does not become a write each time."""
-        session = self.read()["sessions"].get(key)
-        if session and session["used"] + 60 <= self.now():
+        if session["used"] + 60 <= self.now():
             with self.change() as state:
                 if key in state["sessions"]:
                     state["sessions"][key]["used"] = self.now()
@@ -251,6 +271,8 @@ def public_address(url):
     found = re.fullmatch(r"https://([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(:[1-9][0-9]{0,4})?/?", url.lower())
     if not found:
         raise ValueError("--public-url needs an address like https://memory.example.org, without a path or a user name.")
+    if int((found[2] or ":443")[1:]) > 65535:
+        raise ValueError("The port in --public-url must be at most 65535.")
     return f"https://{found[1]}{'' if found[2] in (None, ':443') else found[2]}"
 
 
@@ -356,6 +378,12 @@ def allowed(scopes):
     return " and ".join(ALLOWS[s] for s in scopes)
 
 
+def ago(waiting, now):
+    """Say when a request that has no answer yet was made."""
+    seconds = max(0, int(now - waiting["until"] + WAIT_SECONDS))
+    return f"{seconds // 60} minutes ago" if seconds >= 120 else f"{seconds} seconds ago"
+
+
 def command(action, target="", every=False):
     """Run cli.py remote on the computer of the owner."""
     sessions = Sessions(state_path())
@@ -376,9 +404,10 @@ def command(action, target="", every=False):
     if not sys.stdin.isatty():
         raise ValueError("Approve at a terminal, because you have to read what you allow.")
     code, asked = sessions.find(target)
-    print(f"A program that calls itself: {asked['name']}\nIt chose this name itself. The access goes to: {urlsplit(asked['redirect']).netloc}\n"
-          f"It wants to {allowed(asked['scopes'])}.\nAnswer y only if you started this yourself a moment ago.", file=sys.stderr)
-    yes = input("Allow it? [y/N] ").strip().lower() == "y"
+    print(f"A program that calls itself: {asked['name']}\nAddress that it gave: {urlsplit(asked['redirect']).netloc}\n"
+          f"Both come from the other side and prove nothing.\nIt wants to {allowed(asked['scopes'])}.\nAsked {ago(asked, sessions.now())}.\n"
+          "Whoever opened the page with this code gets the access. A code that somebody sent you is an attack.", file=sys.stderr)
+    yes = input("Do you see this code on your own screen, in a page that you opened yourself just now? [y/N] ").strip().lower() == "y"
     sessions.decide(code, yes)
     return dict(allowed=yes, label=asked["name"], scopes=asked["scopes"])
 
@@ -388,8 +417,9 @@ PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewp
 ALLOWS = dict(read="read all your notes", write="add, change and delete notes")
 
 
-def page(title, body, refresh=False, status=200):
-    return HTMLResponse(PAGE.format(title=title, body=body, refresh='<meta http-equiv="refresh" content="3">' if refresh else ""), status, {
+def page(title, body, refresh=0, status=200):
+    """refresh: after how many seconds the page loads again by itself."""
+    return HTMLResponse(PAGE.format(title=title, body=body, refresh=f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""), status, {
         "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"})
 
@@ -410,11 +440,24 @@ def routes(provider):
             return RedirectResponse(construct_redirect_uri(found["redirect"], **given, state=found["state"]), 302,
                                     {"Referrer-Policy": "no-referrer"})
         return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed(found['scopes'])}. "
-                    f"It chose this name itself. The access goes to <b>{html.escape(urlsplit(found['redirect']).netloc)}</b>.</p><p>If you started this, type on the computer that runs the server:</p>"
+                    f"The name and the address <b>{html.escape(urlsplit(found['redirect']).netloc)}</b> come from the other side and prove nothing. "
+                    f"Asked {ago(found, provider.sessions.now())}.</p><p><b>Whoever opened this page gets the access.</b> Approve only if you opened it "
+                    "yourself just now. A code that somebody sends you is an attack.</p><p>Then type on the computer that runs the server:</p>"
                     f"<pre>uv run --no-dev python src/cli.py remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
-                    "<p>Never approve a code that somebody sent you. This page goes on by itself.</p>", refresh=True)
+                    "<p>This page goes on by itself.</p>", refresh=3)
+
+    async def authorize(request):
+        """Show an error here while the owner has approved nothing of this client. Anybody can register an address to be sent to."""
+        answer = await AuthorizationHandler(provider).handle(request)
+        where, given = answer.headers.get("location", ""), request.query_params if request.method == "GET" else await request.form()
+        known = any(s["client"] == given.get("client_id") for s in provider.sessions.read()["sessions"].values())
+        if not where or known or where.startswith(f"{provider.address}/authorize/wait?"):
+            return answer
+        said = parse_qs(urlsplit(where).query).get("error_description", ["The request is not valid."])[-1]
+        return page("The program asked in a wrong way", f"<p>{html.escape(shown(said, 500))}</p>", status=400)
 
     made = create_auth_routes(provider, issuer, None, options, revocation)
     return [Route("/.well-known/oauth-authorization-server", MetadataHandler(metadata).handle, methods=["GET"]),
-            *(r for r in made if r.path in PER_MINUTE), Route("/authorize/wait", wait, methods=["GET"]),
+            *(r for r in made if r.path in ("/register", "/token", "/revoke")),
+            Route("/authorize", authorize, methods=["GET", "POST"]), Route("/authorize/wait", wait, methods=["GET"]),
             *create_protected_resource_routes(AnyHttpUrl(provider.address + "/mcp"), [issuer], ["read"])]

@@ -113,8 +113,13 @@ class SessionsTest(unittest.TestCase):
 
     def test_a_broken_file_opens_nothing_and_can_be_cleared(self):
         _, access, _ = self.connect()
-        self.path.write_text("{")
-        self.assertRaises(ValueError, self.sessions.by_access, access)
+        whole = json.loads(self.path.read_text())
+        half = {k: v for k, v in whole.items() if k != "sessions"}
+        row = dict(whole, sessions={k: {n: v for n, v in s.items() if n != "refresh"} for k, s in whole["sessions"].items()})
+        for damaged in ("{", "[]", "null", "{}", json.dumps(half), json.dumps({k: v for k, v in whole.items() if k != "wrong"}), json.dumps(row)):
+            with self.subTest(damaged[:40]):
+                self.path.write_text(damaged)
+                self.assertRaisesRegex(ValueError, "damaged.*revoke --all", self.sessions.by_access, access)
         self.sessions.revoke_all()
         self.assertIsNone(self.sessions.by_access(access))
 
@@ -140,6 +145,8 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("Evil [2J <b>", shown)
         self.assertIn("client.example", shown)
+        self.assertIn("Whoever opened the page with this code gets the access", shown)
+        self.assertIn("seconds ago", shown)
         access, refresh = self.sessions.open("two", self.sessions.page(page)["secret"])
         rows = json.loads(self.run_command("sessions")[1])["sessions"]
         self.assertEqual(set(rows[0]), {"id", "label", "scopes", "created", "last_used", "address"})

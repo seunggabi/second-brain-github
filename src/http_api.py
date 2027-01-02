@@ -128,6 +128,8 @@ class Gate:
                 refused = 413, "The request is too large.", "too_large"
         refused = refused or self.body_refusal(scope, body)
         if refused:
+            if isinstance(refused, Response):
+                return await refused(scope, receive, reply)
             headers = refused[3] if len(refused) > 3 else {"WWW-Authenticate": "Bearer"} if refused[0] == 401 else {}
             return await problem(request_id, *refused[:3], **headers)(scope, receive, reply)
         waiting = [dict(type="http.request", body=bytes(body), more_body=False)]
@@ -143,7 +145,7 @@ class RemoteGate(Gate):
     def __init__(self, app, provider):
         self.app, self.provider, self.limits = app, provider, sign_in.Limits(provider.sessions.now)
         self.address = provider.address.removeprefix("https://")
-        self.open = {route.path for route in app.routes} - set(sign_in.NEEDS)
+        self.open = sign_in.OPEN
 
     def challenge(self, error, scopes):
         where = f"{self.provider.address}/.well-known/oauth-protected-resource/mcp"
@@ -161,20 +163,32 @@ class RemoteGate(Gate):
         if headers.getlist("origin") not in ([], [self.provider.address]):
             return 403, "Requests from other web pages are not accepted.", "forbidden"
         busy = 429, "Too many requests. Try again in a minute.", "busy", {"Retry-After": "60"}
+        damaged = 503, "The sessions on the server cannot be read or written. Its owner has to look: remote sessions says what to do.", "busy"
         if path in self.open:
             name = path if path in sign_in.PER_MINUTE else ""
-            return busy if self.limits.full(name, sign_in.PER_MINUTE.get(name, sign_in.OTHERS_PER_MINUTE)) else None
+            full = self.limits.full(name, sign_in.PER_MINUTE.get(name, sign_in.OTHERS_PER_MINUTE))
+            if full and path == "/authorize/wait":
+                return sign_in.page("Too many requests arrive now", "<p>This page goes on by itself. Leave it open.</p>", refresh=20, status=429)
+            if full:
+                return busy
+            try:
+                self.provider.sessions.read()
+            except (ValueError, OSError):
+                return damaged
+            return None
         sent = headers.getlist("authorization")
         scheme, _, token = (sent[0] if len(sent) == 1 else "").partition(" ")
         try:
             found = self.provider.session(token) if scheme.lower() == "bearer" else None
+            if not found and token and self.limits.full("wrong token", sign_in.PER_MINUTE["wrong token"]):
+                return busy
             if not found:
                 return 401, "Sign in first.", "unauthorized", self.challenge('error="invalid_token", ' if token else "", "read")
             if self.limits.full("session " + found[0], sign_in.SESSION_PER_MINUTE):
                 return busy
-            self.provider.sessions.touch(found[0])
+            self.provider.sessions.touch(*found)
         except (ValueError, OSError):
-            return 503, "The sessions on the server cannot be read or written. Its owner has to look.", "busy"
+            return damaged
         scope["state"]["session"] = found[0]
         GRANTED.set(frozenset(found[1]["access_scopes"]))
         store.REMOTE.set((found[0], found[1]["name"]))
@@ -512,6 +526,9 @@ def main(argv=None):
             provider.sessions.read()
         # Taking the port first means the token file always belongs to the server that answers on it.
         listener = socket.create_server((HOST, port))
+        if provider and provider.address in (f"https://{HOST}:{listener.getsockname()[1]}", f"https://localhost:{listener.getsockname()[1]}"):
+            listener.close()
+            raise ValueError("--public-url is the local address of this server. Give the address of your HTTPS proxy.")
         port, token = listener.getsockname()[1], secrets.token_urlsafe(32)
         path = write_token(token, port)
     except (ValueError, OSError, OverflowError) as error:

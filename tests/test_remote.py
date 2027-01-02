@@ -4,6 +4,7 @@ import base64
 import contextlib
 import functools
 import hashlib
+import io
 import json
 import os
 import re
@@ -200,6 +201,47 @@ class OriginTest(RemoteTest):
 
 
 class AttackTest(RemoteTest):
+    def stays(self, answer):
+        """An error of a client that nobody approved is shown here, and the browser goes nowhere."""
+        self.assertEqual((answer.status_code, answer.headers.get("location")), (400, None))
+        self.assertIn("asked in a wrong way", answer.text)
+
+    def test_an_error_sends_the_browser_only_to_a_client_that_was_approved(self):
+        self.stays(self.authorize(self.register(), scope="admin"))
+        self.assertIn("error=invalid_scope", self.authorize(self.connect()[0], scope="admin").headers["location"])
+
+    def test_the_page_says_who_gets_the_access(self):
+        wait = self.authorize(self.register(client_name="Claude", redirect="https://claude.ai/back"), redirect_uri="https://claude.ai/back")
+        self.clock += 185
+        text = self.web.get(wait.headers["location"].removeprefix(f"https://{HOST}")).text
+        for words in ("Whoever opened this page gets the access", "prove nothing", "3 minutes ago", "is an attack"):
+            self.assertIn(words, text)
+        self.assertNotIn("access goes to", text)
+
+    def test_only_named_addresses_are_open(self):
+        gate = self.web.app.remote
+        self.assertEqual({r.path for r in gate.app.routes}, {*sign_in.OPEN, *(p for p in sign_in.NEEDS if p.startswith("/"))})
+        self.assertFalse(set(sign_in.OPEN) & set(sign_in.NEEDS))
+        gate.app.router.routes.append(http_api.plain_route("/forgotten", lambda: dict(secret=1)))
+        self.assertEqual(self.web.get("/forgotten").status_code, 401)
+        self.assertEqual(self.get("/forgotten", self.connect("write")[1]["access_token"]).status_code, 404)
+
+    def test_guessed_tokens_are_limited_and_cost_no_reading(self):
+        token = self.connect()[1]["access_token"]
+        self.get("/health", token)
+        with unittest.mock.patch.object(self.sessions, "read", side_effect=AssertionError("read again")):
+            codes = [self.get("/health", f"guess{n}").status_code for n in range(sign_in.PER_MINUTE["wrong token"] + 1)]
+            self.assertEqual((codes[-2], codes[-1]), (401, 429))
+            self.assertEqual(self.get("/health", token).status_code, 200)
+
+    def test_a_waiting_page_goes_on_after_a_flood(self):
+        wait = self.authorize(self.register()).headers["location"].removeprefix(f"https://{HOST}")
+        answers = [self.web.get(wait) for _ in range(sign_in.OTHERS_PER_MINUTE + 1)]
+        self.assertEqual(answers[-1].status_code, 429)
+        self.assertIn('http-equiv="refresh"', answers[-1].text)
+        self.clock += 60
+        self.assertEqual(self.web.get(wait).status_code, 200)
+
     def test_other_hosts_and_origins_are_refused(self):
         _, tokens = self.connect()
         token = tokens["access_token"]
@@ -234,7 +276,7 @@ class AttackTest(RemoteTest):
         for wrong in (dict(code_challenge=None), dict(code_challenge_method="plain"), dict(code_challenge_method=None, code_challenge=VERIFIER),
                       dict(code_challenge="short")):
             with self.subTest(wrong):
-                self.assertIn("error=invalid_request", self.authorize(client, **wrong).headers["location"])
+                self.stays(self.authorize(client, **wrong))
         code = self.code(client)
         self.exchange(client, code, 400, code_verifier="w" * 64)
         self.token(client, 400, grant_type="authorization_code", code=code, redirect_uri=BACK)
@@ -274,7 +316,7 @@ class AttackTest(RemoteTest):
     def test_another_audience(self):
         client = self.register()
         for wrong in ("https://other.example/mcp", None, f"https://{HOST}.evil.example/mcp"):
-            self.assertIn("error=invalid_request", self.authorize(client, resource=wrong).headers["location"])
+            self.stays(self.authorize(client, resource=wrong))
         code = self.code(client)
         self.exchange(client, code, 400, resource="https://other.example/mcp")
         self.assertEqual(self.web.post("/token", files=dict(resource=(None, "https://other.example/mcp"))).status_code, 415)
@@ -336,14 +378,26 @@ class AttackTest(RemoteTest):
         _, tokens = self.connect()
         self.sessions.path.write_text("{")
         self.assertEqual(self.get("/list", tokens["access_token"]).status_code, 503)
+        self.assertEqual(self.web.post("/token", data=dict(client_id="x")).status_code, 503)
 
 
 class AddressTest(unittest.TestCase):
+    def test_the_local_address_is_no_public_one(self):
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        for name in ("127.0.0.1", "localhost"):
+            said = io.StringIO()
+            with unittest.mock.patch.dict(os.environ, BRAIN_REPO="o/r"), contextlib.redirect_stderr(said), \
+                    unittest.mock.patch.object(http_api, "write_token", side_effect=AssertionError), \
+                    unittest.mock.patch.object(http_api.logging, "disable"):
+                self.assertEqual(http_api.main(["--port", str(port), "--public-url", f"https://{name}:{port}"]), 1)
+            self.assertIn("local address", said.getvalue())
+
     def test_only_a_plain_https_address(self):
         self.assertEqual(sign_in.public_address("https://Memory.example.org:443/"), f"https://{HOST}")
         self.assertEqual(sign_in.public_address("https://a.example:8443"), "https://a.example:8443")
         for wrong in ("http://a.example", "https://a.example/x", "https://u@a.example", "https://a.example?x", "https://", "a.example",
-                      "https://a.example\n", "https://a.example#x"):
+                      "https://a.example\n", "https://a.example#x", "https://a.example:65536"):
             with self.subTest(wrong):
                 self.assertRaises(ValueError, sign_in.public_address, wrong)
 
