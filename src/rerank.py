@@ -22,7 +22,7 @@ MODEL = "Xenova/bge-reranker-base"
 REVISION = "280bcc27a84e0b898c251e06fddb25171bd9b101"
 FILES = {"onnx/model_int8.onnx": "2059d8ef0b6e935b4845e11b38c9af9e9e2e7b91f69fc99efe03254e0a7da8d3",
          "tokenizer.json": "48564c5c7d3fa64d85d95e65414a542385f88b0f128fd8d4163fd7a57f2be05c"}
-FIRST, SECONDS, TOKENS, MEMORY = 20, 3, 512, 4 * 10**9
+FIRST, SECONDS, TOKENS, MEMORY = 20, 3, 512, 7 * 10**9
 SLOW = f"The second pass took more than {SECONDS} seconds, so the results are in the normal order."
 FAILED = "The second pass could not run ({}), so the results are in the normal order. Run cli.py model_rerank to see its state."
 
@@ -117,7 +117,7 @@ def ranked(query, rows):
 ABOUT = dict(
     what=f"A second model reads the first {FIRST} results of recall and puts them in a better order. It adds and removes none.",
     download="about 320 MB from Hugging Face and PyPI: the model (279 MB), its word list (17 MB) and ONNX Runtime (about 25 MB)",
-    memory="about 1.1 GB in each program that searches, while it runs",
+    memory="about 1 GB more in each program that searches, while it runs, beside about 2 GB for search by meaning",
     time=f"about 0.3 seconds more for each search with short notes on a busy Apple M1 Max, and more with long ones. After {SECONDS} seconds the normal order is used",
     private="Your notes and queries stay on this computer.",
     licences=f"{MODEL} at {REVISION[:7]}, a smaller copy of BAAI/bge-reranker-base (MIT). ONNX Runtime (MIT)")
@@ -158,7 +158,7 @@ def command(action, agree):
                                    "The next update or repair of the installation takes ONNX Runtime away.")
     if action == "on":
         if not enough_memory():
-            raise ValueError("This computer has less than 4 GB of memory. Nothing was turned on.")
+            raise ValueError("This computer has less than 8 GB of memory. Nothing was turned on.")
         if not agree(ABOUT, "Download this and turn it on?"):
             return dict(on=switch().is_file(), note="Nothing was changed.")
         if not importlib.util.find_spec("onnxruntime"):

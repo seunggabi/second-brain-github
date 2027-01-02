@@ -145,7 +145,7 @@ class RerankTest(RepositoryTest):
                 patch("importlib.util.find_spec", return_value=None):
             code, shown = self.command("on", answer="")
             self.assertEqual((code, packages.called, files.called, rerank.switch().exists()), (0, False, False, False))
-            for word in ("320 MB", "1.1 GB", "seconds", "MIT"):
+            for word in ("320 MB", "1 GB more", "seconds", "MIT"):
                 self.assertIn(word, shown)
             files.side_effect = ValueError("The downloaded model is not the expected one")
             self.assertEqual((self.command("on")[0], rerank.switch().exists()), (1, False))

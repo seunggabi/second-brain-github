@@ -807,8 +807,8 @@ The first command shows the state and the cost. `on` shows the cost, asks, and o
 | | |
 | --- | --- |
 | Download | about 320 MB |
-| Memory | about 1.1 GB in each program that searches, as long as it runs. Each AI client has its own |
-| Time for each search | 0.3 s (half of them) to 0.8 s (95% of them) with short notes on a busy Apple M1 Max. 20 long notes took 1.2 to 6.4 s there, so some of those searches reach the limit of 3 s |
+| Memory | about 1 GB more in each program that searches, as long as it runs, beside about 2 GB for the search by meaning. Each AI client has its own |
+| Time for each search | 0.2 to 0.3 s in the middle and 0.3 to 0.8 s for 95% of them, in two runs with short notes on a busy Apple M1 Max. 20 long notes took 1.2 to 6.4 s there, so some of those searches reach the limit of 3 s |
 
 | Recall in the first 5, on 310 made-up questions | Korean | English | Question and note in different languages |
 | --- | --- | --- | --- |
@@ -820,7 +820,7 @@ The first command shows the state and the cost. `on` shows the cost, asks, and o
 - Only `recall` uses it, and `settings --compare`, which shows what recall gives. A search for days, such as "last week", the lists of the dashboard, `find_memories` and the session hooks keep the normal order.
 - Your notes and queries stay on this computer.
 - `off` names the folder to delete, `~/.cache/second-brain-github/rerank`. `uninstall` removes it too. It counts for all profiles of this computer.
-- It does not work on Macs with an Intel processor, because ONNX Runtime has no package for them, and it needs 4 GB of memory.
+- It does not work on Macs with an Intel processor, because ONNX Runtime has no package for them, and it needs a computer with 8 GB of memory. Windows does not tell the program how much there is, so look yourself. In a clone, a later `uv sync` takes ONNX Runtime away: run `on` again.
 - **Licences:** the model is [BAAI/bge-reranker-base](https://huggingface.co/BAAI/bge-reranker-base) (MIT), in the 8-bit copy of [Xenova/bge-reranker-base](https://huggingface.co/Xenova/bge-reranker-base) at a fixed commit, checked by SHA-256. That copy names no licence of its own. ONNX Runtime is MIT, its packages flatbuffers and protobuf are Apache-2.0 and BSD-3-Clause.
 
 ## Compare search models
