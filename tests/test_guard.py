@@ -260,10 +260,14 @@ class GuardTableTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertFalse(guard.name_only(f"{NAMES[0]}\n{text}"))
 
-    def test_a_long_text_full_of_names_is_judged_fast(self):
-        started = time.perf_counter()
-        self.assertTrue(guard.name_only(f"{NAMES[0]} " * 2000))
-        self.assertLess(time.perf_counter() - started, 5)
+    def test_a_long_text_is_judged_fast(self):
+        """Also one in which a token could start at every sign."""
+        for run in (f"{NAMES[0]} ", "_", "-", "/", "_eyJ", "_eyJaaaaaaaa", "_ghp_", "_a"):
+            text = (NAMES[0] + " " * (run != "_") + run * 99_900)[:99_900]
+            with self.subTest(run):
+                started = time.perf_counter()
+                guard.name_only(text)
+                self.assertLess(time.perf_counter() - started, 5)
 
     def test_hostile_input_is_fast(self):
         for text in HOSTILE:

@@ -248,8 +248,12 @@ def random_tokens(text):
 
 # The same patterns, but a _ or - may stand before the start, as in my_ghp_. find takes that for a random token.
 _START = re.compile(r"\\b(?=\(\?:sk-|bearer|pwd|curl|\(\?:mysql)|\(\?<!\[\\w(/\+)?-\]\)")
-JOINED = {name: re.compile(p if name == RANDOM else _START.sub(lambda m: rf"(?<![a-zA-Z0-9{m[1] or ''}])", p), COMPILED[name].flags)
+# The length first, or each _ of a long run would read the whole run again.
+_WHOLE = r"(?=[A-Za-z0-9/+]{40}(?![\w/+=-]))"
+JOINED = {name: re.compile(p if name == RANDOM else _START.sub(lambda m: rf"(?<![a-zA-Z0-9{m[1] or ''}])" + _WHOLE * bool(m[1]), p), COMPILED[name].flags)
           for name, p in PATTERNS.items()}
+# For the same reason the first part of a JWT has an end here. In find only one can start in each run.
+JOINED["JWT"] = re.compile(JOINED["JWT"].pattern.replace("{8,}", "{8,2000}", 1), JOINED["JWT"].flags)
 # Signs that look like a dash and do not count as one in Unicode.
 DASHES = "\u02d7\u2043\u2212"
 
