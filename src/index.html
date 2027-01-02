@@ -2814,7 +2814,7 @@ async function pushes() {
   }
   box.replaceChildren(...[el('p', {}, found.on ? 'On in this browser.' : 'Off in this browser.'),
     found.others > 0 && el('p', {}, `On in other browsers: ${found.others}`),
-    found.failed && el('p', {}, 'No push service took the last message, so your system showed the notification.'),
+    found.failed && el('p', {}, found.failed === 'try' ? 'The push service did not take the last test.' : 'No push service took the last message, so your system showed the notification.'),
     el('div', {className:'row'}, found.on ? [button('Send a test', change(() => request('push_test', {endpoint:made.endpoint}), 'The push service took the test. The message should show in a moment.')),
       button('Turn off in this browser', change(() => pushOff(false), 'Off. Your system shows the notifications again, unless another browser is on.'))]
       : button('Turn on in this browser', change(pushOn, 'On. The next reminder comes as a message of this browser.')),

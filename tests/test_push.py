@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import io
 import json
@@ -61,7 +62,9 @@ class SealTest(unittest.TestCase):
         made, other = push.node(None)[1], push.node(None)[1]
         browsers = [dict(endpoint=f"https://push.example.net/{n}", **push_service.KEYS) for n in range(2)]
         sealed = push.node(None, key=made["key"], public=made["public"], browsers=browsers, text="due")[1]
-        self.assertNotEqual(sealed[0]["body"], sealed[1]["body"], "each message has its own key and salt")
+        first, second = (base64.urlsafe_b64decode(m["body"] + "==") for m in sealed)
+        self.assertNotEqual(first[:16], second[:16], "each message has its own salt")
+        self.assertNotEqual(first[21:86], second[21:86], "each message has its own key")
         found = push_service.opened(**sealed[0])
         self.assertEqual((found["text"], found["signed"], found["key"], found["head"]), ("due", True, made["public"], dict(typ="JWT", alg="ES256")))
         self.assertEqual(found["claims"]["aud"], "https://push.example.net")
@@ -126,7 +129,7 @@ class ReminderTest(PushCase):
                 self.assertTrue(reminders.remind())
                 self.assertEqual(reminders.remind(), 0)
                 self.assertEqual((self.shown.call_count, len(self.service.got)), (1, 1), "a redirect is not followed")
-                self.assertTrue(push.page("https://push.example.net/one")["failed"])
+                self.assertTrue(push.page("https://push.example.net/one")["failed"] == "due")
 
     def test_a_browser_that_is_gone_is_removed(self):
         for answer in (404, 410):
@@ -164,6 +167,20 @@ class ReminderTest(PushCase):
             reminders.remind()
         self.shown.assert_called_once()
         self.assertEqual(reminders.remind(), 0)
+
+    def test_another_program_at_the_remembered_path(self):
+        self.turn_on()
+        for answer in ("null", "{}", "[1]", "[]", '[{"body": 1, "authorization": "a"}]', "no json"):
+            with self.subTest(answer):
+                self.shown.reset_mock()
+                self.due(f"note {answer}")
+                with patch.object(push.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, answer.encode())):
+                    reminders.remind()
+                    with self.assertRaisesRegex(ValueError, "Node.js"):
+                        push.node(None)
+                self.shown.assert_called_once()
+                self.assertEqual(reminders.remind(), 0)
+        self.assertEqual(self.service.got, [])
 
     def test_a_test_on_the_page_tells_the_scheduler_where_node_is_now(self):
         self.turn_on()
@@ -210,6 +227,11 @@ class AddressTest(PushCase):
                         "https://push.example.net\\@other.example/a", "file:///etc/hosts", "https://push.example.net/" + "a" * 2001, "", None, 7):
             with self.subTest(address), self.assertRaisesRegex(ValueError, "no address of a push service"):
                 push.on(dict(subscription(), endpoint=address), push.key()["key"])
+        with patch.object(push.socket, "getaddrinfo") as looked:
+            for host in ("127.1", "0xa.1", "127.0.0.1", "0x7f.0x1", "93.184.216.34"):
+                with self.subTest(host), self.assertRaises(ValueError):
+                    push.on(dict(subscription(), endpoint=f"https://{host}/a"), push.key()["key"])
+            looked.assert_not_called()
         for keys in (None, {}, dict(push_service.KEYS, auth="short"), dict(push_service.KEYS, p256dh="B" * 90)):
             with self.subTest(keys), self.assertRaisesRegex(ValueError, "no address of a push service"):
                 push.on(dict(subscription(), keys=keys), push.key()["key"])
@@ -291,19 +313,19 @@ class PageTest(PushCase):
 
     def test_on_test_and_off(self):
         one, two = (subscription(n)["endpoint"] for n in ("one", "two"))
-        self.assertEqual(self.call("push", endpoint=""), dict(on=False, others=0, failed=False))
+        self.assertEqual(self.call("push", endpoint=""), dict(on=False, others=0, failed=""))
         self.assertFalse((self.home / "own").exists(), "looking makes no key")
         key = self.call("push_key")["key"]
         self.assertEqual(self.call("push_key")["key"], key)
-        self.assertEqual(self.call("push_on", subscription=subscription("one"), key=key), dict(on=True, others=0, failed=False))
+        self.assertEqual(self.call("push_on", subscription=subscription("one"), key=key), dict(on=True, others=0, failed=""))
         self.call("push_on", subscription=subscription("one"), key=key)
         self.assertEqual(self.call("push_on", subscription=subscription("two"), key=key)["others"], 1)
         self.call("push_test", endpoint=two)
         self.assertEqual(([r["path"] for r in self.service.got], self.service.texts()), (["/two"], ["try"]))
         self.service.answers["two"] = 410
         self.assertIn("did not take the test", self.call("push_test", 400, endpoint=two)["error"])
-        self.assertEqual(self.call("push", endpoint=two), dict(on=False, others=1, failed=True))
-        self.assertEqual(self.call("push_off", endpoint=one), dict(on=False, others=0, failed=False))
+        self.assertEqual(self.call("push", endpoint=two), dict(on=False, others=1, failed="try"))
+        self.assertEqual(self.call("push_off", endpoint=one), dict(on=False, others=0, failed=""))
         self.assertFalse(push.path().exists())
         self.assertIn("turned off in the meantime", self.call("push_on", 400, subscription=subscription("one"), key=key)["error"])
 
@@ -311,7 +333,7 @@ class PageTest(PushCase):
         self.turn_on(*map(str, range(push.BROWSERS)))
         with self.assertRaisesRegex(ValueError, "Ten browsers"):
             push.on(subscription("more"), push.key()["key"])
-        self.assertEqual(push.off("", everywhere=True), dict(on=False, others=0, failed=False))
+        self.assertEqual(push.off("", everywhere=True), dict(on=False, others=0, failed=""))
         self.assertFalse(push.path().exists())
 
     def test_the_file_is_private_and_nothing_tells_what_it_holds(self):

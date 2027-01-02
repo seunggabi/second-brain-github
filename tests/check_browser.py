@@ -7667,6 +7667,10 @@ def push_messages(page):
         service.answers["page"] = 500
         name("Send a test").click()
         expect(toast).to_contain_text("did not take the test")
+        expect(box).to_contain_text("The push service did not take the last test.")
+        expect(box).not_to_contain_text("your system showed")
+        push.send(push.DUE)
+        page.reload()
         expect(box).to_contain_text("your system showed the notification")
         fits(page)
         assert not (faults := page.evaluate(SCAN)), faults

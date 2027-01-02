@@ -1,5 +1,6 @@
 {
  "page": {
+  "'The push service did not take the last test.'": "'El servicio push no aceptó la última prueba.'",
   "The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.": "Los recordatorios que programas pueden llegar como un mensaje de este navegador, en lugar de la notificación de tu sistema. Entonces solo se ven mientras el navegador está abierto, o si se abre en menos de un día. Un mensaje solo dice que algo vence. Lo lleva, cifrado, el servicio push del fabricante del navegador.",
   ">Reminders in this browser<": ">Recordatorios en este navegador<",
   "'This browser does not allow notifications here, so nothing was turned on. Its settings for this site can change that.'": "'Este navegador no permite notificaciones aquí, así que no se activó nada. Puedes cambiarlo en sus ajustes para este sitio.'",

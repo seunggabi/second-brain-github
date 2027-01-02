@@ -30,8 +30,8 @@ LIMIT = 10
 # After a day a reminder that no browser took is dropped.
 KEEP = 86400
 BROWSERS = 10
-# Only a name, so no address of a computer, no user name and no other port. What the name leads to is checked too.
-ENDPOINT = re.compile(r"https://(?=[^/]{1,253}(?::443)?/)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:443)?/[\w.~!$&'()*+,;=:@%/?-]{1,2000}", re.ASCII)
+# Only a name, whose last part starts with a letter, so no address of a computer in any spelling, no user name and no other port. What the name leads to is checked too.
+ENDPOINT = re.compile(r"https://(?=[^/]{1,253}(?::443)?/)([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*(:443)?/[\w.~!$&'()*+,;=:@%/?-]{1,2000}", re.ASCII)
 WRONG = "This browser gave no address of a push service that can be used, so nothing was turned on."
 
 
@@ -42,7 +42,7 @@ def path():
 def usable(state):
     try:
         return (isinstance(state["key"], dict) and isinstance(state["public"], str) and isinstance(state["node"], str)
-                and type(state["failed"]) is bool and all(set(b) == {"endpoint", "p256dh", "auth"} and ENDPOINT.fullmatch(b["endpoint"]) for b in state["browsers"]))
+                and state["failed"] in ("", DUE, TEST) and all(set(b) == {"endpoint", "p256dh", "auth"} and ENDPOINT.fullmatch(b["endpoint"]) for b in state["browsers"]))
     except (KeyError, TypeError):
         return False
 
@@ -56,6 +56,15 @@ def read():
     return state if usable(state) else None
 
 
+def expected(out, work):
+    """Say whether an answer has the form that push_seal.cjs gives. Another program can stand at a remembered path."""
+    def texts(row, *names):
+        return isinstance(row, dict) and all(isinstance(row.get(n), str) for n in names)
+    if "key" in work:
+        return isinstance(out, list) and len(out) == len(work["browsers"]) and all(m is None or texts(m, "body", "authorization") for m in out)
+    return texts(out, "public") and isinstance(out.get("key"), dict)
+
+
 def node(state, **work):
     """Run push_seal.cjs. state can name the program, because a scheduler starts with a short PATH."""
     known = (state or {}).get("node", "")
@@ -65,8 +74,11 @@ def node(state, **work):
             raise OSError
         done = subprocess.run([program, str(Path(__file__).with_name("push_seal.cjs"))], input=json.dumps(work).encode(),
                               capture_output=True, timeout=30, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return os.path.abspath(program), json.loads(done.stdout)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        out = json.loads(done.stdout)
+        if not expected(out, work):
+            raise ValueError
+        return os.path.abspath(program), out
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):  # RecursionError is a RuntimeError.
         # The cause could repeat the input, which holds the private key. The demo refuses every program with a RuntimeError.
         raise ValueError("Node.js 18.3 or newer did not answer, and push messages need it. Install it, then try again.") from None
 
@@ -143,7 +155,7 @@ def send(word, only=None):
             # It may have been turned off, or on again with other keys, in the meantime.
             if now := read():
                 # Node may have moved. The hourly run cannot find it by itself, so a test on the page repairs that.
-                keep(dict(now, node=program or now["node"], failed=not taken, browsers=[b for b in now["browsers"] if b not in gone]))
+                keep(dict(now, node=program or now["node"], failed="" if taken else word, browsers=[b for b in now["browsers"] if b not in gone]))
     return taken
 
 
@@ -158,8 +170,8 @@ def keep(state):
 # ---- what the page asks for ----
 
 def page(endpoint):
-    """Say whether this browser is on, how many others are, and whether the last message was refused everywhere."""
-    state = read() or dict(browsers=[], failed=False)
+    """Say whether this browser is on and how many others are. failed: the word of the last message, when no service took it."""
+    state = read() or dict(browsers=[], failed="")
     here = sum(b["endpoint"] == endpoint for b in state["browsers"])
     return dict(on=bool(here), others=len(state["browsers"]) - here, failed=state["failed"])
 
@@ -170,7 +182,7 @@ def key():
         state = read()
         if not state:
             program, made = node(None)
-            state = dict(made, node=program, failed=False, browsers=[])
+            state = dict(made, node=program, failed="", browsers=[])
             maintenance.save(path(), state)
     return dict(key=state["public"])
 
