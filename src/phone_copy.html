@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- second-brain phone copy -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '{script}'; style-src '{style}'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Notes, a copy</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0 auto; max-width: 44em; padding: 12px; font: 16px/1.5 system-ui, sans-serif; }
+form { display: flex; flex-wrap: wrap; gap: 8px; }
+label { flex: 1 0 100%; }
+input { flex: 1 1 10em; min-width: 0; }
+input, button { font: inherit; padding: 8px; }
+article { border-top: 1px solid #8888; padding: 8px 0; overflow-wrap: anywhere; }
+article h2 { font-size: 1em; margin: 0; }
+article p { margin: 4px 0; white-space: pre-wrap; }
+#dates { border: 1px solid #8888; padding: 8px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Notes, a copy</h1>
+<p id="dates">This viewer does not run the page. Open the file in a browser.</p>
+<form id="lock" hidden>
+  <label for="passphrase">Passphrase</label>
+  <input id="passphrase" type="password" autocomplete="off" required>
+  <button>Open</button>
+</form>
+<form id="search" role="search" hidden>
+  <label for="query">Search: every word must be in the note. Put a phrase in "quotes".</label>
+  <input id="query" type="search" autocomplete="off">
+  <button type="button" id="close">Lock</button>
+</form>
+<p id="status" role="status"></p>
+<main id="results"></main>
+<script type="application/json" id="sealed">{sealed}</script>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const sealed = JSON.parse($('sealed').textContent), about = JSON.parse(sealed.about)
+const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+const fold = text => text.normalize('NFKC').toLowerCase()
+const SHOWN = 50, AWAY = 5 * 60 * 1000
+let notes = [], left = 0
+
+// The day on this device, in the form of the dates in the file.
+function today() {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+}
+
+function lock(said = '') {
+  notes = []
+  $('results').replaceChildren()
+  $('query').value = $('passphrase').value = ''
+  const ended = today() > about.ends
+  $('dates').textContent = ended ? `This copy ended on ${about.ends}. Delete the file and make a new one on your computer.`
+    : `Copied on ${about.made}, and it can be old: changes since then are not here. It opens until ${about.ends}.`
+  $('search').hidden = true
+  $('lock').hidden = ended || !globalThis.crypto?.subtle
+  $('status').textContent = ended || !$('lock').hidden ? said : 'This browser cannot decrypt a local file. Open it in another browser.'
+}
+
+function element(tag, text, parent) {
+  const node = document.createElement(tag)
+  node.textContent = text
+  parent.append(node)
+}
+
+function show() {
+  if (today() > about.ends) return lock()
+  const words = [...fold($('query').value).matchAll(/"([^"]+)"|[^\s"]+/g)].map(m => m[1] ?? m[0])
+  const found = notes.filter(n => words.every(w => n.folded.includes(w)))
+  // Sorting is stable, so the notes stay newest first.
+  const first = n => words.length && words.every(w => n.heading.includes(w)) ? 0 : 1
+  found.sort((a, b) => first(a) - first(b))
+  $('status').textContent = `${found.length} of ${notes.length} notes` + (found.length > SHOWN ? `, the first ${SHOWN} are shown` : '')
+  $('results').replaceChildren(...found.slice(0, SHOWN).map(n => {
+    const box = document.createElement('article')
+    element('h2', n.title, box)
+    element('small', [n.projects.join(', '), n.changed, ...n.tags.map(t => `#${t}`), ...(n.until ? [`valid until ${n.until}`] : []),
+      ...(n.others ? ['written by someone else'] : [])].join(' · '), box)
+    const rest = n.text.startsWith(n.title + '\n') ? n.text.slice(n.title.length + 1) : n.text
+    if (rest !== n.title) element('p', rest, box)
+    return box
+  }))
+}
+
+async function open(passphrase) {
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase.normalize('NFC')), 'PBKDF2', false, ['deriveKey'])
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(sealed.salt), iterations: about.rounds }, raw,
+    { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+  const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(sealed.iv), additionalData: new TextEncoder().encode(sealed.about) },
+    key, bytes(sealed.data))
+  return JSON.parse(new TextDecoder().decode(text))
+}
+
+$('lock').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (today() > about.ends) return lock()
+  $('status').textContent = 'Opening…'
+  try {
+    notes = (await open($('passphrase').value)).map(n => ({ ...n, heading: fold(n.title), folded: fold([n.text, ...n.projects, ...n.tags].join('\n')) }))
+  } catch {
+    return lock('The passphrase is wrong, or the file is damaged.')
+  }
+  $('passphrase').value = ''
+  $('lock').hidden = true
+  $('search').hidden = false
+  show()
+  $('query').focus()
+})
+$('search').addEventListener('submit', event => event.preventDefault())
+$('query').addEventListener('input', show)
+$('close').addEventListener('click', () => lock('Locked.'))
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) left = Date.now()
+  else if (notes.length && Date.now() - left > AWAY) lock('Locked, because you were away.')
+})
+lock()
+</script>
+</body>
+</html>

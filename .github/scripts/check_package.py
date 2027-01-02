@@ -15,7 +15,7 @@ import tomllib
 from pathlib import Path
 
 ALLOWED = re.compile(r"package\.json|(README|CHANGELOG)\.md|LICENSE|pyproject\.toml|uv\.lock|src/((?!test_|check_)[^/]+\.(py|html)|(?:korean|spanish)\.json|push_seal\.cjs|push_worker\.js)|(bin|lib)/[^/]+\.js")
-REQUIRED = {"package.json", "README.md", "CHANGELOG.md", "LICENSE", "src/index.html", "src/clip.html", "src/explorer.html", "src/korean.json", "src/spanish.json", "pyproject.toml", "uv.lock"}
+REQUIRED = {"package.json", "README.md", "CHANGELOG.md", "LICENSE", "src/index.html", "src/clip.html", "src/explorer.html", "src/phone_copy.html", "src/korean.json", "src/spanish.json", "pyproject.toml", "uv.lock"}
 # Documentation placeholders such as /Users/YOU are not machine paths.
 PRIVATE = {
     "a home directory path": re.compile(rb"/(?:Users|home)/(?!(?:YOU|you)\b)[A-Za-z0-9._-]+"),

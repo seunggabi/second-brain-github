@@ -40,6 +40,7 @@ import obsidian
 import evidence
 import outbox
 import phone
+import phone_copy
 import portability
 import preferences
 import privacy
@@ -248,6 +249,10 @@ def build_parser(tools):
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
     sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
     sub.add_argument("folder")
+    sub = command("phone_copy", "Write the notes of chosen projects to one encrypted page that a phone can search offline, after a preview. Only in a terminal.")
+    sub.add_argument("projects", nargs="+", metavar="PROJECT")
+    sub.add_argument("--file", required=True, help="the page to write, such as notes.html. An earlier copy is replaced")
+    sub.add_argument("--days", type=int, default=30, help="how long the page opens, 1 to 365 days")
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
@@ -577,6 +582,8 @@ def run(name, arguments, confirmed, seen=None):
         return team.command(**arguments, agree=agreed)
     if name in ("share", "unshare"):
         return dict(share=share.share, unshare=share.unshare)[name](**arguments)
+    if name == "phone_copy":
+        return phone_copy.phone_copy(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
