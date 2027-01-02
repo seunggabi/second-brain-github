@@ -1,3 +1,8 @@
+"""Everyday English and Spanish words of ordinary names, for guard.py.
+
+Words that announce a secret, such as key, password or account, are left out on purpose: a name with one stays refused.
+"""
+NAME_WORDS = frozenset("""
 a about above abril absent absolute abuela abuelo abuelos accented accept accepted accepting accepts accessibility
 accounting accuracy acme acquire acrobat across act acta action actions active activity actor actual adapters add
 added adding addition additions address addresses adds adobe advance africa after afternoon afterwards again against
@@ -194,3 +199,4 @@ wilson win wind window windows wine wins winter wip with withheld within without
 worked worker workers working workout works worksheet world worst would wraps write writer writers writes writing
 written wrong wrote www xiv xls xlsx xml y ya yard year yearly years yes yesterday yet yield yoga york you young your
 yours yourself zebra zephyr zeta zip zone zoned zones zoom
+""".split())

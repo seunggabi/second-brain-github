@@ -2,7 +2,8 @@
 import re
 import unicodedata
 from bisect import bisect
-from pathlib import Path
+
+from name_words import NAME_WORDS
 
 # A token character, or a line break inside a token that was wrapped onto the next line.
 _B = r"(?:[\w-]|\n(?=[\w-]{0,80}\d))"
@@ -101,8 +102,6 @@ RESIDENT = re.compile(rf"(?<!\d){_BIRTH}[1-8]\d{{6}}(?!\d)")
 ID = re.compile(r"(?<!\w)(?:(?=[0-9df]*[abce])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})"
                 r"|(?=[0-9df-]{0,35}[abce])[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
 
-# Words of ordinary names. Words that announce a secret, such as key or password, are left out on purpose.
-NAME_WORDS = frozenset(Path(__file__).with_name("words.txt").read_text("utf-8").split())
 # Words that hold a title together. A passphrase from a generator is a row of words without them.
 JOINING = frozenset("a all an and are as at be before by for from how in is it of on or the to what why with you your "
                     "con como de del el en la las los para por que un una y".split())
