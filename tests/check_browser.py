@@ -2199,6 +2199,7 @@ def upkeep(page):
     page.keyboard.press("Enter")
     count(late, 0)
     assert note_with("Renew the library card")["task"] == "todo"
+    happens(page, lambda: held)
     held[0].continue_()
     page.unroute("**/api")
     expect(toast).to_contain_text("Marked done.")
@@ -3702,6 +3703,8 @@ def asked_again(page):
             page.keyboard.up(key)
             answered(page)
             expect(row("held").locator(".error")).to_contain_text("This session went on")
+            # The new part is read after the refusal, so it can follow the message.
+            happens(page, lambda: part in field("held").input_value())
             assert part in field("held").input_value() and not notes("The valve of held"), (key, button)
     row("held").get_by_role("button", name="Discard", exact=True).press("Enter")
     expect(row("held")).to_have_count(0)
@@ -3716,8 +3719,11 @@ def asked_again(page):
     hook.note(folder / "composed.review", text="The valve of composed drips\n- Not seen yet")
     page.evaluate("request('captures').then(captured)")
     expect(field("composed")).to_have_value("The 한valve of composed drips")
+    seen = field("composed").get_attribute("data-seen")
     press("composed", "Save and accept")
     expect(row("composed").locator(".error")).to_contain_text("This session went on")
+    # The box counts as read once the list that follows the refusal is drawn.
+    expect(field("composed")).not_to_have_attribute("data-seen", seen)
     expect(field("composed")).to_have_value("The 한valve of composed drips\n- Not seen yet")
     assert not notes("Not seen yet")
     press("composed", "Save and accept")
@@ -3997,6 +4003,8 @@ def typed_late(page):
         for part in "ㅎ", "하", "한", "한", "한", "한", "한":
             ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
             page.wait_for_timeout(250)
+        # The new part has arrived and waits for the end of the composing.
+        happens(page, lambda: page.evaluate("unshown.size"))
         assert page.evaluate("ended") == [], page.evaluate("ended")
         expect(row("six").locator(".error")).to_contain_text("This session went on")
         ime.send("Input.insertText", dict(text="한"))
@@ -4004,8 +4012,11 @@ def typed_late(page):
         assert state(field("six")) == [True, 5, 5], state(field("six"))
         # The part came while he composed, so the first press after that is refused, and the next one counts.
         row("six").locator(".error").evaluate("n => n.textContent = ''")
+        seen = field("six").get_attribute("data-seen")
         row("six").get_by_role("button", name="Discard", exact=True).click()
         expect(row("six").locator(".error")).to_contain_text("This session went on")
+        # The box counts as read once the list that follows the refusal is drawn.
+        expect(field("six")).not_to_have_attribute("data-seen", seen)
         row("six").get_by_role("button", name="Discard", exact=True).click()
         expect(row("six")).to_have_count(0)
         row("seven").get_by_role("button", name="Discard", exact=True).click()
@@ -5947,6 +5958,7 @@ def delete_project(page):
     plan("home")
     expect(box).to_contain_text("Checking…")
     box.get_by_label("Delete the project and move its notes to").select_option("work")
+    happens(page, lambda: held)
     page.wait_for_timeout(200)
     held[0].continue_()
     answered(page)
@@ -6190,6 +6202,7 @@ def ai_changes(page):
     page.evaluate("document.querySelector('#ai-changes [data-shown]').dataset.shown = 20")
     page.evaluate("overview()")
     expect(group).to_contain_text("Checking…")
+    happens(page, lambda: held)
     held[0].continue_()
     page.unroute("**/api")
     expect(group.get_by_role("button", name="Undo in 3 memories")).to_be_focused()
@@ -7273,7 +7286,9 @@ def review_sent_again(page):
             answered(page)
         assert len(decisions.reviews(row())) == number, row()["text"]
         expect(undo).to_have_count(0)
-        page.get_by_text("Not known yet?").click()
+        # A list that was read on the later day can arrive late, and then the panel is due and open by itself.
+        if not words.is_visible():
+            page.get_by_text("Not known yet?").click()
         expect(words).to_have_value("")
     # The same words again after an answer are a new review.
     days.select_option("30")
