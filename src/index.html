@@ -444,7 +444,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
 <p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
 <section aria-labelledby="push-title"><h2 id="push-title">Reminders in this browser</h2>
-<p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. It says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
+<p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -2750,15 +2750,26 @@ function whatsNew() {
 
 // ---- reminders in this browser ----
 const WORKER = window.trustedTypes ? trustedTypes.createPolicy('push', {createScriptURL:() => '/push.js'}).createScriptURL('') : '/push.js'
-const subscription = async () => (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()
+// This scope holds no page, so the worker never stands between a page and the server.
+const registered = () => navigator.serviceWorker.getRegistration('/push.js')
+const subscription = async () => (await registered())?.pushManager.getSubscription()
+/* Start the worker, or take over its newest text. */
+async function working() {
+  const worker = await navigator.serviceWorker.register(WORKER, {scope:'/push.js', updateViaCache:'none'})
+  const next = worker.active || worker.installing || worker.waiting
+  while (!worker.active) {
+    if (next.state === 'redundant') throw new Error('The worker did not start.')
+    await new Promise(done => next.addEventListener('statechange', done, {once:true}))
+  }
+  return worker
+}
 async function pushOn() {
   // Asked first, while the click still counts.
   if (await Notification.requestPermission() !== 'granted') throw {error:'This browser does not allow notifications here, so nothing was turned on. Its settings for this site can change that.'}
   const {key} = await request('push_key')
   let made
   try {
-    const worker = await navigator.serviceWorker.register(WORKER, {updateViaCache:'none'})
-    await navigator.serviceWorker.ready
+    const worker = await working()
     // One that was made with an earlier key cannot be used again.
     await (await worker.pushManager.getSubscription())?.unsubscribe()
     made = await worker.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key})
@@ -2777,7 +2788,7 @@ async function pushOff(everywhere) {
   await request('push_off', {endpoint:made?.endpoint || '', everywhere})
   // Nothing is sent any more, so what the browser does now cannot fail the change.
   await made?.unsubscribe().catch(() => {})
-  await (await navigator.serviceWorker.getRegistration('/'))?.unregister().catch(() => {})
+  await (await registered())?.unregister().catch(() => {})
 }
 async function pushes() {
   const box = $('push-settings'), turn = box.turn = (box.turn || 0) + 1
@@ -2788,6 +2799,8 @@ async function pushes() {
     found = await request('push', {endpoint:made?.endpoint || ''})
   } catch (error) { return box.turn === turn && unreadable(box, error, pushes) }
   if (box.turn !== turn) return
+  // Its words are in the language that the page had then.
+  if (found.on) working().catch(() => {})
   const change = (run, message) => async event => {
     const pressed = event.target, all = box.querySelectorAll('button')
     all.forEach(b => { b.disabled = true })

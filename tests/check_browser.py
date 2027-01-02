@@ -3,6 +3,7 @@
 Usage: python -m tests.check_browser [check ...] [--shots DIR]. Without names every check runs.
 """
 import argparse
+import contextlib
 import hashlib
 import os
 import re
@@ -7594,7 +7595,125 @@ def first_language(page):
         context.close()
 
 
-CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+# A headless browser has no push service and no reader to ask, so these two are made up. The worker, its file and the policy of the page are real.
+FAKE_PUSH = """(() => {
+window.fakeAsked = 0
+window.fakeAnswer = 'granted'
+Notification.requestPermission = async () => { fakeAsked++; return fakeAnswer }
+const made = () => {
+  const keys = localStorage.fakePush
+  return keys ? {endpoint:'https://push.example.net/page', toJSON:() => ({endpoint:'https://push.example.net/page', expirationTime:null, keys:JSON.parse(keys)}),
+    unsubscribe:async () => { delete localStorage.fakePush; return true }} : null
+}
+PushManager.prototype.getSubscription = async () => made()
+PushManager.prototype.subscribe = async options => {
+  if (window.fakeRefuses) throw new DOMException('no service', 'AbortError')
+  if (!options.userVisibleOnly || !/^B[\\w-]{86}$/.test(options.applicationServerKey)) throw new Error('wrong options')
+  localStorage.fakePush = KEYS
+  return made()
+}
+})()"""
+# Run the worker in the page with a browser around it that is made up, and say what each event did.
+WORKER_RUN = """async ([word, open]) => {
+  const did = [], on = {}, waits = []
+  const addEventListener = (name, run) => { on[name] = run }
+  const registration = {showNotification:async (title, {body}) => { did.push(title, body) }}
+  const page = path => ({url:location.origin + path, postMessage:said => did.push(path, said), focus:async () => { did.push('focus') }})
+  const clients = {matchAll:async () => open.map(page), openWindow:async path => { did.push('open ' + path) }}
+  SOURCE
+  const waitUntil = work => waits.push(work)
+  if (word) on.push({data:{text:() => word}, waitUntil})
+  else on.notificationclick({notification:{close:() => did.push('close')}, waitUntil})
+  await Promise.all(waits)
+  return did
+}"""
+
+
+def push_messages(page):
+    """Push messages are off until a click, which asks for the permission, and can be tested and turned off."""
+    import json
+
+    import push
+    from tests.push_service import KEYS, PushService
+    service, own = PushService(), tempfile.TemporaryDirectory()
+    with own, contextlib.ExitStack() as stack:
+        stack.callback(service.close)
+        for item in (*service.patches(), patch.object(push.profiles, "base", lambda: Path(own.name))):
+            stack.enter_context(item)
+        page.add_init_script(FAKE_PUSH.replace("KEYS", json.dumps(json.dumps(KEYS))))
+        page.reload()
+        page.click("nav a[href='#settings']")
+        box, toast = page.locator("#push-settings"), page.locator("#toast")
+        name = lambda text: box.get_by_role("button", name=text)
+        expect(box).to_contain_text("Off in this browser.")
+        workers = "async () => (await navigator.serviceWorker.getRegistrations()).length"
+        before = (page.evaluate("fakeAsked"), page.evaluate(workers), push.read())
+        assert before == (0, 0, None), f"something was asked or made before a click: {before}"
+        for setting, said in (("fakeAnswer = 'denied'", "does not allow notifications"), ("fakeAnswer = 'granted'; fakeRefuses = true", "did not answer")):
+            page.evaluate(setting)
+            name("Turn on in this browser").click()
+            expect(toast).to_contain_text(said)
+            expect(name("Turn on in this browser")).to_be_focused()
+            assert not push.path().exists(), said
+        page.evaluate("fakeRefuses = false")
+        name("Turn on in this browser").click()
+        expect(box).to_contain_text("On in this browser.")
+        expect(toast).to_contain_text("The next reminder comes as a message of this browser.")
+        assert page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).map(r => new URL(r.scope).pathname)") == ["/push.js"]
+        assert not page.evaluate("!!navigator.serviceWorker.controller"), "no page is under the worker"
+        name("Send a test").click()
+        expect(toast).to_contain_text("The push service took the test.")
+        assert service.texts() == ["try"]
+        service.answers["page"] = 500
+        name("Send a test").click()
+        expect(toast).to_contain_text("did not take the test")
+        expect(box).to_contain_text("your system showed the notification")
+        fits(page)
+        assert not (faults := page.evaluate(SCAN)), faults
+        page.reload()
+        expect(box).to_contain_text("On in this browser.")
+        # A browser that its push service no longer knows shows the truth.
+        service.answers["page"] = 410
+        name("Send a test").click()
+        expect(box).to_contain_text("Off in this browser.")
+        service.answers.clear()
+        name("Turn on in this browser").click()
+        expect(box).to_contain_text("On in this browser.")
+        push.on(dict(endpoint="https://push.example.net/other", keys=KEYS), push.key()["key"])
+        name("Turn off in this browser").click()
+        expect(box).to_contain_text("On in other browsers: 1")
+        assert (page.evaluate(workers), page.evaluate("localStorage.fakePush ?? null")) == (0, None)
+        name("Turn off everywhere").click()
+        expect(name("Turn off everywhere")).to_have_count(0)
+        expect(toast).to_contain_text("Off in every browser.")
+        assert not push.path().exists()
+        source = push.Path(push.__file__).with_name("push_worker.js").read_text("utf-8")
+        run = lambda *given: page.evaluate(WORKER_RUN.replace("SOURCE", source), list(given))
+        assert run("try", []) == ["Second Brain", "This is a test. Your reminders will look like this."]
+        assert run("due", []) == ["Second Brain", "Something is due. Your dashboard shows what."]
+        assert run("", ["/clip", "/#settings"]) == ["close", "/#settings", "today", "focus"]
+        assert run("", ["/clip"]) == ["close", "open /#today"]
+        page.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {data:'today'}))")
+        expect(page.locator("#today h1")).to_be_visible()
+
+
+def push_delivered(page):
+    """The real worker gets a message from the developer tools of Chromium. Only showing it is made up, because a headless browser refuses it."""
+    context, found = page.context, []
+    session = context.new_cdp_session(page)
+    session.on("ServiceWorker.workerRegistrationUpdated", lambda e: found.extend(e["registrations"]))
+    session.send("ServiceWorker.enable")
+    with context.expect_event("serviceworker") as started:
+        page.evaluate("working().then(() => 1)")
+    happens(page, lambda: found)
+    worker = started.value
+    worker.evaluate("() => { registration.showNotification = async (title, {body}) => { self.shown = [title, body] } }")
+    session.send("ServiceWorker.deliverPushMessage", dict(origin=page.url.split("/#")[0].rstrip("/") + "/", registrationId=found[-1]["registrationId"], data="due"))
+    happens(page, lambda: worker.evaluate("() => !!self.shown"))
+    assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
+
+
+CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -7618,7 +7737,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
 
 
 # Only Chromium has a CDP session.
-CHROMIUM_ONLY = {"large_library"}
+CHROMIUM_ONLY = {"large_library", "push_delivered"}
 
 
 def main():
