@@ -31,7 +31,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `list_recent` | partial | read | missing arguments: workspace, team, actor; own arguments: kind; after: type integer upstream, string here; before: type integer upstream, string here |
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
-| `forget` | partial | destructive; author or admin | own arguments: reason; behavior: missing-id |
+| `forget` | partial | destructive; author or admin | own arguments: expected_revision, reason; behavior: missing-id |
 | `undo` | partial | write; author or admin for shared entries | missing arguments: to_version; own arguments: apply, expected_revision, reason, to_revision |
 | `link` | partial | write | own arguments: reason; type adds depends_on; behavior: missing-id |
 | `unlink` | partial | write | type adds depends_on |

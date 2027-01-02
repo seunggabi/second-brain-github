@@ -591,7 +591,7 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.
 
-`forget` and `delete_memory` first name what depends on the note: digests that stop being valid, tasks that lose a task they wait for and links that break. Held notes, notes in the trash and left-out projects are not named or counted. In a terminal the command asks. Elsewhere it deletes nothing, ends with code 2 and shows a value for `--seen`, which deletes while the note and its dependents are as shown. A note without dependents goes at once. The tools of AI clients do not ask.
+`forget` and `delete_memory` first name what depends on the note: digests that stop being valid, tasks that lose a task they wait for and links that break. Held notes, notes in the trash and left-out projects are not named or counted. In a terminal the command asks. Elsewhere it deletes nothing, ends with code 2 and shows a value for `--seen`, which deletes while the note and its dependents are as shown. A note without dependents goes at once. The tools of AI clients do not ask. `forget` takes `expected_revision` (`--expected-revision`), the revision that was read: a note that changed since then is not deleted, also on a retry. `delete_memory` takes only an ID, so change to `forget` to get this. A server without it refuses the argument.
 
 ## Use it in scripts
 

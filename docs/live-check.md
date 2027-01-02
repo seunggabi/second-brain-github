@@ -21,7 +21,7 @@ The script adds the marker itself only to a repository without notes. For a repo
 This repository is for scripts/live_check.py. Its notes may be changed or lost.
 ```
 
-The exit code is 1 when a check is `FAIL`. `KNOWN GAP` (the stale delete below) and `NOT EXERCISED` (two writers that never collided) do not change it.
+The exit code is 1 when a check is `FAIL`. `NOT EXERCISED` (two writers that never collided) does not change it.
 
 A run stopped by an error can leave the repository in format 1. Running the script again migrates it first.
 
@@ -56,15 +56,15 @@ Links: format 1 cannot hold them. A migration from format 1 creates none, and a 
 
 ## Delete based on an old read
 
-`delete_memory` takes only an ID, so it cannot tell that the note changed since the caller read it. The design plan (`upstream-parity.md`, step 3) asks to refuse this.
+`delete_memory` takes only an ID, so it cannot tell that the note changed since the caller read it. The runs above showed this as a known gap. `forget` with `expected_revision` refuses such a delete, and the script checks it now. That check was added after the runs above and was tried against a fake GitHub only.
 
 ```python
 key = brain.save_memory("Synthetic old", "p")["id"]
 brain.update_memory(key, "Synthetic newer", "p", "Synthetic old", "p")   # another client
-brain.delete_memory(key)                                                 # True: the newer text goes to the trash
+brain.forget(key, expected_revision=1)                                   # refused: revision 2 stays
 ```
 
-In format 2 the note can be restored from the trash. In format 1 it leaves `memories.json` and only Git history keeps it.
+To change over, call `forget(id, expected_revision=...)` instead of `delete_memory(memory_id)`, with the `revision` that `get`, `recall` or `list_recent` returned. `delete_memory` still deletes by ID alone. The original format has no trash and no `forget`: run `migrate` first.
 
 ## Not covered
 

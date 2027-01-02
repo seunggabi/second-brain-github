@@ -887,7 +887,21 @@ class StorageTest(RepositoryTest):
         self.assertRaisesRegex(ValueError, "elsewhere", brain.undo, key)
         self.assertEqual(brain.get(key)["text"], "theirs again")
 
-    def test_original_format_refuses_unsafe_writes(self):
+    def test_forget_deletes_only_the_revision_that_was_read(self):
+        key = brain.save_memory("old")["id"]
+        brain.update(key, "theirs")
+        self.assertRaisesRegex(ValueError, "not deleted", brain.forget, key, expected_revision=1)
+        self.assertRaisesRegex(ValueError, "not deleted", brain.forget, key, expected_revision=1)
+        self.assertEqual(brain.get(key)["text"], "theirs")
+        # An edit that arrives during the delete makes the retry refuse, and another commit does not.
+        self.github.before_commit = lambda: brain.update(key, "theirs again")
+        self.assertRaisesRegex(ValueError, "not deleted", brain.forget, key, expected_revision=2)
+        self.assertEqual(brain.get(key)["text"], "theirs again")
+        self.github.before_commit = lambda: brain.save_memory("unrelated")
+        brain.forget(key, expected_revision=3)
+        self.assertRaisesRegex(ValueError, "not found", brain.forget, key, expected_revision=3)
+        self.assertIs(brain.delete_memory(key), False)
+
         rows = self.legacy("one", "two")
         self.assertRaisesRegex(ValueError, "migrate", brain.update, rows[0]["id"], "x", expected_revision=1)
         self.github.files["memories.json"] = store.dump([*rows, rows[0]])

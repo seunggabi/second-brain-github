@@ -219,11 +219,9 @@ def multi_file(run):
           brain.delete_memory(b) is False and tree()[0] == head)
     c = brain.save_memory(f"Synthetic charlie {run}", run)["id"]
     brain.update_memory(c, f"Synthetic charlie newer {run}", run, f"Synthetic charlie {run}", run)
-    # The caller last read the old text. delete_memory has no argument to say so.
-    deleted = brain.delete_memory(c)
-    check(item, "delete based on an old read is refused (design plan step 3)", deleted is False,
-          "delete_memory takes only an ID; the newer text is in the trash" if deleted else "",
-          "KNOWN GAP")
+    # The caller read revision 1, which is the text before that update.
+    check(item, "delete based on an old read is refused (forget with expected_revision)", "changed elsewhere" in refused(
+        lambda: brain.forget(c, expected_revision=1)) and not store.load().entries[c].get("deleted_at"))
     return a, b
 
 
