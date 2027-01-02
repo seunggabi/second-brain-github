@@ -347,8 +347,8 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
                             "quality: what to review, and how that changed. topics: months by project and tag.\n"
-                            "closeout: what is open before a project is archived.")
-    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout"])
+                            "closeout: what is open before a project is archived. changes: notes whose watched files changed.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "changes"])
     sub.add_argument("--project", default="")
     sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
     sub.add_argument("--to", dest="second", default="", help="compare: the later one")

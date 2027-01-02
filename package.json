@@ -71,6 +71,7 @@
     "src/profiles.py",
     "src/share.py",
     "src/sources.py",
+    "src/suggest.py",
     "src/reminders.py",
     "src/push.py",
     "src/push_seal.cjs",

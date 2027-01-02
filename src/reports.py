@@ -14,6 +14,7 @@ import limits
 import organize
 import overview
 import store
+import suggest
 
 # One comparison reads at most this many old files, 250 in each request.
 OLD_FILES = 500
@@ -355,6 +356,8 @@ def closeout(project, seen=""):
 def run(kind, project="", first="", second="", period=(), seen=""):
     if kind == "compare":
         return compare(project, first, second)
+    if kind == "changes":
+        return suggest.changes(project)
     if kind == "quality":
         return quality(project)
     if kind == "topics":

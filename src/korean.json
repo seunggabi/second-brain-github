@@ -1666,6 +1666,9 @@
   "Use --record and --keep_days alone.": "--record와 --keep_days는 다른 옵션 없이 써 주세요.",
   "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "--cite와 --quote는 함께 입력하고, 여기에는 --problem, --correction, --apply만 더할 수 있습니다.",
   "Use --rate with --session, and nothing else with them.": "--rate는 --session과 함께 쓰고, 다른 옵션은 더하지 마세요.",
-  "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요."
+  "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요.",
+  "The reviewed commit is not part of the default branch any more.": "검토한 커밋이 더는 기본 브랜치에 없습니다.",
+  "GitHub does not name all the files that changed since then.": "그 뒤로 바뀐 파일을 GitHub가 모두 알려 주지 않습니다.",
+  "Name the project.": "프로젝트 이름을 적어 주세요."
  }
 }

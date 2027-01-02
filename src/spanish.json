@@ -1666,6 +1666,9 @@
   "Use --record and --keep_days alone.": "Usa --record y --keep_days sin otras opciones.",
   "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "Indica --cite y --quote juntos, y con ellos solo --problem, --correction y --apply.",
   "Use --rate with --session, and nothing else with them.": "Usa --rate con --session, sin ninguna otra opción.",
-  "Use --price with --show usage.": "Usa --price con --show usage."
+  "Use --price with --show usage.": "Usa --price con --show usage.",
+  "The reviewed commit is not part of the default branch any more.": "El commit revisado ya no forma parte de la rama predeterminada.",
+  "GitHub does not name all the files that changed since then.": "GitHub no nombra todos los archivos que cambiaron desde entonces.",
+  "Name the project.": "Escribe el nombre del proyecto."
  }
 }
