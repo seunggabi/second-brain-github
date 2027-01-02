@@ -5280,6 +5280,46 @@ def pressed_early(page):
     expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
 
 
+def typed_in_editor(page):
+    """A redraw that comes while someone types in Edit leaves the editor alone. Saving then shows the newer version first."""
+    toast, field = page.locator("#toast"), page.locator("#sheet [data-editing] textarea").first
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "Also at night.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    held, arrive = hold_back(page, "detail", "edit")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.evaluate("n => { n.focus(); n.setSelectionRange(7, 7) }")
+    page.keyboard.type(" long")
+    wanted = field.input_value()
+    arrive()
+    expect(page.locator("#detail-title")).to_have_text("Edit memory")
+    expect(field).to_have_value(wanted)
+    assert field.evaluate("n => [n === document.activeElement, n.selectionStart, n.selectionEnd]") == [True, 12, 12]
+    page.unroute("**/api")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else")
+    expect(field).to_have_value(wanted)
+    # What is typed between the save and the redraw is a new change to what was saved.
+    held, arrive = hold_back(page, "detail")
+    page.get_by_role("button", name="Save changes").click()
+    happens(page, lambda: held)
+    expect(field).to_be_enabled()
+    field.evaluate("n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }")
+    page.keyboard.type(" And more")
+    arrive()
+    expect(toast).to_contain_text("Saved.")
+    page.unroute("**/api")
+    expect(field).to_have_value(wanted + " And more")
+    expect(page.locator("#sheet")).not_to_contain_text("The version saved now is below")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_contain_text("And more")
+    assert note_with("Morning long walks")["text"].endswith("And more")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -8196,7 +8236,7 @@ CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

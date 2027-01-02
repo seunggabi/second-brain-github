@@ -3672,6 +3672,8 @@ async function view(id, from = document.activeElement) {
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
+    // An editor that holds typed text stays. Its save meets the newer version and shows it.
+    if (again && dirty() && $('sheet').querySelector('[data-editing]')) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
     const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top]
@@ -3945,6 +3947,7 @@ function editor() {
   const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
     event.preventDefault()
     let conflict, result, mine = true
+    const before = expected.revision
     const saved = await submit(form, async () => {
       const sent = {id:note.id, text:same(text) ? base.text : text.value,
         project:same(project) ? base.project : project.value, tags:split(tags.value), due:due.value,
@@ -3973,8 +3976,18 @@ function editor() {
     })
     if (saved) {
       unkeep(DRAFT + note.id)
+      // What is typed before the redraw is a new change to what was just saved.
+      base = result
+      origin = base.text
+      latest.replaceChildren()
+      copy.replaceChildren()
+      expected = {revision:base.revision, text:base.text, project:base.project}
+      values(base).forEach(([field, now]) => {
+        if ('defaultValue' in field) field.defaultValue = now
+        put(field, now)
+      })
       if (form.isConnected && $('detail').open) await view(note.id)
-      const changed = result.revision !== expected.revision
+      const changed = result.revision !== before
       say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && mine && (() => undo(result)))
       return load()
     }
