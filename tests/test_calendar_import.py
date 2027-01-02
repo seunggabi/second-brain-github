@@ -1,5 +1,8 @@
 import contextlib
 import io
+import json
+import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -14,6 +17,7 @@ import digest
 import sources
 import store
 import tasks
+from tests.calendar_service import ADDRESS, HOST, OTHER, SECRET_PART, WRONG, CalendarService
 from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "a1B2" * 9
@@ -365,6 +369,124 @@ class CalendarImportTest(RepositoryTest):
         self.assertIn(title.strip(), self.notes())
         report = self.bring(event("1@second-brain-github", day("20270105")), apply=False)
         self.assertEqual(report["new"], [])
+
+
+PATH = ADDRESS.removeprefix(f"https://{HOST}")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "needs a certificate of its own")
+class AddressTest(CalendarImportTest):
+    """Every test of a file runs here again with the same calendar at an address."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.service = CalendarService(folder.name)
+        cls.addClassCleanup(cls.service.close)
+
+    def setUp(self):
+        super().setUp()
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.service.answers, self.service.asked, self.service.got = {}, [], []
+        names = patch.dict(self.service.names)
+        for item in (*self.service.patches(), names, patch.dict(os.environ, HOME=self.home.name)):
+            item.start()
+            self.addCleanup(item.stop)
+        self.said = []
+
+    def serve(self, *parts):
+        self.service.answers[PATH] = (200, {"Content-Type": "text/calendar"}, ics(*parts).encode())
+
+    def bring(self, *parts, apply=True, today="2027-01-01", **options):
+        self.serve(*parts)
+        return calendar_import.import_calendar(None, apply=apply, today=today, local=SEOUL, data=calendar_import.download(ADDRESS), **options)
+
+    def typed(self, *options, address=ADDRESS, answer="", terminal=True):
+        """Run the command as somebody at a terminal. Return (exit code, standard output, standard error)."""
+        out, err, keys = io.StringIO(), io.StringIO(), io.StringIO(answer)
+        keys.isatty = lambda: terminal
+        with patch("sys.stdin", keys), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                patch.object(calendar_import.getpass, "getpass", return_value=address) as asked:
+            code = cli.main(["calendar_import", *options])
+        self.asked = asked.called
+        self.said += [out.getvalue(), err.getvalue()]
+        return code, out.getvalue(), err.getvalue()
+
+    def nothing_kept(self):
+        """The secret is in no output, no stored note and no file."""
+        folders = [self.home.name, os.environ["BRAIN_CACHE_DIR"]]
+        files = [f for folder in folders for f in Path(folder).rglob("*") if f.is_file()]
+        everything = "".join([*self.said, json.dumps(self.github.files), *map(str, files)]).encode() + b"".join(f.read_bytes() for f in files)
+        for part in (SECRET_PART, HOST, OTHER, WRONG):
+            self.assertNotIn(part.encode(), everything)
+
+    def soon(self, *more):
+        return event("soon@google.com", day(brain.today().replace("-", "")), "Dentist", *more)
+
+    def test_a_file_and_the_address_of_one_calendar_give_the_same_notes(self):
+        parts = [event("a@google.com", ny("20270105T090000"), "Standup", "RRULE:FREQ=WEEKLY", "ATTENDEE:mailto:sam@example.com"),
+                 event("b", day("20270106"), "Secret plan", "CLASS:PRIVATE"), event("c", day("20270107"), "Gone", "STATUS:CANCELLED")]
+        by_file = CalendarImportTest.bring(self, *parts)
+        notes, commits = self.notes(), self.github.commits
+        self.assertEqual(set(notes), {"Standup"})
+        by_address = self.bring(*parts)
+        self.assertEqual((len(by_address["unchanged"]), by_address["new"], self.github.commits, self.notes()), (1, [], commits, notes))
+        for name in ("fields", "left_out", "dropped", "unsupported", "window"):
+            self.assertEqual(by_address[name], by_file[name])
+        self.nothing_kept()
+
+    def test_a_weekly_event_keeps_its_clock_through_a_change_to_summer_time(self):
+        weekly = event("w", ny("20270105T090000"), "Standup", "RRULE:FREQ=WEEKLY")
+        for today, due, clock in (("2027-03-08", "2027-03-09", "23:00"), ("2027-03-15", "2027-03-16", "22:00")):
+            self.bring(weekly, today=today, past=0)
+            self.assertEqual(len(self.notes()), 1)
+            row = self.notes()["Standup"]
+            self.assertEqual(row["due"], due)
+            self.assertIn(clock, row["text"])
+            self.assertEqual(len(self.bring(weekly, today=today, past=0)["unchanged"]), 1)
+
+    def test_an_empty_calendar_is_not_taken_for_cancelled_events(self):
+        self.bring(event("a", day("20270105")))
+        commits = self.github.commits
+        report = self.bring()
+        self.assertEqual((report["trashed"], len(report["not_in_selection"]), self.github.commits, list(self.notes())), ([], 1, commits, ["Dentist"]))
+
+    def test_the_command_asks_once_shows_what_comes_and_writes_after_a_yes(self):
+        self.serve(self.soon())
+        for answer in ("no\n", "", "y\n"):
+            code, out, err = self.typed("--address", answer=answer)
+            self.assertEqual((code, self.notes()), (0, {}))
+            self.assertIn("Dentist", err)
+            self.assertIn("Nothing was changed", out)
+        # The service changes the event while the user reads. What was shown is written.
+        real = calendar_import.download
+
+        def once(address):
+            data = real(address)
+            self.serve(event("soon@google.com", day(brain.today().replace("-", "")), "Swapped"))
+            return data
+        with patch.object(calendar_import, "download", once):
+            code, out, _ = self.typed("--address", "--json", address=ADDRESS.replace("https", "WebCal"), answer="yes\n")
+        self.assertEqual((code, json.loads(out)["applied"], list(self.notes())), (0, True, ["Dentist"]))
+        self.serve(self.soon())
+        commits = self.github.commits
+        self.assertIn("1 unchanged", self.typed("--address", "--apply")[1])
+        self.assertEqual(self.github.commits, commits)
+        self.nothing_kept()
+        self.assertEqual({h for _, headers in self.service.got for h in headers}, {"Host", "Accept-Encoding", "User-Agent", "Accept"})
+        self.assertEqual({headers["User-Agent"] for _, headers in self.service.got}, {"calendar-import"})
+
+    def test_the_address_is_asked_for_only_at_a_terminal_and_is_no_argument(self):
+        self.serve(self.soon())
+        for options, more, text in ((["--address"], dict(terminal=False), "only at a terminal"), (["--address", ADDRESS], {}, "takes no value"),
+                                    ([ADDRESS], {}, "was not found"), ([], {}, "--address")):
+            with self.subTest(options):
+                code, _, err = self.typed(*options, **more)
+                self.assertEqual((code, self.asked, self.service.got), (1, False, []))
+                self.assertIn(text, err)
+        self.nothing_kept()
 
 
 if __name__ == "__main__":
