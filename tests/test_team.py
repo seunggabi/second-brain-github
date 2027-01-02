@@ -126,7 +126,8 @@ class TeamTest(unittest.TestCase):
         self.addCleanup(store.account_token.cache_clear)
         self.world = World()
         for fake in (patch.object(store.subprocess, "run", self.world.run), patch.object(brain, "model_state", return_value="missing"),
-                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"), patch.object(brain.proposals, "_same", None)):
+                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"), patch.object(brain.proposals, "_same", None),
+                     patch.object(profiles, "_announced", False)):
             fake.start()
             self.addCleanup(fake.stop)
         self.corp = self.world.add("corp/notes", dict(ann="admin", ben="write", cleo="write", dan="read"))
@@ -244,6 +245,13 @@ class TeamTest(unittest.TestCase):
                         brain.append(self.note, "seen by dan")
                     # Who may only read is still a member.
                     self.assertIn("rocket", brain.list_recent()[0]["text"])
+        self.world.add("ben/shared", dict(cleo="write"))
+        with self.acting("ben", "ben/shared", "shared"):
+            self.note = brain.remember("launch of the owner", project="launch")["id"]
+            brain.append(self.note, "on Monday")
+            for name, read in self.reads().items():
+                self.assertNotIn("rocket", read(), name)
+            self.assertEqual(team.listing()[0]["you"], dict(account="ben", role="admin"))
         for who in ("ben", "dan"):
             with self.acting(who):
                 for words in (["add", "eve", "--role", "write"], ["role", "cleo", "read"], ["remove", "cleo"]):
