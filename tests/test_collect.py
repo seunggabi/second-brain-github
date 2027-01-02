@@ -143,6 +143,12 @@ class CompactTest(Case):
         returned.switch("on", 90)
         returned.add("mcp", "claude", [])
         self.assertIn("does not cover", self.report("compact", "--project", "PLANTproject")["why"])
+        path = store.recalls_path()
+        old = json.loads(path.read_text())
+        del old["returned"]["since"]
+        path.write_text(json.dumps(old))
+        returned.add("mcp", "claude", [])
+        self.assertIn("since", json.loads(path.read_text())["returned"])
 
     def test_substitutes_after_approval_until_a_source_changes(self):
         returned.switch("on", 90)
@@ -159,6 +165,9 @@ class CompactTest(Case):
         self.assertNotIn("alpha detail", sent())
         self.assertIn("standing rule text", sent())
         self.assertIn(self.ids[0], [r["id"] for r in brain.search_memories("alpha detail")])
+        brain.append(saved["id"], "edited after the yes")
+        self.assertIn("alpha detail", sent())
+        brain.undo(saved["id"])
         brain.update(self.ids[0], content="alpha detail changed")
         self.assertNotIn(collect.HEAD, sent())
         self.assertIn("bravo detail", sent())

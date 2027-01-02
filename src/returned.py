@@ -77,6 +77,9 @@ def save(path, data, record):
         record["rows"] = record["rows"][max(1, len(record["rows"]) // 2):]
         # The day of the oldest row that stays can have lost rows.
         record["since"] = record["rows"][0]["day"] if record["rows"] else store.today()
+    # A record of an earlier version is covered from today on.
+    if record:
+        record.setdefault("since", store.today())
     rest = {k: v for k, v in data.items() if k != "returned"}
     activity.replace(path, [dict(rest, **(dict(returned=record) if record else {}))])
 

@@ -306,6 +306,8 @@ def substitute(notes, rows):
     """
     allowed = {r["id"] for r in rows}
     compact_ones = [r for r in notes if digest.is_digest(r) and r["text"].startswith(HEAD)]
-    stands = [r for r in compact_ones if allowed.issuperset(digest.drawn_from(r))]
+    # Only the very words that the person confirmed. A later edit, which an AI client can make, ends it.
+    said_yes = lambda r: [h["before"]["text"] for h in r["history"] if h["action"] == "status" and h["before"]["status"] == "draft"][-1:]
+    stands = [r for r in compact_ones if said_yes(r) == [r["text"]] and allowed.issuperset(digest.drawn_from(r))]
     covered = {k for r in stands for k in digest.drawn_from(r)}
     return stands + [r for r in notes if r not in compact_ones and (r["id"] not in covered or "standing" in r["tags"])]
