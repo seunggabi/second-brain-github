@@ -208,6 +208,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
 - `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
 - `draft_handoff` and `get_handoff` pass work from one AI client to another. You read and confirm the text first, it ends by itself, and it stays hidden when a note behind it may not be shown any more. An older version treats it as a digest. (#437)
+- `settings client_rights` says for each registered AI client which projects it may not see, may read or may change. It holds for every tool, link and count. (#460)
+- `settings local_copy off` deletes the copy of your notes and the vectors of their text on this computer, and keeps them only in memory. (#453)
+- `settings mask_contacts on` gives AI clients placeholders for email addresses and phone numbers, in every answer and in automatic recall. The notes stay as they are, and a client cannot write a placeholder back into one. (#450)
 
 ### Changed
 

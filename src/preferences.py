@@ -8,8 +8,10 @@ import os
 import re
 from typing import NamedTuple
 
+import access
 import brain
 import choices
+import contacts
 import dates
 import decisions
 import digest
@@ -17,6 +19,7 @@ import excluded
 import feedback
 import hook
 import links
+import local_copy
 import outbox
 import phone
 import profiles
@@ -124,6 +127,11 @@ def check_budgets(value):
     return {}
 
 
+def check_rights(value):
+    access.parsed(value)
+    return {}
+
+
 def check_logins(value):
     phone.logins(value)
     return {}
@@ -201,6 +209,10 @@ TABLE = dict(
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
+    local_copy=Setting(True, ON_OFF, local_copy.chosen, local_copy.switch, TURNED_OFF,
+                       about="The copy of your notes and the vectors of their text on this computer are not encrypted. Off deletes both, and every program then reads all notes from GitHub when it starts."),
+    mask_contacts=Setting(False, ON_OFF, contacts.on, contacts.switch, TURNED_OFF,
+                          about="AI clients get placeholders such as [masked email 1] for email addresses and phone numbers. Your notes, their Git history and your own screens keep them."),
     recall_budgets=Setting([], BUDGET_RANGE, read_budgets, lambda value: hook.replace(hook.budgets_file(), json.dumps(parsed_budgets(value)) + "\n"),
                            lambda old, new: False, check_budgets, lambda: hook.budgets_file(),
                            about="Automatic recall sends a client at most this many tokens, and never more than 6,000 characters. The tokens are an estimate that counts rather too many, because no client tells its exact count."),
@@ -208,6 +220,8 @@ TABLE = dict(
                                   lambda value: phone.command(on=value, off=not value), TURNED_ON),
     phone_allowed_logins=Setting([], "GitHub logins", lambda: phone.settings()["allow"], lambda value: phone.change(False, False, value),
                                  ALWAYS, check_logins, lambda: phone.settings_path().with_name("phone-settings"), private=True),
+    client_rights=Setting([], access.TAKES, access.read, access.write, ALWAYS, check_rights, access.file, private=True,
+                          about="With an entry here each AI client sees and changes only what its registration allows, and one without a known registration gets no notes."),
     excluded=Setting([], "project names, or full paths of folders", lambda: excluded.raw_settings().get("exclude", []), leave_out,
                      ALWAYS, check_excluded, lambda: hook.home() / "hooks.json", private=True),
     source_rules=Setting(None, f"SOURCE:PROJECT rules, where the sources are {', '.join(sources.PROVIDERS)} and * means every project",

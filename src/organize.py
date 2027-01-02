@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from difflib import get_close_matches
 
+import access
 import brain
 import digest as digests
 import store
@@ -465,6 +466,10 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
     # The result shows the project as it is from now on, so its note of a burst is only listed.
     way = dict(owns=(brain.PROFILE, brain.ARCHIVED, brain.ALIAS), burst="list")
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
+
+    if wanted is not None and access.rules() is not None:
+        # Before any name is looked up, so that no answer tells which projects there are.
+        raise ValueError(access.NO_MOVE)
 
     def plan(snapshot):
         hidden = left_out(snapshot)

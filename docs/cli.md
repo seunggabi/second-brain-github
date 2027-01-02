@@ -316,8 +316,74 @@ The first command shows every setting of this computer with its range and defaul
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - `rank_by_votes` is off. When it is on, your [votes](#search-feedback) change the order of search results.
 - `keep_unsent` is off. When it is on, a [new note that could not be sent](#notes-that-could-not-be-sent) is kept on this computer.
+- `client_rights` is empty. With an entry, each AI client reads and changes only [what its registration allows](#rights-of-ai-clients).
+- `local_copy` is on. Off deletes the [copy of your notes on this computer](#no-copy-on-the-disk) and keeps none.
+- `mask_contacts` is off. When it is on, AI clients get [placeholders for contact details](#contact-details).
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
-- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
+- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes`, `review_captures`, `mask_contacts` and `local_copy`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
+
+## Rights of AI clients
+
+```bash
+.venv/bin/python src/cli.py settings client_rights --add "codex:Garden:edit" --apply
+.venv/bin/python src/cli.py settings client_rights --add "codex:*:read" --apply
+.venv/bin/python src/cli.py settings client_rights --add "claude:*:edit" --apply
+.venv/bin/python src/cli.py settings client_rights --remove "codex:*:read" --apply
+.venv/bin/python src/cli.py settings client_rights --reset --apply
+```
+
+An entry is `REGISTRATION:PROJECT:RIGHT`. The right is `deny`, `read` or `edit`, and `*` stands for every project without an entry. Without any entry nothing is limited. With the first one, **every client without an entry gets no notes**, so add one for each client that you use.
+
+A client is known by its registration, never by the name that it gives itself:
+
+- A local MCP client: add `"BRAIN_REGISTRATION": "codex"` to the `env` of `second-brain` in its MCP settings, then restart it. `setup` keeps that line. Without it the client is unknown.
+- Its session hook: the name that setup gave the hook, such as `claude`, `codex` or `cursor`. Use the same name for both.
+- The [local HTTP server](http.md): `http`, or the `BRAIN_REGISTRATION` that it was started with.
+- A program on [another computer](remote.md): `remote-` and the ID that `remote sessions` shows. A program that asks for more rights there gets a new session, and that one needs its own entry.
+
+How it works:
+
+- A note of a closed project does not exist for the client: not by its ID, in a search, as a link, in a count or as a source of a digest. Text that a note had while it was in a closed project is not in its history either.
+- A note in several projects follows the strictest of their rights. A project that was renamed or merged follows the rules for its other names too.
+- A change to several notes is refused as a whole when one of them may not be changed. A client with limited rights cannot rename or merge projects or change their other names, because rights follow the names.
+- The setting is read for each call, so a right that you take away counts at once.
+- The tool `identity` tells a client its registration and its rights. To see them yourself: `BRAIN_REGISTRATION=codex .venv/bin/python src/cli.py identity`.
+
+What it does not protect: a client on your computer runs with your rights. If it can run commands, it can read the local copy of the notes, start this server under another registration or ask GitHub with `gh`. So this limits the tools of this program, and is no wall. The command line and the dashboard are yours and have no limit. Capturing a session saves into the project of its folder, whatever the client may do. What a client read before stays with its provider.
+
+## No copy on the disk
+
+```bash
+.venv/bin/python src/cli.py settings local_copy off --apply
+.venv/bin/python src/cli.py settings local_copy on
+```
+
+Your notes and the vectors of their text lie in the cache folder so that each start is fast. They are readable only for your account, but they are **not encrypted**. With `local_copy` off, both are deleted and no new ones are written, also not as a temporary file. Each program reads all notes from GitHub when it starts, keeps them in its own memory and computes the vectors again for a search by meaning.
+
+- Every start takes longer and uses more of the hourly GitHub allowance. With many notes a session hook can run out of time and recall nothing.
+- The stored answers of repeated requests go too. A request that is sent again with the same operation ID is then refused instead of answered.
+- It counts for the repository and the [profile](#profiles-for-several-accounts) that is in use. Turn it off in each one. When the cache folder still holds a copy of another repository, or a file that could not be deleted, the command says so and ends with an error. Nothing new is written then either.
+- When `local-copy.json` cannot be read, nothing is written.
+- It covers the copy of the notes, the vectors, the stored answers of repeated requests and half-written files of these.
+- It does not cover other files with text of notes or sessions: captured sessions that wait and what was typed in open ones (`hooks/`), [unsent notes](#notes-that-could-not-be-sent) (`outbox.json`, only with `keep_unsent`), the file that undoes an Obsidian import (`obsidian/` in the cache folder), exports and vaults that you write, and drafts in the browser. An import, a drill and the demo use a temporary folder that they delete at the end, so a killed one can leave it.
+- `hooks.log`, the records to undo a project change, votes and the records of activity and recalls hold no text of a note, but they can name IDs, projects, tags and folders.
+- Programs of an older version that still run write their copy again, so restart your AI clients. A deleted file can still be in a backup, a snapshot of the disk or the swap file. Full disk encryption, such as FileVault, BitLocker or LUKS, protects all of these when the computer is off.
+
+## Contact details
+
+```bash
+.venv/bin/python src/cli.py settings mask_contacts on
+.venv/bin/python src/cli.py settings mask_contacts off --apply
+```
+
+When this is on, every answer to an AI client, and the text of [automatic recall](hooks.md), holds `[masked email 1]` or `[masked phone 1]` in the place of an email address or phone number. The same contact has the same number within one answer. The preview of automatic recall under **Settings** shows the masked text. Each [profile](#profiles-for-several-accounts) has its own choice.
+
+- The notes, their Git history, the dashboard and the command line are unchanged.
+- A change by an AI client that would write a placeholder into a note is refused, so it cannot replace the real address. `append` still works, because it leaves the text alone. The same holds for a note that loses a contact to a placeholder after you turned this off.
+- It knows email addresses, numbers that start with `+` or `00`, and the usual forms of Korean and other national numbers. It does not know names, postal addresses, or a number written in words or in an unusual form, and it can mask another number that looks like one of a phone. Versions, dates and IDs stay.
+- A search for a real address or number still finds the note that holds it. So a client that knows one can tell that such a note exists.
+- It is no wall. An AI client that can run commands on your computer runs them with your rights: it can use this command line, read the [local copy of the notes](../SECURITY.md) or ask GitHub with `gh`. What a client got before you turned this on stays with its provider.
+- When `contacts.json` cannot be read, AI clients get an error and no notes.
 
 ## Is this computer up to date?
 

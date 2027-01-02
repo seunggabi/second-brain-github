@@ -25,8 +25,10 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import access
 import activity
 import choices
+import contacts
 import dates
 import guard
 import memo
@@ -56,7 +58,17 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            with access.answer(), contextlib.nullcontext() if by_user else contacts.answer():
+                try:
+                    result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+                    if access.HIDDEN.get():
+                        result = contacts.result(result, access.scrubbed)
+                    if contacts.TABLE.get() is not None:
+                        result = contacts.result(result)
+                except ToolError as error:
+                    if (said := contacts.mask(access.scrubbed(str(error)))) != str(error):
+                        raise ToolError(said) from None
+                    raise
             returned.answered(name, arguments, result)
             return result
         finally:
@@ -68,6 +80,7 @@ class Server(FastMCP):
             operation = operations.Operation(key, name, arguments)
             operation.resumes = name == "move_project"
             if known := operation.earlier():
+                known = access.repeated(known)
                 texts = [TextContent(type="text", text=t) for t in known["texts"]]
                 return texts if known["data"] is None else (texts, known["data"])
         except (RuntimeError, ValueError) as error:
@@ -513,7 +526,7 @@ def view(row):
 
 def glimpse(row, limit=300):
     """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
-    return dict(text=digests.masked(row)["text"][:limit], **store.mark(row))
+    return dict(text=contacts.mask(digests.masked(row)["text"])[:limit], **store.mark(row))
 
 
 def hidden_mark(snapshot, row):
@@ -1016,6 +1029,8 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
                and not digests.is_digest(r) for r in live(snapshot)):
             raise ValueError("This memory already exists.")
         if (row["text"], row["project"]) != (expected_text, expected_project):
+            if contacts.MARK.search(expected_text + expected_project):
+                raise ValueError(contacts.BACK)
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         return True, {memory_id: store.revise(row, "update", text=text, project=project)}
     return store.mutate(change, "Update memory")
@@ -2413,7 +2428,8 @@ def identity() -> dict:
         account = os.environ.get("BRAIN_GH_USER") or store.api("user")["login"]
     except RuntimeError:
         account = "the account gh uses"
-    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none")
+    limited = access.effective(store.load()) if access.rules() is not None else None
+    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none", **(dict(rights=limited) if limited else {}))
 
 
 explorer.register(sys.modules[__name__])

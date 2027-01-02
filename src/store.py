@@ -22,10 +22,13 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import access
 import activity
+import contacts
 import digest
 import guard
 import limits
+import local_copy
 import memo
 import profiles
 
@@ -75,6 +78,8 @@ class Snapshot:
     files: dict
     entries: dict
     skipped: tuple = ()
+    # All notes, when entries has only those that an AI client may read. See access.py.
+    whole: dict | None = None
 
 
 def now():
@@ -299,6 +304,8 @@ def read_cache(repo):
     """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
     if ended_path(repo).exists():
         return None
+    if not local_copy.on():
+        return local_copy.HELD.get(repo)
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
@@ -311,8 +318,14 @@ def read_cache(repo):
 
 def write_cache(repo, head, blobs, pending=None):
     """pending: files of a newer commit that an interrupted read already has."""
+    if not local_copy.on():
+        local_copy.HELD[repo] = dict(version=1, repo=repo, head=head, blobs=blobs, pending=pending or {})
+        return
     write_file(cache_path(repo), json.dumps(dict(version=1, repo=repo, head=head, blobs=blobs, **(
         dict(pending=pending) if pending else {})), ensure_ascii=False).encode())
+    if not local_copy.on():
+        # The user turned it off while this was written.
+        cache_path(repo).unlink(missing_ok=True)
 
 
 def write_file(path, data):
@@ -483,7 +496,7 @@ def load():
     """Read the current notes. Access and visibility are checked with GitHub on every call."""
     repo = repository()
     try:
-        return read_notes(repo)
+        return access.allowed(read_notes(repo))
     except (Offline, limits.RateLimited) as error:
         # Nothing is read from the copy without a check of the access, but its age says what may be missing elsewhere.
         if not (copy := read_cache(repo)) or not copy["head"]:
@@ -521,7 +534,7 @@ def read_notes(repo):
         except BaseException:
             # The old copy may be the last one, so it stays whole. The next read goes on with what came so far.
             if fresh:
-                last = cache_path(repo).stat() if cached["head"] else None
+                last = cache_path(repo).stat() if cached["head"] and local_copy.on() else None
                 write_cache(repo, cached["head"], cached["blobs"], {**cached["pending"], **fresh})
                 if last:
                     # This was no complete read.
@@ -801,6 +814,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         raise ValueError("A program on another computer cannot change what describes the project default, or a project with standing "
                          "instructions. Do it on the computer of the owner.")
     strict = checked or writer == CLIENT
+    if writer == CLIENT:
+        fields = lambda r: [t for _, t in digest.screened_fields(r)] if r else []
+        contacts.refuse_back(fields(row), fields(before), written_text(row, before or {}))
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.
     if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
@@ -1027,7 +1043,10 @@ def same_request(one, other):
 
 def prepared(snapshot, changed, **way):
     """Return the files that a change writes and its notes as they are saved, or refuse it. way: see admit."""
+    access.check(snapshot, changed)
+    changed, snapshot = access.rejoined(snapshot, changed), access.whole(snapshot)
     rows = admitted(snapshot, changed, **way)
+    access.keep_names(snapshot, rows)
     # A note that waits already is not written again.
     changed = {key: row for key, row in rows.items() if not row or row["id"] == key}
     for key, row in changed.items():
@@ -1064,7 +1083,8 @@ def mutate(change, message="Update memories", reason="", **way):
             result, changed, *extra = change(snapshot)
             if not changed:
                 return result
-            changed = {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()}
+            changed = access.rejoined(snapshot, {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()})
+            access.check(snapshot, changed, message)
             entry["ids"] = list(changed)
             files, rows = prepared(snapshot, changed, **way)
             if callable(result):
@@ -1082,11 +1102,11 @@ def mutate(change, message="Update memories", reason="", **way):
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
                 return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
             if snapshot.format == 2:
-                files |= serialize(snapshot, brain.ended(snapshot, rows))
+                files |= serialize(snapshot, brain.ended(access.whole(snapshot), rows))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True
-                memo.keep(row for row in {**snapshot.entries, **rows}.values() if row)
+                memo.keep(row for row in {**access.whole(snapshot).entries, **rows}.values() if row)
                 return result
             except Conflict:
                 if refused:

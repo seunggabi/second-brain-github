@@ -29,6 +29,8 @@ import traceback
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import access
+import contacts
 import digest
 import excluded
 import guard
@@ -260,12 +262,21 @@ hidden_projects = excluded.hidden_projects
 
 # ---- start ----
 
+def load_for(client):
+    """Return the notes that a client may read, by the name that its hook has."""
+    token = access.HOOK.set(client)
+    try:
+        return store.load()
+    finally:
+        access.HOOK.reset(token)
+
+
 def start(client, payload, folders):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
     sent = []
-    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent)["text"]
+    text = compose(project_for(folders[0]), load_for(client), budgets().get(client), sent)["text"]
     if not text:
         return None
     import returned
@@ -315,6 +326,7 @@ def estimate(text):
     return sum(max(1, len(piece.encode("utf-8", "replace")) - 1) if piece > "\x7f" else 1 for piece in PIECES.findall(text))
 
 
+@contacts.answer()
 def compose(project, snapshot, budget=None, sent=None):
     """Choose the notes and write the text that recall sends. The hook and its preview both use this, so they cannot differ.
 
@@ -353,7 +365,7 @@ def compose(project, snapshot, budget=None, sent=None):
         return dict(nothing, why=NOTHING)
 
     def plain(text, limit):
-        text = " ".join(guard.redact(text).split())
+        text = " ".join(contacts.mask(guard.redact(text)).split())
         # Escaped so that a note cannot close the wrapper.
         return (text[:limit] + ("…" if len(text) > limit else "")).replace("<", "&lt;")
 
@@ -374,7 +386,7 @@ def compose(project, snapshot, budget=None, sent=None):
             sent.append([row["id"], row["revision"], estimate(line)])
     if not entries:
         return dict(nothing, why=TOO_SMALL, skipped=len(lines))
-    return dict(text=text + end, why="", entries=entries, skipped=len(lines) - entries)
+    return dict(text=text + end, why="", entries=entries, skipped=len(lines) - entries, **(dict(masked=True) if contacts.TABLE.get() else {}))
 
 
 def preview(client, folder):
@@ -402,7 +414,7 @@ def preview(client, folder):
     why, known = judged(project)
     if not why:
         # Outside of judged, because a failed connection is no answer about the folder.
-        snapshot = store.load()
+        snapshot = load_for(client)
         why, found = judged(compose, known[0], snapshot, known[1])
     found = dict(text="", why=why, entries=0, skipped=0) if why else found
     return dict(found, tokens=estimate(found["text"]), budget=known and known[1])

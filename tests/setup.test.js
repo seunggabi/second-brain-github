@@ -111,6 +111,17 @@ test("package, Python and registry versions match", () => {
   assert.match(read(path.join(REPO, "pyproject.toml")), new RegExp(`^version = "${json(path.join(REPO, "package.json")).version}"$`, "m"));
 });
 
+test("the name that the user gave a registration stays", (t) => {
+  const box = sandbox(t), file = box.file(".cursor", "mcp.json");
+  fs.writeFileSync(file, "{}");
+  box.ok(["--yes"]);
+  const data = json(file);
+  data.mcpServers["second-brain"].env.BRAIN_REGISTRATION = "cursor";
+  fs.writeFileSync(file, JSON.stringify(data));
+  box.ok(["--yes"]);
+  assert.deepEqual(servers(box)["second-brain"].env, { BRAIN_REPO: DATA, BRAIN_GH_USER: LOGIN, BRAIN_REGISTRATION: "cursor" });
+});
+
 test("fresh install, repeated install, settings and uninstall", (t) => {
   const box = sandbox(t);
   fs.writeFileSync(box.file(".codex", "config.toml"), TOML);

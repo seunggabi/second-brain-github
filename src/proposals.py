@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import activity
+import contacts
 import digest
 import guard
 import profiles
@@ -775,7 +776,8 @@ def wanted(changed, message):
 
 def instead(snapshot, changed, files, result, message, reason):
     """Propose what store.mutate was about to commit, and return the result of the tool with the pull request in it."""
-    with one_at_a_time(snapshot.repo):
+    # The person who reviews it on GitHub sees the real text.
+    with one_at_a_time(snapshot.repo), contacts.answer(False):
         made = dict(applied=False, proposal=propose(snapshot, changed, files, message, reason))
     if isinstance(result, tuple):
         return dict(result[0], **made), *result[1:]
