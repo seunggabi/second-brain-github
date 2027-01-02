@@ -149,6 +149,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - The dashboard also speaks Spanish: choose it in **Settings**.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 - A guide to [erase text from the Git history](docs/erase-history.md) by hand, with what stays anyway and what the program does afterwards. The answer of `purge` and the privacy scan now link it in place of GitHub's guide. (#310)
+- AI apps on other computers can sign in through an HTTPS proxy of your own: `http_api.py --public-url`, and `remote approve`, `remote sessions` and `remote revoke` on the command line. Off by default. See [Access from other computers](docs/remote.md).
 
 ### Changed
 

@@ -150,6 +150,7 @@ More ways to use your notes:
 - **[Notion import](docs/cli.md#notion).** Turn the pages and tables of a Notion export into linked notes. macOS and Linux only.
 - **[Calendar file import](docs/cli.md#events-from-a-calendar-file).** Save events of an exported `.ics` file as notes. No account needed.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
+- **[Access from other computers](docs/remote.md).** AI apps elsewhere can sign in when you put an HTTPS proxy of your own in front. You allow each one on your computer and can end it alone. Off by default.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
 - **[Desktop reminders](docs/reminders.md)** for due notes, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.
 
@@ -225,7 +226,7 @@ What upstream has and this project does not:
 - Live connections to Notion, to Google, Outlook and iCloud calendars and to Gmail, and a plugin that keeps an Obsidian vault in step. Here only exported files are imported, and a vault when you run the command.
 - Push notifications in the installed web app when something is due. Here only desktop notifications, and GitHub issues while the computer is off, if you turn them on.
 - A browser extension and iOS shortcuts. Here only a bookmark that saves selected text while the dashboard is open, and notes from a phone as GitHub issues.
-- AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect.
+- AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect, unless you run [an HTTPS proxy of your own](docs/remote.md).
 - A desktop app for Windows and macOS. This project runs on macOS and Linux.
 - Search by meaning runs in Cloudflare. Here a model of about 530 MB is downloaded first.
 - Sharing in a team, with a private and a shared layer.

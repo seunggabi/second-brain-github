@@ -124,7 +124,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English, Korean and Spanish, all settings in one view. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
-| REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
+| REST and remote MCP | partial | `http_api.py`, with [sign-in](remote.md) behind an HTTPS proxy of the owner. Missing: a hosted gateway, a trial at a real public address |
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |

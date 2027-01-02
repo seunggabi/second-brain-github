@@ -1,0 +1,74 @@
+# Access from other computers
+
+An AI app on another computer or on the web can use your notes after you allow it. This is off until you start the [HTTP server](http.md) with your own HTTPS address. Nothing on a phone or a website can reach your notes without that.
+
+## What you open
+
+- **The server still listens only on `127.0.0.1`.** You need an HTTPS proxy of your own in front of it, a name for it and a certificate. This project hosts nothing and opens no tunnel.
+- **Everybody can reach the sign-in addresses.** Everything else needs a session that you allowed.
+- **Who has a session reads all your notes.** There is no session for one project. With `write` it can also add, change and delete notes, as an AI client on this computer can. Such changes carry the same mark, go through the same review and can be undone. What only the dashboard can do stays there.
+- **Your proxy sees everything**, because HTTPS ends there. So does a service that runs it for you.
+
+The safe boundary of this computer does not hold for the public address: the token file does not work there, and sessions do not work on the local address.
+
+## Start
+
+A proxy with [Caddy](https://caddyserver.com), which gets the certificate itself. The `Caddyfile`:
+
+```
+memory.example.org {
+	reverse_proxy 127.0.0.1:8766
+}
+```
+
+The proxy must pass on the `Host` header as it came. Caddy does. Nginx needs `proxy_set_header Host $host;`. Then start the server:
+
+```sh
+BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https://memory.example.org
+```
+
+## Connect a program
+
+1. Give the program the address `https://memory.example.org/mcp`. It opens a page in your browser.
+2. The page shows the name that the program chose for itself, where the access goes, what it wants and a code.
+3. On the computer that runs the server, type the code and answer `y`:
+
+   ```sh
+   BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote approve BCDF-GHJK
+   ```
+
+No password goes over the network. A code ends after 10 minutes, and five wrong codes end all that wait.
+
+**Approve only what you started yourself a moment ago.** Everybody can open such a page and send you its code with a story.
+
+A program gets `read` first. When it wants to write, it asks again, and you decide again.
+
+## See and end sessions
+
+```sh
+BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote sessions
+BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote revoke SESSION_ID
+BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote revoke --all
+```
+
+`sessions` shows the name, the scope, when it began and when it was last used, to the minute. It never shows a token. `revoke` works at once, also while the server runs, and leaves the other sessions alone. A program that got more rights has two sessions, the old one and the new one.
+
+To turn everything off, stop the server and run `remote revoke --all`. Without `--public-url` no session works, but it stays in the list until you end it or 30 days pass without use.
+
+## How it is protected
+
+- The sign-in is OAuth 2.1 from the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), with PKCE (S256 only), exact redirect addresses and a check that a token is meant for this address.
+- A one-time code works for 5 minutes, an access token for an hour. A refresh token works once. If an old one comes again, somebody else may have it, so the session ends and you connect again.
+- Only hashes of tokens are kept, in `~/.cache/second-brain-github/remote-OWNER__REPO.state`, which only you can read.
+- The server answers only when `Host` is exactly your address, and refuses requests from other web pages. It believes no forwarded header.
+- In a minute it takes 10 registrations, 10 sign-ins and 60 token requests from everybody together, and 120 requests from each session. Old registrations and waiting sign-ins are dropped.
+
+## Limits to know
+
+- Somebody who sends many requests can keep you from connecting something new while this goes on. Sessions that exist go on, but one may fail to renew itself. Block such a sender in your proxy, which alone knows the address it comes from.
+- Your proxy may log addresses. Those of the sign-in hold short-lived one-time values.
+- Any program under your user account can end or allow sessions, just as it can use your GitHub CLI login.
+
+## What was tried
+
+The OAuth client of the MCP SDK signed in, read, asked for more, wrote, renewed its token and was turned away after a revocation, through a TLS proxy on the same computer. **Not tried:** a real public address, Caddy or Nginx, and the apps of Claude, ChatGPT or others.
