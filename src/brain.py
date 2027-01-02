@@ -498,6 +498,9 @@ def view(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    # Here, because every tool that answers with a changed note comes here. Only get_handoff checks what it needs.
+    if digests.for_user_only(row):
+        out["text"] = digests.HANDOFF_TEXT
     # The name in the claim of a held note is text that waits too.
     if claims.live(row) and not digests.is_held(row):
         out["claim"] = claims.shown(row)
@@ -2288,6 +2291,8 @@ def keep(id: str, expected_revision: int) -> dict:
             raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
+        if digests.for_user_only(row):
+            raise ValueError("Only the user can keep a handoff.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
             raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))

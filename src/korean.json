@@ -1606,6 +1606,7 @@
   "Notes of other projects were added to this one, and a tag can hold up to 128 characters. Use a name of up to 117 characters.": "이 프로젝트에는 다른 프로젝트의 기억이 합쳐졌고, 태그는 128자까지입니다. 117자 이하의 이름을 쓰세요.",
   "The sources of a digest cannot be changed. Write a new digest instead.": "요약의 원본은 바꿀 수 없습니다. 대신 새 요약을 작성하세요.",
   "The sources of a digest cannot be changed. Write a new digest instead, or pass the type of another link to remove.": "요약의 원본은 바꿀 수 없습니다. 대신 새 요약을 작성하거나, 제거할 다른 링크의 종류를 넘기세요.",
+  "Only the user can keep a handoff.": "인계 글은 사용자만 그대로 유지할 수 있습니다.",
   "This task repeats. Use finish_occurrence for one date, or set_repeat never to stop it first.": "반복하는 할 일입니다. 한 날짜는 finish_occurrence를 쓰고, 끝내려면 먼저 set_repeat never로 반복을 멈추세요.",
   "This is a standing instruction. Use set_standing_instruction.": "상시 지시입니다. set_standing_instruction을 쓰세요.",
   "Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.": "사용 중인 기억만 유지할 수 있습니다. 이 기억은 set_status로 되살리세요. 초안 요약은 사용자가 확정합니다.",

@@ -53,16 +53,26 @@ class HandoffTest(TaskCase):
                      explore_memory=dict(query="printer"), review_stale={}, review_held={}, suggest_links=dict(project="p"),
                      suggest_merges=dict(project="p"), update=dict(id=self.key, tags=["x"]), link=dict(source_id=self.note, target_id=self.key),
                      bulk_edit=dict(ids=[self.key], add_tags=["y"]), get_prompt_capsule=dict(kind="project", project="p"), list_projects={})
+        calls.update(keep=dict(id=self.key, expected_revision=1), move_task=dict(id=self.key, state="todo"), resolve=dict(id=self.key, action="reopen"),
+                     unlink=dict(source_id=self.note, target_id=self.key), append=dict(id=self.key, addition="more"), set_status=dict(id=self.key, status="canonical"),
+                     claim_task=dict(id=self.key, action="progress", key="k" * 16, expected_revision=1), undo=dict(id=self.key),
+                     forget=dict(id=self.key))
+        calls["resolve snooze"] = dict(id=self.key, action="snooze", until="2999-01-01")
+        calls["resolve clear"] = dict(id=self.key, action="clear_date")
         calls["digest of its tag"] = dict(project="p", tag=next(t for t in self.row(self.key)["tags"]))
         for state in ("draft", "active"):
             brain.set_status(self.key, state)
             for name, given in calls.items():
                 with self.subTest(name, state=state):
+                    if name == "keep":
+                        given = dict(given, expected_revision=self.row(self.key)["revision"])
                     try:
                         out = asyncio.run(brain.server.call_tool(name.split()[0], given))
                     except Exception as error:
                         out = error
                     self.assertNotIn(WORDS, str(out))
+                    if name in ("undo", "forget") and self.row(self.key).get("deleted_at"):
+                        brain.undo(self.key)
 
     def test_it_ends(self):
         brain.set_status(self.key, "active")
@@ -101,8 +111,37 @@ class HandoffTest(TaskCase):
         self.assertIn("something else", self.client(handoff.get_handoff, self.key)["text"])
 
     def test_a_claim_is_no_way_to_change_it(self):
-        self.client(brain.move_task, self.key, "todo")
-        self.refused("not an open task", brain.claims.claim_task, self.key, "claim", "k" * 16, 2)
+        self.refused("cannot change a handoff", brain.move_task, self.key, "todo")
+        # An older version, or the person, can have made it a task.
+        brain.move_task(self.key, "todo")
+        for action in ("claim", "progress"):
+            self.refused("not an open task", brain.claims.claim_task, self.key, action, "k" * 16, 2)
+        # Also when claim_task itself would let it through.
+        held = self.row(self.key)
+        changed = store.revise(held, "task", text="other words")
+        self.refused("cannot change a handoff", store.mutate, lambda snapshot: (None, {self.key: changed}), owns=(brain.claims.PREFIX,))
+
+    def test_a_withdrawal_ends_the_confirmation(self):
+        for withdraw, back in ((lambda: brain.set_status(self.key, "deprecated"), lambda: brain.set_status(self.key, "active")),
+                               (lambda: brain.forget(self.key), lambda: brain.undo(self.key))):
+            brain.set_status(self.key, "draft")
+            brain.set_status(self.key, "active")
+            self.assertIn(WORDS, self.client(handoff.get_handoff, self.key)["text"])
+            withdraw()
+            self.refused("cannot change a handoff", back)
+            self.refused("not confirmed|No handoff", handoff.get_handoff, self.key)
+            # It can have come back through an older version.
+            with patch.object(handoff, "refuse"):
+                self.client(back)
+            self.refused("not confirmed", handoff.get_handoff, self.key)
+
+    def test_keep_gives_a_client_nothing(self):
+        for state, on in (("draft", None), ("active", None), ("active", "2999-01-01")):
+            brain.set_status(self.key, state)
+            with patch.object(brain, "today", return_value=on or brain.today()), self.subTest(state, on=on):
+                before = self.row(self.key)
+                self.refused("Only the user can keep", brain.keep, self.key, before["revision"])
+                self.assertEqual(self.row(self.key), before)
 
     def test_a_moved_project_needs_a_new_look_and_is_not_stopped(self):
         brain.set_status(self.key, "active")

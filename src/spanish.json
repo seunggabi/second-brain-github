@@ -1606,6 +1606,7 @@
   "Notes of other projects were added to this one, and a tag can hold up to 128 characters. Use a name of up to 117 characters.": "A este proyecto se añadieron notas de otros, y una etiqueta admite hasta 128 caracteres. Usa un nombre de 117 caracteres como máximo.",
   "The sources of a digest cannot be changed. Write a new digest instead.": "Las fuentes de un compendio no se pueden cambiar. Escribe un compendio nuevo.",
   "The sources of a digest cannot be changed. Write a new digest instead, or pass the type of another link to remove.": "Las fuentes de un compendio no se pueden cambiar. Escribe un compendio nuevo, o pasa el tipo de otro enlace para quitarlo.",
+  "Only the user can keep a handoff.": "Solo el usuario puede mantener un traspaso.",
   "This task repeats. Use finish_occurrence for one date, or set_repeat never to stop it first.": "Esta tarea se repite. Usa finish_occurrence para una fecha, o set_repeat never para detenerla primero.",
   "This is a standing instruction. Use set_standing_instruction.": "Esta es una instrucción permanente. Usa set_standing_instruction.",
   "Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.": "Solo se puede conservar un recuerdo en uso. Usa set_status para restaurar este. Un compendio en borrador lo confirma el usuario.",

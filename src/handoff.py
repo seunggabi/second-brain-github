@@ -67,24 +67,30 @@ def ends(row):
     return next(t[len(digest.HANDOFF):] for t in row["tags"] if t.startswith(digest.HANDOFF))
 
 
+def in_use(row):
+    return row["status"] in ("active", "canonical") and not row.get("deleted_at")
+
+
 def reviewed(row):
     """Tell whether the text and the sources are still the ones that the user confirmed. Without that version it is not."""
-    if digest.is_proposal(row) or row["status"] not in ("active", "canonical"):
+    if digest.is_proposal(row) or not in_use(row):
         return False
-    later = row
     for entry in reversed(row["history"]):
         before = entry["before"]
-        if before["status"] == "draft" and later["status"] in ("active", "canonical"):
+        if before["status"] == "draft" and not before.get("deleted_at"):
             return (entry["action"] == "status" and all(before.get(k) == row.get(k) for k in ("text", "source", "project"))
                     and digest.drawn_from(before) == digest.drawn_from(row))
-        later = before
+        # Taken out of use since then, which ended the confirmation, whoever brought it back.
+        if not in_use(before):
+            return False
     return False
 
 
 def refuse(row, before):
     """Keep an AI client from changing what the user reads or has confirmed. It can write a new handoff."""
     # A move of its project goes through. It then needs a new look of the user, see reviewed.
-    if digest.is_handoff(before) and row["text"] != before["text"]:
+    if digest.is_handoff(before) and (row["text"] != before["text"] or row.get("task") != before.get("task")
+                                      or in_use(row) and not in_use(before)):
         raise ValueError("An AI client cannot change a handoff. Write a new one with draft_handoff, and tell the user.")
 
 
