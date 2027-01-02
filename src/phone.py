@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import threading
+from urllib.parse import quote
 
 import activity
 import brain
@@ -16,11 +17,16 @@ import organize
 import profiles
 import store
 import sync
+import webpage
 
 LABEL, TITLE = "second-brain-note", "Note"
 PATH = ".github/ISSUE_TEMPLATE/second-brain-note.yml"
 # Each note takes three writes, and GitHub allows about 80 a minute.
 LIMIT = 20
+# GitHub names no number for its 414 URI Too Long (docs/phone.md), so this is a careful one.
+ADDRESS_LIMIT = 6000
+# The shortcut for the share sheet ends its text with this line. Others wrote what is shared.
+SHARED = re.compile(r"(?:\A|\n)Source:[^\n]*\Z")
 FORM = f"""\
 name: Second brain note
 description: Save a note. The next import on your computer saves it and closes this issue.
@@ -100,6 +106,35 @@ def form(apply=False):
     return dict(result, saved=result["status"] != "unchanged")
 
 
+# ---- the shortcuts of an iPhone ----
+
+def address(repo, text):
+    """Return the address of GitHub's page for a new note with the text filled in. Nothing is saved by opening it."""
+    found = f"https://github.com/{repo}/issues/new?template={PATH.rpartition('/')[2]}&text={quote(text, safe='')}"
+    if len(found) > ADDRESS_LIMIT:
+        raise ValueError(f"The text is too long for an address: over {ADDRESS_LIMIT} characters, so nothing was opened. "
+                         "Use a shorter text, or paste it into the form yourself.")
+    return found
+
+
+def shortcut():
+    """Show how to build the shortcuts of an iPhone. It only reads, and nothing it shows is a secret."""
+    # This also refuses a repository that is not private.
+    start = address(store.load().repo, "")
+    return dict(address=f"{start}TEXT", longest_address=ADDRESS_LIMIT, steps=[
+        "Run phone_form --apply once, and sign in to github.com in Safari on the iPhone.",
+        "In the Shortcuts app, make one shortcut for each way to get the text. Each then ends with the same actions.",
+        "Share sheet: turn on Show in Share Sheet, accept Text, URLs and Safari web pages. Add Get URLs from Input, then "
+        "Text with: Shortcut Input, an empty line, Source: and the URLs.",
+        "Typed: Ask for Input, with the type Text.",
+        "Dictated: Dictate Text.",
+        "Then in each: URL Encode the text. Add Text with the address above, with the encoded text instead of TEXT.",
+        f"Then: Count the characters of that Text. If more than {ADDRESS_LIMIT}: Show Alert (too long, nothing was "
+        "opened). Otherwise: Open URLs.",
+        "On GitHub's page, read the text and press the button to create the issue. Then run phone_import here.",
+    ])
+
+
 # ---- the import ----
 
 def login(actor):
@@ -115,6 +150,14 @@ def by_others(issue, me):
     people = [issue["author"], *((e or {}).get("editor") for e in edits["nodes"]),
               *((e or {}).get("actor") for e in issue["timelineItems"]["nodes"])]
     return any(login(p) != me.casefold() for p in people)
+
+
+def cleaned(found):
+    """Return an address of a shared page without its private fields, as the web capture does."""
+    try:
+        return webpage.parsed(json.dumps(dict(title="", url=found[0], text="")))[1]
+    except ValueError:
+        raise Refused("an address in it can be read in two ways, or holds a name or password.") from None
 
 
 def parsed(issue):
@@ -133,6 +176,8 @@ def parsed(issue):
     if kinds := sorted({kind for value in (text, *given.values()) for kind in guard.find(value)}):
         raise Refused(f"this looks like it contains a {', '.join(kinds)}. Delete this issue, because GitHub keeps "
                       "earlier versions of its text.")
+    if SHARED.search(text):
+        text = re.sub(r"https?://\S+", cleaned, text, flags=re.IGNORECASE)
     if len(text.encode()) > store.NOTE_LIMIT:
         raise Refused("the text is over 100 KB, the limit of one note.")
     try:
@@ -169,6 +214,7 @@ def save(issue, others):
     # The same ID on every computer. Two imports then cannot make two notes.
     key, given = sync.digest(source)[:32], parsed(issue)
     fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
+    others = others or bool(SHARED.search(given[0]))
 
     def change(snapshot):
         try:

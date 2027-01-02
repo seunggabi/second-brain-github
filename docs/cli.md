@@ -855,6 +855,7 @@ The first command imports now, up to 20 notes; `more` says that others still wai
 - A change to the issue after its note was saved is not taken over: the issue stays open, or open again, with a comment. Write a new one for the change, or make the same change in the note, and the next import closes the issue. Text that is changed on GitHub in the few seconds between reading and closing an issue stays only in the closed issue.
 - A note is refused if it looks like it holds a secret, is over 100 KB, has a date that does not exist, a project without notes, a reserved tag, or a text that this project already has. The issue then stays open with one comment that says why and does not repeat the text. Edit the issue, and the next import tries again. After a secret, delete the issue instead, because GitHub keeps the earlier text.
 - An empty project means `default`. The rules in `sources.json` do not apply here.
+- On an iPhone, [shortcuts](phone.md) can open the form with text from the share sheet, typed or dictated. `cli.py phone_shortcut` prints the steps.
 - A repository in the original format cannot keep where a note came from, so importing needs `migrate` first.
 
 ## First memory

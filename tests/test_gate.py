@@ -408,7 +408,7 @@ class Commands:
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
              # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
-             "phone_form", "phone_import",
+             "phone_form", "phone_import", "phone_shortcut",
              # test_mailbox.CommandTest.test_orders_to_an_ai_wait_for_review answers its question.
              "mailbox",
              # It changes who owes a task and no text. test_team shows that the preview leaves out the text of what waits.
