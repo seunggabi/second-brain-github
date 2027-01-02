@@ -17,7 +17,7 @@ Only a person at a terminal can run `share` and `unshare`. No AI client, job or 
 Before anything is sent you see the whole text, the repository, who can read it as far as GitHub says, the account that saves it, the project there, the tags and the date. Only `y` sends it. Exactly the shown text is sent. If your note changed while you read, nothing is.
 
 - **Goes:** the text, its date, and its ordinary tags if you agree. The project is `default` unless you name one. Words of someone else stay marked as such.
-- **Stays:** the history and earlier versions, links, the ID, source, due date and task state, the name of your project and repository, and which program wrote the note. The preview warns when the text itself names your project or repository.
+- **Stays:** the history and earlier versions, links, the ID, source, due date and task state, the name of your project and repository, and which program wrote the note. The preview warns when the text itself names your project or repository, or holds an email address or a phone number. It does not stop you.
 - **Is refused:** a note that is a draft, outdated, in the trash or waiting for a review, a digest, a note of an excluded project, a text with a secret or with the ID of another note of yours, and a repository that is not private.
 
 In the other repository it is a new note and passes the same checks as every other. A text that reads like orders to an AI waits there for a review.

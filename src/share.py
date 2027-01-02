@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import guard
+import privacy
 import profiles
 import store
 
@@ -318,12 +319,13 @@ def preview(repo, account, people, text, project, tags, written, others, row, mo
     who = "GitHub does not say who else can read it" if people is None else (
         f"read by {len(people)}{' or more' if len(people) == 100 else ''} account(s): {', '.join(people)}")
     names = [n for n in (store.repository(), row["project"]) if n != "default" and n.casefold() in text.casefold()]
+    names += [f"an {k}" if k[0] in "aeiou" else f"a {k}" for k in privacy.kinds(text)]
     return "\n".join((
         f"\nTo: {repo} (private, {who})", f"Saved by: {account}", f"Project there: {visible(project)}",
         f"Tags: {visible(', '.join(tags)) or 'none'}", f"Date: {written[:10]}",
         *(["It stays marked as written by someone else."] if others else []),
         "Text:", "-" * 40, visible(text), "-" * 40,
-        *([f"Look again: the text names {visible(', '.join(names))}."] if names else []),
+        *([f"Look again: the text holds {visible(', '.join(names))}."] if names else []),
         f"Stays here: {STAYS}.", GIT,
         *(["Your note goes to the trash after the copy was compared."] if move else [])))
 
@@ -344,6 +346,10 @@ def unshare(id, to="", changed_too=False):
     if repo.casefold() != mark["repo"].casefold():
         raise ValueError(f"The note was shared with {mark['repo']}, and the profile {mark['to']} now leads to {repo}. Nothing was done.")
     copy = ask(mark["to"], repo, do="look", key=mark["id"])
+    if not copy["found"] and mark["id"] not in {m["id"] for m in row.get("shared", [])}:
+        # A try that never arrived. With a mark, the next share would count it as one that ended.
+        record(mark["id"], None)
+        return dict(status="No copy had arrived there, so there is nothing to take back.", repository=repo)
     status = "The copy was not in use there any more. The share has ended."
     if copy["found"] and not copy["trashed"]:
         changed = copy["revision"] != 1 or copy["content"] != mark["content"]
