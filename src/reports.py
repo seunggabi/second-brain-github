@@ -352,11 +352,17 @@ def closeout(project, seen=""):
 
 # ---- the command ----
 
-def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False):
+def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False, among=(), dismiss="", days=30):
     if kind == "guide":
         import collect
 
         return collect.guide(project, sections, out, apply, seen)
+    if kind in ("lessons", "faq", "compact"):
+        import collect
+
+        if kind == "lessons":
+            return collect.lessons(among, dismiss)
+        return collect.faq(project, apply, seen) if kind == "faq" else collect.compact(project, days, apply, seen)
     if kind == "compare":
         return compare(project, first, second)
     if kind == "quality":

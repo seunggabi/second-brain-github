@@ -342,6 +342,9 @@ def compose(project, snapshot, budget=None, sent=None):
     shown = {r["id"] for _, r, _ in lines}
     notes = [r for r in rows if r["id"] not in shown and not r.get("task") and (r.get("snoozed_until") or "") <= on]
     notes.sort(key=lambda r: ("canonical", "active", "draft").index(r["status"]))
+    import collect
+
+    notes = collect.substitute(notes, rows)
     lines += [("unreviewed draft" if r["status"] == "draft" else "note", r, 700) for r in notes[:5]]
     if not lines:
         return dict(nothing, why=NOTHING)

@@ -347,8 +347,10 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
                             "quality: what to review, and how that changed. topics: months by project and tag.\n"
-                            "closeout: what is open before a project is archived. guide: an onboarding guide of one project in Markdown.")
-    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "guide"])
+                            "closeout: what is open before a project is archived. guide: an onboarding guide of one project in Markdown.\n"
+                            "lessons: notes that several named projects each have. faq: a FAQ from notes tagged question.\n"
+                            "compact: one short summary of notes that were not returned for a while.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "guide", "lessons", "faq", "compact"])
     sub.add_argument("--project", default="")
     sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
     sub.add_argument("--to", dest="second", default="", help="compare: the later one")
@@ -356,7 +358,10 @@ def build_parser(tools):
     sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report. Others: of the preview")
     sub.add_argument("--section", dest="sections", action="append", default=[], help="guide: setup, verification, decisions, open, instructions or notes, once for each")
     sub.add_argument("--out", default="", help="guide: a new file for the guide")
-    sub.add_argument("--apply", action="store_true", help="write what the preview showed")
+    sub.add_argument("--apply", action="store_true", help="guide, faq, compact: write what the preview showed")
+    sub.add_argument("--among", action="append", default=[], help="lessons: a project to compare, at least two")
+    sub.add_argument("--dismiss", default="", help="lessons: the key of a suggestion to leave out from now on")
+    sub.add_argument("--days", type=int, default=30, help="compact: how long a note was not returned, 30 unless you choose")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")

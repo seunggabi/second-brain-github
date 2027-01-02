@@ -675,6 +675,9 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 .venv/bin/python src/cli.py report topics --period 2026-01 --period 2026-02..2026-03
 .venv/bin/python src/cli.py report closeout --project default
 .venv/bin/python src/cli.py report guide --project default
+.venv/bin/python src/cli.py report lessons --among default --among travel
+.venv/bin/python src/cli.py report faq --project default
+.venv/bin/python src/cli.py report compact --project default --days 30
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
@@ -686,6 +689,12 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 `closeout` lists open and done tasks, open decisions, unclear notes, what active projects use and what open tasks wait for outside the project, each with its ID and revision. It gives a summary to edit. It archives and moves nothing: the answer names the commands. With `--seen VALUE` of an earlier report it says whether a cited note changed.
 
 `guide` writes an onboarding guide of one project in Markdown, from its confirmed notes and the standing instructions that are switched on. Notes with the tag `setup`, `verification` or `test`, `decision`, and open tasks have their own sections, and a section without a note says `Missing`. Each note is quoted as it is, with its ID, revision and link; secrets are masked, and text that reads like orders is not shown. Without `--apply` you only see the guide. `--out FILE --apply --seen VALUE`, with the value of that preview, writes a new file; it replaces none. `--section setup`, once for each, keeps only those sections.
+
+`lessons` compares the confirmed notes of the projects that you name with `--among`, and suggests those that at least two of them have. It shows each example with its tags and numbers, says when they may contradict each other, and offers a draft without links, addresses, ticket numbers and the project names. Read it for names yourself, edit it, and save it with `save_memory` where you choose. `--dismiss KEY` leaves a suggestion out from now on. Standing instructions are never compared.
+
+`faq` groups the notes of one project with the tag `question`, counts the different wordings, and quotes the confirmed notes that you linked to them. A question without one is unanswered, and answers that differ are flagged. It collects no searches. `--apply --seen VALUE` saves a draft with its sources; it is used only after `set_status ID active`, and no longer once a source changes.
+
+`compact` suggests one short summary of at least three notes that were not returned to an AI client for `--days` days. It needs the record of returned notes (`recalled --record on`) to cover that time, and says `unknown` otherwise. The record knows only this computer. Tasks, standing instructions, decisions and notes that disagree are left out. It shows both versions and the estimated tokens that it saves, and `--apply --seen VALUE` saves a draft. After `set_status ID active`, a session start sends the summary in place of its sources, which stay searchable. A changed source ends that at once, and so does `forget` on the summary.
 
 ## Most recalled notes
 

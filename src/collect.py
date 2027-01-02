@@ -64,6 +64,8 @@ def groups(rows, pairs):
 
 def differ(a, b):
     """Tell whether two notes about the same may say different things: only one says not, or the numbers differ."""
+    # The numbers of a ticket or an address say nothing about the lesson.
+    a, b = PRIVATE.sub("", a), PRIVATE.sub("", b)
     return bool(NOT.search(a)) != bool(NOT.search(b)) or NUMBERS.findall(a) != NUMBERS.findall(b)
 
 
@@ -149,3 +151,161 @@ def guide(project, sections=(), out="", apply=False, seen=""):
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         file.write(text)
     return dict(report, written=True, file=out)
+
+
+# ---- lessons that come back in chosen projects ----
+
+PRIVATE = re.compile(r"https?://\S+|\S+@\S+|\b[0-9a-f]{12,}\b|\b[A-Z][A-Z0-9]+-\d+\b|#\d+")
+
+
+def lessons(among=(), dismiss=""):
+    """Suggest notes that several of the named projects each recorded. Nothing is written but a dismissal."""
+    if dismiss:
+        return links.dismiss([dismiss])
+    snapshot = store.load()
+    names = list(dict.fromkeys(brain.named_project(snapshot, n.strip()) for n in among if n.strip()))
+    if len(names) < 2:
+        raise ValueError("Name at least two projects, each with --among.")
+    own = {}
+    for name in names:
+        for row in notes_of(snapshot, name):
+            # Standing instructions never travel, and a note of two of the projects was not recorded twice.
+            if "standing" not in row["tags"] and sum(brain.in_project(row, n) for n in names) == 1:
+                own[row["id"]] = row, name
+    rows = [row for row, _ in own.values()]
+    pairs = [(i, j) for i, j in near(rows) if own[rows[i]["id"]][1] != own[rows[j]["id"]][1]]
+    gone, found = links.dismissed(), []
+    for group in groups(rows, pairs):
+        if len({own[r["id"]][1] for r in group}) < 2:
+            continue
+        mark = hashlib.sha256(" ".join(["lesson", *sorted(r["id"] for r in group)]).encode()).hexdigest()[:24]
+        if mark in gone:
+            continue
+        texts = [shown(r) for r in group]
+        draft = PRIVATE.sub("[removed]", texts[0])
+        for name in names:
+            draft = re.sub(re.escape(name), "[project]", draft, flags=re.IGNORECASE)
+        found.append(dict(key=mark, may_contradict=any(differ(a, b) for a, b in combinations(texts, 2)), draft=draft,
+                          examples=[dict(about(r), project=own[r["id"]][1], text=text, numbers=NUMBERS.findall(text),
+                                         tags=sorted(t for t in r["tags"] if not digest.queue_tag(t))) for r, text in zip(group, texts)]))
+    return dict(projects=names, suggestions=found,
+                next=["Edit a draft yourself, check it for names, and save it where you choose: cli.py save_memory \"TEXT\" --project NAME.",
+                      "Not useful: cli.py report lessons --dismiss KEY."])
+
+
+# ---- a FAQ from saved questions ----
+
+def own_notes(snapshot, name):
+    """Return what a summary may be written from: the user's own notes that have this project first."""
+    return [r for r in notes_of(snapshot, name) if r["project"] == name and not store.from_others(r)]
+
+
+def faq(project, apply=False, seen=""):
+    if not project.strip():
+        raise ValueError("Name the project.")
+    snapshot = store.load()
+    name = brain.named_project(snapshot, project.strip())
+    rows = own_notes(snapshot, name)
+    questions = [r for r in rows if "question" in r["tags"]]
+    answers = {r["id"]: r for r in rows if "question" not in r["tags"]}
+    linked = {q["id"]: {e["target"] for e in q["links"] if e["type"] not in ("supersedes", "drawn_from")} & set(answers) for q in questions}
+    for key, row in answers.items():
+        for link in row["links"]:
+            if link["type"] not in ("supersedes", "drawn_from") and link["target"] in linked:
+                linked[link["target"]].add(key)
+    # The same words saved again, as by a second import, are one occurrence.
+    asked = lambda group: len({" ".join(q["text"].casefold().split()) for q in group})
+    text, sources, found, left = f"FAQ: {name}", {}, [], 0
+    for group in sorted(groups(questions, near(questions)), key=lambda g: -asked(g)):
+        given = [answers[k] for k in sorted(set().union(*(linked[q["id"]] for q in group)))]
+        texts = list({" ".join(shown(a).casefold().split()): shown(a) for a in given}.values())
+        flag = ("unanswered" if not given else "conflicting" if any(differ(a, b) for a, b in combinations(texts, 2))
+                else "several answers" if len(texts) > 1 else "answered")
+        part = f"\n\nQ: {digest.excerpt(shown(group[0]), 300)['text']} (asked {asked(group)}x)"
+        part += "".join(f"\nA: {digest.excerpt(shown(a), 600)['text']} (note {a['id'][:8]}, revision {a['revision']})" for a in given)
+        part += "\nNo confirmed answer." if not given else "\nThe answers may conflict." if flag == "conflicting" else ""
+        cited = {r["id"]: r for r in [*group, *given]}
+        if len(text + part) > digest.DIGEST_CHARS or len({*sources, *cited}) > digest.MAX_SOURCES:
+            left += 1
+            continue
+        text, sources = text + part, {**sources, **cited}
+        found.append(dict(flag=flag, asked=asked(group), questions=[about(q) for q in group], answers=[about(a) for a in given]))
+    if not found:
+        return dict(project=name, groups=[], applied=False,
+                    next="Save a question with save_memory, tag it: cli.py update ID --tags question. Link an answer: cli.py link.")
+    return propose(name, list(sources.values()), text, apply, seen, dict(project=name, groups=found, left_out_for_size=left))
+
+
+# ---- a compact summary of notes that are rarely used ----
+
+# A confirmed summary that starts with this line stands for its sources when a session starts.
+HEAD = "Compact summary, sent at session start in place of its sources:"
+# A session start cuts a note here.
+SHORT, FEWEST = 700, 3
+
+
+def unknown_use(days):
+    """Return why nobody can tell what was unused in the last days, or the rows of the record of returned notes."""
+    record = returned.state(activity.stored(store.recalls_path()))
+    if record is None:
+        return "The record of returned notes is off. Turn it on: cli.py recalled --record on.", []
+    start = (date.fromisoformat(store.today()) - timedelta(days=days - 1)).isoformat()
+    if record["days"] < days:
+        return f"The record keeps {record['days']} days. For a period of {days}: cli.py recalled --keep_days {days}.", []
+    if not record.get("since") or record["since"] >= start:
+        return f"The record does not cover the last {days} days yet.", []
+    rows = [r for r in record["rows"] if r["day"] >= start]
+    return ("" if rows else "Nothing at all was recorded in this period, so the record may not be working."), rows
+
+
+def compact(project, days=30, apply=False, seen=""):
+    if not 1 <= days <= returned.DAYS[1]:
+        raise ValueError(f"--days is 1 to {returned.DAYS[1]}.")
+    if not project.strip():
+        raise ValueError("Name the project.")
+    why, used = unknown_use(days)
+    if why:
+        return dict(usage="unknown", why=why, applied=False)
+    import hook
+
+    snapshot = store.load()
+    name = brain.named_project(snapshot, project.strip())
+    rows = own_notes(snapshot, name)
+    start = (date.fromisoformat(store.today()) - timedelta(days=days - 1)).isoformat()
+    busy = {n[0] for row in used for n in row["notes"]}
+    # Two notes about the same that disagree are disputed.
+    busy |= {rows[i]["id"] for pair in near(rows) if differ(rows[pair[0]]["text"], rows[pair[1]]["text"]) for i in pair}
+    # Also a draft that waits covers its sources, so that it is not proposed twice.
+    busy |= {k for r in digest.kept(snapshot) if r["status"] != "deprecated" and digest.is_digest(r)
+             and r["text"].startswith(HEAD) for k in digest.drawn_from(r)}
+    text, chosen, before = HEAD, [], []
+    line = lambda value: "- [note] " + " ".join(value.split())[:SHORT]
+    for row in rows:
+        full = shown(row)
+        if (row["id"] in busy or row.get("task") or row.get("due") or {"standing", "decision"} & set(row["tags"])
+                or digest.changed_on(row) >= start or full == digest.NOT_SHOWN):
+            continue
+        first = re.split(r"(?<=[.!?。])\s+", " ".join(full.split()))[0]
+        part = f"\n- {first[:80]}{'…' if len(first) > 80 else ''} ({row['id'][:8]})"
+        if len((text + part).replace("<", "&lt;")) <= SHORT and len(chosen) < digest.MAX_SOURCES:
+            text, chosen = text + part, [*chosen, row]
+            before.append(dict(about(row), text=full))
+    saved = sum(hook.estimate(line(b["text"])) for b in before) - hook.estimate(line(text))
+    report = dict(project=name, usage=f"not returned to an AI client on this computer in the last {days} days",
+                  before=before, tokens_saved_estimate=saved,
+                  limits="Other computers and answers lost while two programs wrote are not in this record.")
+    if len(chosen) < FEWEST or saved <= 0:
+        return dict(report, applied=False, next=f"Nothing to suggest: fewer than {FEWEST} such notes, or a summary would not be shorter.")
+    return propose(name, chosen, text, apply, seen, report)
+
+
+def substitute(notes, rows):
+    """For a session start: put a confirmed compact summary in place of its sources.
+
+    rows: all that this session may see. A summary with a source outside them would quote it, so it is dropped instead.
+    """
+    allowed = {r["id"] for r in rows}
+    compact_ones = [r for r in notes if digest.is_digest(r) and r["text"].startswith(HEAD)]
+    stands = [r for r in compact_ones if allowed.issuperset(digest.drawn_from(r))]
+    covered = {k for r in stands for k in digest.drawn_from(r)}
+    return stands + [r for r in notes if r not in compact_ones and (r["id"] not in covered or "standing" in r["tags"])]

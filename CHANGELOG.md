@@ -19,6 +19,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
 - `cli.py report closeout` says what is still open in a project before you archive it. It archives nothing. (#468)
 - `cli.py report guide` writes a source-linked onboarding guide of one project as Markdown, after a preview. (#455)
+- `cli.py report lessons` suggests notes that several projects you name each recorded. It writes no note. (#456)
+- `cli.py report faq` drafts a FAQ from notes tagged `question` and the notes linked to them. It waits for your approval. (#480)
+- `cli.py report compact` suggests a short summary of notes that were not returned for a while. Approved, it stands for them at session start until a source changes. (#482)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
