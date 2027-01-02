@@ -24,6 +24,8 @@
     "src/github_capture.py",
     "src/chats.py",
     "src/collect.py",
+    "src/reports.py",
+    "src/simulate.py",
     "src/feedback.py",
     "src/returned.py",
     "src/compare.py",
