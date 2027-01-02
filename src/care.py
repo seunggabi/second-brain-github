@@ -187,6 +187,7 @@ def restic_drill(snapshot, path, folder):
                 restic("dump", snapshot, path, output=file)
             report = restore_drill(backup, folder / "notes")
         except BaseException:
+            finish()
             # Half a backup proves nothing, and it is not encrypted.
             backup.unlink(missing_ok=True)
             if made:
@@ -196,16 +197,30 @@ def restic_drill(snapshot, path, folder):
     return dict(report, snapshot=snapshot, seconds=round(time.monotonic() - began, 2))
 
 
+STOPS = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+
+
+def finish():
+    """Let nothing stop the clean-up that follows. A closed terminal first ends the input, and its signal comes while files are removed."""
+    # Only the main thread can do this.
+    with contextlib.suppress(ValueError):
+        for number in (*STOPS, signal.SIGINT):
+            signal.signal(number, signal.SIG_IGN)
+
+
 def stop(number, _):
     """End as an exception, so that the clean-up runs and restic is stopped too."""
+    finish()
     raise SystemExit(128 + number)
 
 
 @contextlib.contextmanager
 def stoppable():
     """Let a request to end, or a closed terminal, run the clean-up of what is inside."""
+    stopped = {s: signal.getsignal(s) for s in (*STOPS, signal.SIGINT)}
     try:
-        stopped = {s: signal.signal(s, stop) for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s}
+        for number in STOPS:
+            signal.signal(number, stop)
     except ValueError:
         # Only the main thread can do this.
         stopped = {}

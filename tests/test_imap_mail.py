@@ -354,6 +354,20 @@ class CommandTest(MailboxCase):
             code, shown = self.run_it(self.server({}), *days)
             self.assertEqual((code, "must be days" in shown, self.asked.called), (1, True, False), shown)
 
+    def test_a_signal_while_the_folder_is_removed_leaves_no_mail(self):
+        # A closed terminal ends the input first, so its signal comes then.
+        remove = os.unlink
+        for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            def unlink(*args, **options):
+                if str(args[0]).endswith(".eml"):
+                    signal.raise_signal(number)
+                remove(*args, **options)
+            before = signal.getsignal(number)
+            with self.subTest(number), patch("os.unlink", unlink), patch("imap_mail.fetch", wraps=imap_mail.fetch) as read:
+                self.assertIn("Nothing was saved.", self.run_it(self.server({1: message("<1@x>")}), answers=[EOFError])[1])
+                self.assertFalse(Path(read.call_args.args[7]).exists())
+                self.assertIs(signal.getsignal(number), before)
+
     def test_a_closed_terminal_leaves_no_mail_on_the_disk(self):
         for number in (signal.SIGTERM, signal.SIGHUP):
             before = signal.getsignal(number)

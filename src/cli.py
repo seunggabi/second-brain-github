@@ -488,19 +488,22 @@ def read_mailbox(host, user, folder_name, port, **choice):
     mail.chooser(choice["senders"], choice["subjects"], None, since, until)
     imap_mail.window(since, until)
     with care.stoppable(), tempfile.TemporaryDirectory() as folder:
-        counts = imap_mail.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
-        if not counts["fetched"]:
-            return dict(server=counts, status="There is no message to show.")
-        preview = mail.save_mail([folder], **choice)
-        preview.update(server=counts, status="preview, nothing was written")
-        if not any(n["status"] in ("new", "updated") for n in preview["notes"]):
-            return preview
-        print(render(preview))
         try:
-            agreed = input("Save these notes? [y/N] ").strip().lower() in ("y", "yes")
-        except EOFError:
-            agreed = False
-        return mail.save_mail([folder], **choice, apply=True) if agreed else dict(status="Nothing was saved.")
+            counts = imap_mail.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
+            if not counts["fetched"]:
+                return dict(server=counts, status="There is no message to show.")
+            preview = mail.save_mail([folder], **choice)
+            preview.update(server=counts, status="preview, nothing was written")
+            if not any(n["status"] in ("new", "updated") for n in preview["notes"]):
+                return preview
+            print(render(preview))
+            try:
+                agreed = input("Save these notes? [y/N] ").strip().lower() in ("y", "yes")
+            except EOFError:
+                agreed = False
+            return mail.save_mail([folder], **choice, apply=True) if agreed else dict(status="Nothing was saved.")
+        finally:
+            care.finish()
 
 
 def settings_command(setting, value, reset, apply, add, remove):
