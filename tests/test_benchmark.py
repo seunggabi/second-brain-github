@@ -126,5 +126,42 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual([line.split(": ")[-1] for line in untuned.summary(ours, theirs, first=False)[::2]], ["for orientation only"] * 3)
 
 
+class LanguageReportTest(unittest.TestCase):
+    """benchmarks/languages.py judges each language on its own."""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+        self.addCleanup(sys.path.pop, 0)
+        import languages
+
+        self.languages = languages
+        self.questions = [("ko", "가", ["a"]), ("en", "b", ["b"]), ("cross", "c", ["c"])]
+
+    def found(self, *orders, model="m"):
+        return dict(model=model, orders=list(orders))
+
+    def test_a_loss_in_one_language_fails_although_the_total_is_the_same(self):
+        away = ["x1", "x2", "x3", "x4", "x5"]
+        base = self.found(["a"], [*away, "b"], ["c"])
+        candidate = self.found([*away, "a"], ["b"], ["c"])
+        text, code = self.languages.report(self.questions, base, candidate)
+        self.assertEqual(code, 1)
+        self.assertIn("**Lost: Korean.**", text)
+        self.assertIn("a: 1 to 6", text)
+        self.assertEqual(self.languages.report(self.questions, base, base)[1], 0)
+
+    def test_a_missing_run_or_another_model_is_incomplete(self):
+        base = self.found(["a"], ["b"], ["c"])
+        for candidate in None, self.found(["a"], ["b"], ["c"], model="n"):
+            text, code = self.languages.report(self.questions, base, candidate)
+            self.assertEqual(code, 2)
+            self.assertIn("Incomplete", text)
+
+    def test_the_questions_cover_every_group(self):
+        notes, questions = self.languages.probe()
+        self.assertEqual({group for group, _, _ in questions}, set(self.languages.GROUPS))
+        self.assertTrue(all(set(answers) <= set(notes) for _, _, answers in questions))
+
+
 if __name__ == "__main__":
     unittest.main()

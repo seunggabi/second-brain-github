@@ -52,7 +52,10 @@ These questions go to the ranking, which `recall` shares with the other searches
 python benchmarks/search.py              # quality
 python benchmarks/search.py --speed      # warm p95 and memory on 5,000 notes
 python benchmarks/search.py OTHER_CHECKOUT
+python benchmarks/languages.py OTHER_CHECKOUT   # by language, with OTHER_CHECKOUT as the base
 ```
+
+A pull request that changes the ranking runs `languages.py` in CI and puts its report in the run summary. It asks the Korean, English and cross-language questions of `probe.txt` to both versions. The run fails when the Recall@5 of one of the three groups falls at all, also if the total stays the same. It is marked incomplete when a side cannot run the same model.
 
 It uses fixed synthetic notes and queries, and needs the search model in the cache. [Search compared with upstream](benchmark.md) uses other questions. The ranking of whole notes was not tuned on them, but the size of a part and its limit of 0.3 were chosen with some of its long conversations. Half of the queries of each kind are for tuning and the other half are reported beside them.
 
