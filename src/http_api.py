@@ -126,7 +126,7 @@ class Gate:
             more = message.get("more_body", False)
             if len(body) > self.body_limit(scope):
                 refused = 413, "The request is too large.", "too_large"
-        refused = refused or self.body_refusal(scope, bytes(body))
+        refused = refused or self.body_refusal(scope, body)
         if refused:
             headers = refused[3] if len(refused) > 3 else {"WWW-Authenticate": "Bearer"} if refused[0] == 401 else {}
             return await problem(request_id, *refused[:3], **headers)(scope, receive, reply)
@@ -198,6 +198,9 @@ class RemoteGate(Gate):
         elif path in self.open and scope["method"] == "POST":
             if form != "application/x-www-form-urlencoded":
                 return 415, "Send application/x-www-form-urlencoded.", "invalid"
+            if path == "/revoke" and b"client_secret=" not in body:
+                # The mcp package turns away a client without a secret here, although it knows such clients.
+                body += b"&client_secret="
             # The mcp package reads this field, but does not compare it.
             if path == "/token" and not all(map(self.provider.ours, parse_qs(body.decode("latin-1")).get("resource", []))):
                 return 400, "invalid_target", "invalid"

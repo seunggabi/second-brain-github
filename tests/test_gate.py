@@ -341,7 +341,7 @@ class Commands:
             for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
-            list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
+            list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
