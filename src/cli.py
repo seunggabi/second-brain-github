@@ -580,7 +580,7 @@ def run(name, arguments, confirmed, seen=None):
             at_terminal("It asks before it changes what a project gets.")
         return subscriptions.command(**arguments, agree=agreed)
     if name == "cleanup":
-        if arguments["save"] or arguments["apply"]:
+        if any(arguments[k] for k in ("save", "apply", "disable", "enable")):
             at_terminal("It asks before it writes.")
         return cleanup.command(**arguments, agree=agreed)
     if name == "team":

@@ -85,9 +85,9 @@ def declared(root):
                         versions = {p.get("version") for p in found[lock][lockfile].get("package", []) if normal(p.get("name", "")) == normal(name)}
                         # Several locked versions differ by platform, so none of them is the one.
                         locked = versions.pop() if len(versions) == 1 else None
-                    out.append(dict(name=name, module=here.relative_to(root).as_posix(), declared=version[:60],
+                    out.append(dict(name=name, module=here.relative_to(root).as_posix(), declared=version,
                                     declared_in=(here / manifest).relative_to(root).as_posix(),
-                                    locked=locked[:60] if isinstance(locked, str) else None,
+                                    locked=locked if isinstance(locked, str) else None,
                                     locked_in=(lock / lockfile).relative_to(root).as_posix() if locked else None))
     except (AttributeError, TypeError):
         raise ValueError("A manifest or lock file does not have the usual form, so nothing is suggested.") from None

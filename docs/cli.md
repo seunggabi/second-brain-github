@@ -673,7 +673,7 @@ The sentence is read by a fixed grammar, not by a model. The preview shows how i
 - 한국어: `NAME 프로젝트의`, then `N일 넘은` (`지난`), then `초안`, `검토 안 한 초안`, `검토 안 한 노트`, `활성 노트`, `확정 노트` or `노트`.
 - Español: `borradores`, `borradores sin revisar`, `notas sin revisar`, `notas activas`, `notas canónicas` or `notas`, then `del proyecto NAME` and `de más de N días`.
 - `--apply` changes the notes after a yes at this terminal, and stops if a note changed since the preview. The result has a `group`: `undo --group GROUP --apply` takes the run back.
-- `--save NAME` keeps the sentence as a rule, `--rule NAME` runs it, `--disable NAME` and `--enable NAME` switch it. Rules stay on this computer.
+- `--save NAME` keeps the sentence as a rule, `--rule NAME` runs it, `--disable NAME` and `--enable NAME` switch it. They ask for a terminal. Rules stay on this computer.
 - Standing instructions, digests, held notes and projects that your hook settings leave out are never changed. The text of a note is never read as a command.
 
 ## Confirm a permanent delete

@@ -25,6 +25,7 @@
     "src/chats.py",
     "src/cleanup.py",
     "src/feedback.py",
+    "src/reports.py",
     "src/returned.py",
     "src/compare.py",
     "src/bundle.py",

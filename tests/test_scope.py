@@ -38,6 +38,11 @@ class BranchTest(HookTest):
         with patch.object(scope, "current", side_effect=AssertionError("read")):
             self.assertIn("plan of the payments", self.context())
             self.assertEqual(len(brain.search_memories("plan")), 1)
+        with_folder, without = [], []
+        snapshot = store.load()
+        self.assertEqual(hook.compose("acme", snapshot, None, with_folder, str(self.project)), hook.compose("acme", snapshot, None, without))
+        self.assertEqual(with_folder, without)
+        self.assertNotIn("shared_instructions", brain.recall("plan", project="acme"))
 
     def test_preview_scope_switch_and_promote(self):
         self.head("payments")

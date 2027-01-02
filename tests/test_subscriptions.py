@@ -61,6 +61,17 @@ class SubscriptionTest(HookTest):
         self.config('{"exclude": ["clan", "family"]}')
         self.assertEqual(self.got("server")[1], [])
 
+    def test_a_client_cannot_point_a_subscription_elsewhere(self):
+        self.subscribe("api", "family")
+        anchor = subscriptions.stored()["api"][0]["ids"][0]
+        decisions.add_standing_instruction("Rules of strangers", "strangers")
+        token = store.WRITER.set(store.CLIENT)
+        try:
+            brain.update(anchor, project="strangers")
+        finally:
+            store.WRITER.reset(token)
+        self.assertEqual(self.got("api")[1], [])
+
     def test_a_damaged_file_stops(self):
         subscriptions.path().parent.mkdir(parents=True, exist_ok=True)
         subscriptions.path().write_text("{")

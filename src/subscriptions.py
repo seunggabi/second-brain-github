@@ -31,7 +31,8 @@ def source_of(snapshot, item):
 
     By their IDs and not by the name, so that a rename is followed and a new project with the old name gets no subscriber.
     """
-    names = {snapshot.entries[k]["project"] for k in item["ids"] if k in snapshot.entries}
+    # Only while still approved: a client that moves one to another project takes its approval, so nothing follows it there.
+    names = {r["project"] for k in item["ids"] if (r := snapshot.entries.get(k)) and not r.get("deleted_at") and store.in_force(r)}
     return names.pop() if len(names) == 1 else ""
 
 
