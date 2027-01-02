@@ -358,6 +358,8 @@ def run(kind, project="", first="", second="", period=(), seen=""):
         return compare(project, first, second)
     if kind == "changes":
         return suggest.changes(project)
+    if kind == "documents":
+        return suggest.documents(project)
     if kind == "quality":
         return quality(project)
     if kind == "topics":
