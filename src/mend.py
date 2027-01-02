@@ -157,6 +157,8 @@ def check_notes(restore="", agree=None):
         raise ValueError(f"{item['advice']} Nothing was changed.")
     valid = restored(clear[path][0])
     row = json.loads(valid)
+    # The words may have been saved again while this note could not be read.
+    brain.refuse_duplicate(snapshot, {}, dict(row, deleted_at="broken"), row)
     # A mark in the broken file counts too, because the text that it lost can be what waits.
     hidden = digest.is_held(row) or digest.HELD in snapshot.files[path] or brain.digests.text_withheld(snapshot, row)
     lines = lost(snapshot.files[path], clear[path][0])

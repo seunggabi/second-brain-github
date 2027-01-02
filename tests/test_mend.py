@@ -117,6 +117,18 @@ class NotesTest(RepositoryTest):
             self.restore(key, someone)
         self.assertIn("station", self.github.files[path])
 
+    def test_words_that_were_saved_again_do_not_come_back_twice(self):
+        key, path = self.note()
+        self.damage(path)
+        again, _ = self.note()
+        self.assertNotEqual(again, key)
+        before = dict(self.github.files)
+        with self.assertRaisesRegex(ValueError, f"already exists as {again}"):
+            self.restore(key)
+        self.assertEqual(self.github.files, before)
+        brain.forget(again)
+        self.assertEqual(self.restore(key)[0]["id"], key)
+
     def test_a_deleted_note_stays_deleted(self):
         key, path = self.note()
         brain.forget(key)

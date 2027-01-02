@@ -902,6 +902,7 @@ class StorageTest(RepositoryTest):
         self.assertRaisesRegex(ValueError, "not found", brain.forget, key, expected_revision=3)
         self.assertIs(brain.delete_memory(key), False)
 
+    def test_original_format_refuses_unsafe_writes(self):
         rows = self.legacy("one", "two")
         self.assertRaisesRegex(ValueError, "migrate", brain.update, rows[0]["id"], "x", expected_revision=1)
         self.github.files["memories.json"] = store.dump([*rows, rows[0]])

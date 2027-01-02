@@ -1618,6 +1618,13 @@
   "valid_until": "유효 종료일",
   "snoozed_until": "다시 알림 날짜",
   "approved": "승인",
-  "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings.": "이 컴퓨터에서 이 설정을 읽을 수 없습니다. 대시보드나 cli.py settings로 확인해 주세요."
+  "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings.": "이 컴퓨터에서 이 설정을 읽을 수 없습니다. 대시보드나 cli.py settings로 확인해 주세요.",
+  "No open issue with this number waits for the import.": "이 번호로 가져오기를 기다리는 열린 이슈가 없습니다.",
+  "Pass --seen only with --update.": "--seen은 --update와 함께만 쓸 수 있습니다.",
+  "The note has nothing to take from this issue. The next import closes it.": "이 이슈에서 기억으로 가져올 내용이 없습니다. 다음 가져오기가 이슈를 닫습니다.",
+  "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "이 이슈의 기억을 업데이트할 수 없습니다. 저장된 적이 없거나, 휴지통에 있거나, 검토를 기다리거나, 제외된 기억입니다.",
+  "The note or the issue changed since the preview. Run it again without --seen.": "미리보기 뒤에 기억이나 이슈가 바뀌었습니다. --seen 없이 다시 실행해 주세요.",
+  "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "이 기억이 다른 곳에서 바뀌어 삭제하지 않았습니다. get으로 다시 읽고, 삭제하기 전에 사용자에게 다시 확인해 주세요.",
+  "This memory changed elsewhere. Run the preview again.": "이 기억이 다른 곳에서 바뀌었습니다. 미리보기를 다시 실행해 주세요."
  }
 }

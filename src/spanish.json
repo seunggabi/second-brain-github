@@ -1618,6 +1618,13 @@
   "valid_until": "fin de validez",
   "snoozed_until": "fecha de aplazamiento",
   "approved": "aprobación",
-  "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings.": "Este ajuste no se puede leer en este equipo. Míralo en el panel o con cli.py settings."
+  "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings.": "Este ajuste no se puede leer en este equipo. Míralo en el panel o con cli.py settings.",
+  "No open issue with this number waits for the import.": "No hay ninguna incidencia abierta con este número que espere la importación.",
+  "Pass --seen only with --update.": "Usa --seen solo con --update.",
+  "The note has nothing to take from this issue. The next import closes it.": "La nota no tiene nada que tomar de esta incidencia. La próxima importación la cierra.",
+  "The note of this issue cannot be updated: it was never saved, is in the trash, waits for review or is left out.": "La nota de esta incidencia no se puede actualizar: nunca se guardó, está en la papelera, espera revisión o está excluida.",
+  "The note or the issue changed since the preview. Run it again without --seen.": "La nota o la incidencia cambió después de la vista previa. Ejecútalo de nuevo sin --seen.",
+  "This memory changed elsewhere, so it was not deleted. Read it again with get and ask the user again before you delete it.": "Esta nota cambió en otro lugar, así que no se eliminó. Léela de nuevo con get y vuelve a preguntar al usuario antes de eliminarla.",
+  "This memory changed elsewhere. Run the preview again.": "Esta nota cambió en otro lugar. Ejecuta la vista previa de nuevo."
  }
 }
