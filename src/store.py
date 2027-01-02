@@ -410,6 +410,22 @@ def changed_by(snapshot, rows, node):
     return found
 
 
+def earlier(snapshot, path):
+    """Return [(time, hash)] of the last 50 commits that changed a file, the newest first. The hash is None where a commit deleted it."""
+    owner, name = snapshot.repo.split("/")
+
+    def ask(fields):
+        return graphql(f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}", owner=owner, name=name)["repository"]
+
+    try:
+        commits = ask(f'object(oid:"{snapshot.head}"){{...on Commit{{history(first:50,path:{json.dumps(path)}){{nodes{{oid committedDate}}}}}}}}')["object"]["history"]["nodes"]
+        found = ask(" ".join(f"c{i}:object(expression:{json.dumps(c['oid'] + ':' + path)}){{...on Blob{{oid}}}}"
+                             for i, c in enumerate(commits))) if commits else {}
+        return [(c["committedDate"], (found[f"c{i}"] or {}).get("oid")) for i, c in enumerate(commits)]
+    except (KeyError, TypeError):
+        raise RuntimeError("GitHub sent no history for this file. Check your connection and retry. Nothing was changed.") from None
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
@@ -1158,6 +1174,18 @@ def commit_if_private(snapshot, changes, message):
     """Long conversions check again, because the repository can be made public while they run."""
     repository_info(snapshot.repo)
     return commit(snapshot, changes, message)
+
+
+def replace_broken(snapshot, path, text):
+    """Put a valid state in the place of a broken note file, which serialize never does. Anything saved since the snapshot stops it."""
+    if WRITER.get() != USER or path not in snapshot.skipped or not note_in(path, text):
+        raise ValueError("This file cannot be replaced. Nothing was changed.")
+    with activity.recorded(activity_path(), "Restore broken note") as entry:
+        entry["ids"] = [json.loads(text)["id"]]
+        # The repository can have been made public while the preview was read.
+        repository_info(snapshot.repo)
+        commit(snapshot, {path: text}, "Restore broken note")
+        entry["wrote"] = True
 
 
 def in_batches(snapshot, changes, message):
