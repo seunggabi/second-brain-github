@@ -278,6 +278,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Keep in this browser and send later** goes away while the text is saved again, so that an older text is not kept beside it, and it says when you changed the text meanwhile. (#401)
 - Leaving or reloading the dashboard asks as long as a change is not saved, also when several wait, such as two cards moved one after the other. (#402)
 - When a captured session goes on while you review it, the page says that its new part was added only when it stands there. Until then it says that it is being read. (#404)
+- A Notion page whose note you moved to another project stays one note: `notion` and `notion_pages` with that `--project` use the moved note. A moved note that you deleted does not come back, and when a project has several notes of one page, none is changed. (#39)
 
 ### Security
 
