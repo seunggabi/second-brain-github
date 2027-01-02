@@ -2464,6 +2464,7 @@ async function act(note, action, fields, message, pressed) {
   try {
     const saved = await write(action, {id:note.id, seen:note.revision, ...fields})
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
+    if (inSheet) row.querySelectorAll('details').forEach(d => d.open = false)
     load()
     if (here()) await view(note.id)
     // A retry after a lost answer changes nothing, and Undo would reverse something else.
@@ -3579,6 +3580,7 @@ function reviewForm(note, decision) {
     })) return load()
     words.value = ''
     days.value = drawnChoice(days)
+    form.parentNode.open = false
     if (open) open.reviewed = null
     if (form.isConnected && $('detail').open) await view(note.id)
     // Undo reverses the latest change, so it is offered only when this save made it.
@@ -4197,10 +4199,15 @@ function connections(note, links) {
     if (!settled()) return
     pressed.disabled = true
     made = ''
-    const here = () => pressed.isConnected && $('detail').open
+    const here = () => pressed.isConnected && $('detail').open, now = () => [type, words, project].map(f => f.value).join('\n'), sent = now()
     try {
       await write(action, {id:note.id, ...typeof fields === 'function' ? await fields() : fields})
       say(message)
+      // The form has done its work, unless the next link was begun in it.
+      if (action === 'link' && now() === sent) {
+        form.reset()
+        form.parentNode.open = false
+      }
       if (here()) await view(note.id)
       load()
     } catch (error) {

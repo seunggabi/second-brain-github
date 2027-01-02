@@ -5541,6 +5541,46 @@ def kept_fields(page):
         expect(page.locator("#detail")).to_be_hidden()
 
 
+def used_folds(page):
+    """A part of the window that has done its work closes and is empty again. Another note or link typed meanwhile stays."""
+    toast = page.locator("#toast")
+    fold = lambda name: page.locator(f"#sheet [data-fold={name}]")
+    is_open = lambda name: fold(name).evaluate("n => n.open")
+    brain.remember("Water the ferns", "garden", task=True)
+    page.reload()
+    open_note(page, "Water the ferns")
+    fold("snooze").locator("summary").click()
+    fold("snooze").get_by_role("button", name="Tomorrow").click()
+    expect(toast).to_contain_text("Snoozed until")
+    answered(page)
+    assert not is_open("snooze")
+    words = page.locator("#sheet [data-draft=link-words]")
+    for meanwhile in ("", "a next search"):
+        fold("link").locator("summary").click()
+        words.fill("Morning walks" if not meanwhile else "Renew")
+        page.get_by_role("button", name="Find", exact=True).click()
+        held, arrive = hold_back(page, "link")
+        fold("link").get_by_role("button", name="Link to this").first.click()
+        happens(page, lambda: held)
+        if meanwhile:
+            words.fill(meanwhile)
+        arrive()
+        expect(toast).to_contain_text("Linked.")
+        page.unroute("**/api")
+        answered(page)
+        expect(words).to_have_value(meanwhile)
+        assert is_open("link") == bool(meanwhile)
+    page.keyboard.press("Escape")
+    open_note(page, "Use one commit")
+    if not is_open("review"):
+        fold("review").locator("summary").click()
+    page.fill("#sheet [data-draft=review]", "Not yet.")
+    fold("review").locator("button.primary").click()
+    expect(toast).to_contain_text("Review saved.")
+    answered(page)
+    assert not is_open("review")
+
+
 def still_field(page):
     """The field that someone types in stays where it is while the text above it grows, and a long text in it does not scroll."""
     field = page.locator(UPDATE)
@@ -8759,7 +8799,7 @@ CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=p
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, used_folds=used_folds, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
