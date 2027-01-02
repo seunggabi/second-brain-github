@@ -28,11 +28,11 @@ Then, in each of the three:
 1. **URL Encode** the text.
 2. **Text**: the address from `phone_shortcut`, with the encoded text instead of `TEXT`.
 3. **Count** the characters of that text.
-4. **If** more than 6000: **Show Alert** that the text is too long. **Otherwise**: **Open URLs**.
+4. **If** more than 6000: **Show Alert** that the text is too long. **Otherwise**: **Open URL**.
 
-Apple's [Shortcuts User Guide](https://support.apple.com/guide/shortcuts/welcome/ios) describes the share sheet in *Launch a shortcut from another app* and *Limit the input for a shortcut*, and **Ask for Input** in *Use the Ask for Input action in a shortcut*. The names **Text**, **Dictate Text**, **Get URLs from Input**, **URL Encode**, **Count**, **Show Alert** and **Open URLs** were not checked there.
+Apple's [Shortcuts User Guide](https://support.apple.com/guide/shortcuts/welcome/ios) describes the share sheet in *Launch a shortcut from another app* and *Limit the input for a shortcut*, **Ask for Input** in *Use the Ask for Input action in a shortcut*, and **Open URL** in *Intro to URL schemes*. The input types **URLs** and **Safari web pages** and the names **Text**, **Dictate Text**, **Get URLs from Input**, **URL Encode**, **Count** and **Show Alert** were not checked there. The tests encode the text as this program does; how **URL Encode** treats `&`, `#`, `+` and `%` was not tried.
 
-Keep the last line `Source:` in the shortcut for the share sheet. A note whose last line starts with `Source:` is treated as text by others, and private fields and the part after `#` are removed from its addresses, as in the [web capture](cli.md#web-pages).
+Keep the last line `Source:` in the shortcut for the share sheet. A note that ends with a line starting with `Source:`, also one with addresses on the lines below it, is treated as text by others, and private fields and the part after `#` are removed from its addresses, as in the [web capture](cli.md#web-pages).
 
 ## Save, cancel, send twice
 

@@ -25,8 +25,6 @@ PATH = ".github/ISSUE_TEMPLATE/second-brain-note.yml"
 LIMIT = 20
 # GitHub names no number for its 414 URI Too Long (docs/phone.md), so this is a careful one.
 ADDRESS_LIMIT = 6000
-# The shortcut for the share sheet ends its text with this line. Others wrote what is shared.
-SHARED = re.compile(r"(?:\A|\n)Source:[^\n]*\Z")
 FORM = f"""\
 name: Second brain note
 description: Save a note. The next import on your computer saves it and closes this issue.
@@ -130,7 +128,7 @@ def shortcut():
         "Dictated: Dictate Text.",
         "Then in each: URL Encode the text. Add Text with the address above, with the encoded text instead of TEXT.",
         f"Then: Count the characters of that Text. If more than {ADDRESS_LIMIT}: Show Alert (too long, nothing was "
-        "opened). Otherwise: Open URLs.",
+        "opened). Otherwise: Open URL.",
         "On GitHub's page, read the text and press the button to create the issue. Then run phone_import here.",
     ])
 
@@ -150,6 +148,17 @@ def by_others(issue, me):
     people = [issue["author"], *((e or {}).get("editor") for e in edits["nodes"]),
               *((e or {}).get("actor") for e in issue["timelineItems"]["nodes"])]
     return any(login(p) != me.casefold() for p in people)
+
+
+def shared(text):
+    """Tell whether the text ends as the shortcut for the share sheet ends it. Others wrote what is shared."""
+    for line in reversed(text.split("\n")):
+        if line.startswith("Source:"):
+            return True
+        # Several addresses can stand one a line below Source:.
+        if " " in line.strip():
+            break
+    return False
 
 
 def cleaned(found):
@@ -176,7 +185,7 @@ def parsed(issue):
     if kinds := sorted({kind for value in (text, *given.values()) for kind in guard.find(value)}):
         raise Refused(f"this looks like it contains a {', '.join(kinds)}. Delete this issue, because GitHub keeps "
                       "earlier versions of its text.")
-    if SHARED.search(text):
+    if shared(text):
         text = re.sub(r"https?://\S+", cleaned, text, flags=re.IGNORECASE)
     if len(text.encode()) > store.NOTE_LIMIT:
         raise Refused("the text is over 100 KB, the limit of one note.")
@@ -214,7 +223,7 @@ def save(issue, others):
     # The same ID on every computer. Two imports then cannot make two notes.
     key, given = sync.digest(source)[:32], parsed(issue)
     fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
-    others = others or bool(SHARED.search(given[0]))
+    others = others or shared(given[0])
 
     def change(snapshot):
         try:

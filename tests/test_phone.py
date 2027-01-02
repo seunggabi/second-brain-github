@@ -461,6 +461,12 @@ class ShortcutTest(PhoneTest):
         self.assertTrue(all(map(store.from_others, rows.values())))
         self.assertEqual([s.get("held") for s in saved], [None, "instructions"])
 
+    def test_a_share_with_several_addresses_is_still_text_by_others(self):
+        self.pressed(f"{ORDERS}\n\nSource: https://example.org/a\nhttps://example.org/b?code=abc123")
+        [saved] = phone.import_notes()["saved"]
+        [row] = self.notes()
+        self.assertEqual((saved.get("held"), store.from_others(row), "abc123" in row["text"]), ("instructions", True, False))
+
     def test_a_shared_address_that_can_be_read_two_ways_is_refused(self):
         self.pressed("Page\n\nSource: https://a.example@b.example/x")
         [refused] = phone.import_notes()["refused"]
@@ -472,6 +478,10 @@ class ShortcutTest(PhoneTest):
             self.assertEqual(cli.main(["phone_shortcut", "--json"]), 0)
         shown = json.loads(out.getvalue())
         self.assertEqual(shown["address"], "https://github.com/user/notes/issues/new?template=second-brain-note.yml&text=TEXT")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["phone_shortcut"]), 0)
+        for part in (shown["address"], "Dictate Text"):
+            self.assertIn(part, out.getvalue())
         self.assertEqual(self.log, [])
         self.github.visibility = "PUBLIC"
         with self.assertRaisesRegex(ValueError, "Only private"):
