@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import threading
+from urllib.parse import quote
 
 import activity
 import brain
@@ -16,11 +17,14 @@ import organize
 import profiles
 import store
 import sync
+import webpage
 
 LABEL, TITLE = "second-brain-note", "Note"
 PATH = ".github/ISSUE_TEMPLATE/second-brain-note.yml"
 # Each note takes three writes, and GitHub allows about 80 a minute.
 LIMIT = 20
+# GitHub names no number for its 414 URI Too Long (docs/phone.md), so this is a careful one.
+ADDRESS_LIMIT = 6000
 FORM = f"""\
 name: Second brain note
 description: Save a note. The next import on your computer saves it and closes this issue.
@@ -100,6 +104,35 @@ def form(apply=False):
     return dict(result, saved=result["status"] != "unchanged")
 
 
+# ---- the shortcuts of an iPhone ----
+
+def address(repo, text):
+    """Return the address of GitHub's page for a new note with the text filled in. Nothing is saved by opening it."""
+    found = f"https://github.com/{repo}/issues/new?template={PATH.rpartition('/')[2]}&text={quote(text, safe='')}"
+    if len(found) > ADDRESS_LIMIT:
+        raise ValueError(f"The text is too long for an address: over {ADDRESS_LIMIT} characters, so nothing was opened. "
+                         "Use a shorter text, or paste it into the form yourself.")
+    return found
+
+
+def shortcut():
+    """Show how to build the shortcuts of an iPhone. It only reads, and nothing it shows is a secret."""
+    # This also refuses a repository that is not private.
+    start = address(store.load().repo, "")
+    return dict(address=f"{start}TEXT", longest_address=ADDRESS_LIMIT, steps=[
+        "Run phone_form --apply once, and sign in to github.com in Safari on the iPhone.",
+        "In the Shortcuts app, make one shortcut for each way to get the text. Each then ends with the same actions.",
+        "Share sheet: turn on Show in Share Sheet, accept Text, URLs and Safari web pages. Add Get URLs from Input, then "
+        "Text with: a first line Source: shared, then Shortcut Input, then the URLs on the next line.",
+        "Typed: Ask for Input, with the type Text.",
+        "Dictated: Dictate Text.",
+        "Then in each: URL Encode the text. Add Text with the address above, with the encoded text instead of TEXT.",
+        f"Then: Count the characters of that Text. If more than {ADDRESS_LIMIT}: Show Alert (too long, nothing was "
+        "opened). Otherwise: Open URL.",
+        "On GitHub's page, read the text and press the button to create the issue. Then run phone_import here.",
+    ])
+
+
 # ---- the import ----
 
 def login(actor):
@@ -117,8 +150,21 @@ def by_others(issue, me):
     return any(login(p) != me.casefold() for p in people)
 
 
+def shared(text):
+    """Tell whether any line says that the text was shared, as the shortcut for the share sheet writes it. Others wrote it."""
+    return any(line.lstrip().lower().startswith("source:") for line in text.splitlines())
+
+
+def cleaned(found):
+    """Return an address of a shared page without its private fields, as the web capture does."""
+    try:
+        return webpage.parsed(json.dumps(dict(title="", url=found[0], text="")))[1]
+    except ValueError:
+        raise Refused("an address in it can be read in two ways, or holds a name or password.") from None
+
+
 def parsed(issue):
-    """Return (text, project, tags, due date) as written, or refuse the issue."""
+    """Return (text, project, tags, due date) and whether the text was shared, or refuse the issue."""
     if not sync.encodable(issue["title"], issue["body"]):
         raise Refused("it holds half of a character, which cannot be saved.")
     # Stripped first: a pattern for the spaces at the end would try every one of them again and again.
@@ -133,6 +179,7 @@ def parsed(issue):
     if kinds := sorted({kind for value in (text, *given.values()) for kind in guard.find(value)}):
         raise Refused(f"this looks like it contains a {', '.join(kinds)}. Delete this issue, because GitHub keeps "
                       "earlier versions of its text.")
+    marked = shared(text)
     if len(text.encode()) > store.NOTE_LIMIT:
         raise Refused("the text is over 100 KB, the limit of one note.")
     try:
@@ -147,7 +194,7 @@ def parsed(issue):
         due = brain.day(given["due"], "Due date")
     except ValueError:
         raise Refused("the due date must be a real date such as 2026-01-31.") from None
-    return text, given["project"], tags, due
+    return (text, given["project"], tags, due), marked
 
 
 def known_project(snapshot, name):
@@ -167,8 +214,9 @@ def save(issue, others):
     """Save the note of an issue once, and return it. It counts as saved even if it was changed or deleted here since."""
     source = f"phone:{issue['fullDatabaseId']}"
     # The same ID on every computer. Two imports then cannot make two notes.
-    key, given = sync.digest(source)[:32], parsed(issue)
+    key, (given, marked) = sync.digest(source)[:32], parsed(issue)
     fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
+    others = others or marked
 
     def change(snapshot):
         try:
@@ -177,7 +225,7 @@ def save(issue, others):
                     raise Refused(f"note {key} was made from an earlier version of this issue. Write a new one for the "
                                   "changes, or change the note.")
                 return row, {}
-            row = new_note(snapshot, given, others, fields)
+            row = new_note(snapshot, given, marked, others, fields)
         except Refused as error:
             # Returned, because the log of writes would list an exception as a failed write at every start.
             return error, {}
@@ -198,10 +246,12 @@ def writer_of(others):
     return store.OTHERS if others else store.USER
 
 
-def new_note(snapshot, given, others, fields):
-    text, project, tags, due = given
+def new_note(snapshot, given, marked, others, fields):
+    # The checksum and holds() keep the text as written, so notes that were saved before are still recognised.
+    written, project, tags, due = given
+    text = re.sub(r"https?://\S+", cleaned, written, flags=re.IGNORECASE) if marked else written
     project = known_project(snapshot, project)
-    if other := next((r["id"] for r in snapshot.entries.values() if brain.in_use(r) == (text, project)), None):
+    if other := next((r["id"] for r in snapshot.entries.values() if brain.in_use(r) in ((written, project), (text, project))), None):
         raise Refused(f"note {other} already has this text.")
     row = store.new_entry(text, project) | fields | dict(tags=tags)
     if due:

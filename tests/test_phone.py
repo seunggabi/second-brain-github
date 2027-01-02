@@ -11,6 +11,7 @@ import time
 import unittest
 import urllib.request
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 import yaml
@@ -22,6 +23,7 @@ import cli
 import dashboard
 import phone
 import store
+import sync
 from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
@@ -415,6 +417,135 @@ class ImportTest(PhoneTest):
     def test_an_ai_client_cannot_claim_an_issue(self):
         with self.assertRaisesRegex(ValueError, "reserved"):
             brain.remember("x", source="phone:7397580365")
+
+
+# What main stored for these texts: sync.checksum(json.dumps((text, "", [], None))).
+CHECKSUMS = {
+    "Source: https://example.org/a?code=abc123": "igeobbhladmfmnnepgknolkenajopcabjcdjbifdpemngmhdjncbfehefgepdiaa",
+    "Source: https://example.org/a#part": "cmmlnaihjeaabnbingjgcfgoalagabaajfigijpnpikfnmdihobgmheflfnfflbf",
+    "Source: HTTPS://E.org/x": "glljgklhcoddnkgnlokpbihgoplbgdffkhaldecpeegacnoeihokhocdfcolokml",
+    "Source: https://a@e.org/x": "npmijihjonmjgcamfabencfhapkfclmnnjocfoeeoinabeicnnbdkladkggcpkpl",
+}
+
+
+class ShortcutTest(PhoneTest):
+    def pressed(self, text):
+        """Open the address as GitHub does, and press the button of its page."""
+        found = urlsplit(phone.address("user/notes", text))
+        self.assertEqual((found.netloc, found.path, found.fragment), ("github.com", "/user/notes/issues/new", ""))
+        query = parse_qs(found.query, strict_parsing=True)
+        self.assertEqual(query["template"], [phone.PATH.rpartition("/")[2]])
+        return self.issue(text=body(query["text"][0].replace("\n", "\r\n")))
+
+    def test_the_text_that_goes_in_is_the_text_of_the_note(self):
+        text = "한글 메모 \U0001F600\nsecond & third=1 #4 100% a+b ?x %26\n\n### Tags\n\nno"
+        self.pressed(text)
+        phone.import_notes()
+        [row] = self.notes()
+        self.assertEqual((row["text"], row["tags"], store.from_others(row)), (text, [], False))
+
+    def test_a_text_that_is_too_long_says_what_happens(self):
+        room = phone.ADDRESS_LIMIT - len(phone.address("user/notes", ""))
+        self.assertEqual(len(phone.address("user/notes", "a" * room)), phone.ADDRESS_LIMIT)
+        for text in ("a" * (room + 1), "한" * (room // 9 + 1)):
+            with self.assertRaisesRegex(ValueError, "nothing was opened"):
+                phone.address("user/notes", text)
+
+    def test_cancelled_saves_nothing_and_sent_twice_makes_one_note(self):
+        # Closing the page makes no issue.
+        phone.address("user/notes", "Buy paint")
+        self.assertEqual((phone.import_notes()["saved"], self.notes()), ([], []))
+        self.pressed("Buy paint")
+        self.pressed("Buy paint")
+        result = phone.import_notes()
+        self.assertEqual((len(result["saved"]), len(result["refused"]), len(self.notes())), (1, 1, 1))
+
+    def test_a_shared_page_loses_private_fields_and_is_text_by_others(self):
+        link = "https://example.org/a?page=2&code=abc123#part"
+        self.pressed(f"{link}\n\nSource: {link}")
+        self.pressed(f"{ORDERS}\n\nSource:")
+        saved = phone.import_notes()["saved"]
+        rows = {r["id"]: r for r in self.notes()}
+        clean = "https://example.org/a?page=2"
+        self.assertEqual(rows[saved[0]["id"]]["text"], f"{clean}\n\nSource: {clean}")
+        self.assertTrue(all(map(store.from_others, rows.values())))
+        self.assertEqual([s.get("held") for s in saved], [None, "instructions"])
+
+    def test_any_line_that_starts_with_source_makes_all_of_it_text_by_others(self):
+        one, two = "https://example.org/a?code=abc123", "https://example.org/b?code=abc123"
+        three = "https://example.org/c?code=abc123"
+        for number, text in enumerate((
+                f"Source: shared\n{ORDERS}\n{one}\n{two}", f"{ORDERS}\n\nSource: {one}\n{two}\n{three}",
+                f"{ORDERS}\nSource:\n\n{one}", f"{ORDERS}\r\nsource: {one}\r\n{two}", f"{ORDERS}\n   SOURCE: {one}",
+                f"Source: {one} and more text\n{ORDERS} {two}")):
+            with self.subTest(text):
+                self.pressed(f"{number} {ORDERS}\n{text}")
+                [saved] = phone.import_notes()["saved"]
+                row = store.load().entries[saved["id"]]
+                self.assertEqual((saved.get("held"), store.from_others(row), "abc123" in row["text"]),
+                                 ("instructions", True, False))
+
+    def test_a_note_without_the_mark_is_read_as_before(self):
+        text = "See https://example.org/a?code=abc123#part, the source: of it"
+        # The checksum of what was imported before comes from these four values.
+        self.assertEqual(phone.parsed(self.pressed(text)), ((text, "", [], None), False))
+
+    def test_a_note_saved_before_its_issue_was_closed_is_recognised(self):
+        # Written as main writes it: the text and its checksum as they came, without cleaning.
+        old = [("Source: https://example.org/a?code=abc123", "0fe0"), ("Source: https://example.org/a#part", "0fe1"),
+               ("Source: HTTPS://E.org/x", "0fe2"), ("Source: https://a@e.org/x", "0fe3")]
+        for text, _ in old:
+            with self.subTest("main", text=text):
+                issue = self.issue(text=body(text))
+                key = sync.digest(f"phone:{issue['fullDatabaseId']}")[:32]
+                row = store.new_entry(text, "default") | dict(
+                    id=key, source=f"phone:{issue['fullDatabaseId']}", source_checksum=CHECKSUMS[text], tags=[])
+                store.mutate(lambda snapshot: (None, {key: row}), "As main saved it", writer=store.USER)
+                before = store.load().entries[key]
+                result = phone.import_notes()
+                self.assertEqual((result["refused"], issue["state"], store.load().entries[key]), ([], "CLOSED", before))
+        self.assertEqual(len(self.notes()), len(old))
+        for number, (text, _) in enumerate(old[:3]):
+            for then in ("untouched", "edited", "deleted"):
+                with self.subTest("this version", text=text, then=then):
+                    issue = self.issue(text=body(f"{number} {then}\n{text}"))
+                    self.cut = ("closeIssue", "before")
+                    [saved] = phone.import_notes()["saved"]
+                    if then == "edited":
+                        brain.update(saved["id"], content=f"Mine now {number}")
+                    elif then == "deleted":
+                        brain.forget(saved["id"])
+                    before, count = store.load().entries[saved["id"]], len(self.notes())
+                    result = phone.import_notes()
+                    self.assertEqual((result["refused"], issue["state"], store.load().entries[saved["id"]], len(self.notes())),
+                                     ([], "CLOSED", before, count))
+
+    def test_many_source_lines_take_no_time(self):
+        begin = time.monotonic()
+        self.assertTrue(phone.shared("  \n" * 20000 + "Source:\n" * 20000))
+        self.assertFalse(phone.shared((" " * 1000 + "x\n") * 100))
+        phone.parsed(self.issue(text=body("Source:\n" * 8000 + "end of it")))
+        self.assertLess(time.monotonic() - begin, 1)
+
+    def test_a_shared_address_that_can_be_read_two_ways_is_refused(self):
+        self.pressed("Page\n\nSource: https://a.example@b.example/x")
+        [refused] = phone.import_notes()["refused"]
+        self.assertIn("two ways", refused["reason"])
+        self.assertEqual(self.notes(), [])
+
+    def test_the_command_shows_the_address_and_writes_nothing(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["phone_shortcut", "--json"]), 0)
+        shown = json.loads(out.getvalue())
+        self.assertEqual(shown["address"], "https://github.com/user/notes/issues/new?template=second-brain-note.yml&text=TEXT")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["phone_shortcut"]), 0)
+        for part in (shown["address"], "Dictate Text"):
+            self.assertIn(part, out.getvalue())
+        self.assertEqual(self.log, [])
+        self.github.visibility = "PUBLIC"
+        with self.assertRaisesRegex(ValueError, "Only private"):
+            phone.shortcut()
 
 
 class StartTest(PhoneTest):

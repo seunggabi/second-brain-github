@@ -185,6 +185,7 @@ def build_parser(tools):
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("phone_form", "Show the issue form for notes from a phone. Adds it to your data repository only with --apply.")
     sub.add_argument("--apply", action="store_true", help="write the shown file and create its label")
+    command("phone_shortcut", "Show how to build iPhone shortcuts that open a new note on GitHub. Writes nothing.")
     sub = command("phone_import", "Save the notes that wait as issues in your data repository, and close those issues.")
     switch = sub.add_mutually_exclusive_group()
     switch.add_argument("--on", action="store_true", help="from now on, also import when the dashboard or an AI client starts")
@@ -484,6 +485,8 @@ def run(name, arguments, confirmed):
         return webpage.save_page(**arguments)
     if name == "phone_form":
         return phone.form(**arguments)
+    if name == "phone_shortcut":
+        return phone.shortcut()
     if name == "phone_import":
         return phone.command(**arguments)
     if name == "walkthrough":
