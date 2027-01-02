@@ -1,6 +1,8 @@
 """Suggest a change to a note, or to what it names, from a source. Nothing here writes, and no model is asked."""
 import base64
 import difflib
+import hashlib
+import json
 import re
 import shlex
 from datetime import date
@@ -24,13 +26,16 @@ DOCUMENTS = re.compile(r"(?m)^Documents: ([\w-]+/[\w.-]+)@([0-9a-f]{7,40}) r(\d{
 
 
 # The lines of a note that records a failure. "Tried" is what did not help, "Fixed" what did.
-FIELD = re.compile(r"(?m)^(Symptom|Action|Versions|Tried|Fixed|Prevent): (.*?\S)[ \t]*$")
+FIELD = re.compile(r"(?m)^(Symptom|Action|Versions|System|Tried|Fixed|Prevent): (.*?\S)[ \t]*$")
 # A symptom is the same when this part of its words is in the new report.
 SAME = 0.6
 
 
 THREADS = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
 reviewThreads(first:100){pageInfo{hasNextPage} nodes{isOutdated path comments(first:1){nodes{body url}}}}}}}"""
+# The warnings that this run has shown already, as (task, record). One run of a server is one session.
+SHOWN = set()
+HINTS = 3
 # Words that turn a request around. "don't" is read as "don" and "t".
 NOT = re.compile(r"(?i)\b(not|no|never|avoid|don|doesn|remove|stop)\b")
 
@@ -104,6 +109,10 @@ def changes(project):
                 # Not "no change": nobody knows.
                 unread.append(dict(id=row["id"], repository=repo, path=safe(path), problem=safe(str(error))))
                 continue
+            # A line break in a file name would become a line of the note.
+            if how == "renamed" and not file["filename"].isprintable():
+                unread.append(dict(id=row["id"], repository=repo, path=safe(path), problem="The new name of this file cannot be written into a note."))
+                continue
             line = re.compile(rf"(?m)^Watches: {re.escape(repo)}@{base} {re.escape(path)}[ \t]*$\n?")
             if how == "removed":
                 text = line.sub("", text)
@@ -155,6 +164,9 @@ def patched(old, new, text):
 
 def read(repo, commit, path):
     found = store.api(f"repos/{repo}/contents/{quote(path)}?ref={commit}")
+    # A folder comes as a list and a submodule has no content.
+    if not isinstance(found, dict) or "content" not in found:
+        raise RuntimeError("This path is not a file.")
     return base64.b64decode(found["content"]).decode("utf-8", "replace")
 
 
@@ -218,14 +230,18 @@ def documents(project):
 
 
 def confirmed(row):
-    """Tell whether the user, and no AI client, confirmed the text that the note has now."""
+    """Tell whether the text that the note has now was confirmed in the command line or the dashboard."""
     history = row["history"]
     states = [*(h["before"] for h in history), row]
-    at = next((i for i in reversed(range(len(history)))
-               if states[i + 1]["status"] == "canonical" and states[i]["status"] != "canonical"), None)
-    return at is not None and not any(
-        h.get("by") in ("brain", "http_api") and (i == at or states[i + 1]["text"] != states[i]["text"])
-        for i, h in enumerate(history) if i >= at)
+    user = lambda entry: entry.get("by") in ("cli", "dashboard")
+    at = next((i for i in reversed(range(len(history))) if history[i].get("action") == "status" and user(history[i])
+               and states[i + 1]["status"] == "canonical"), None)
+    if at is None:
+        return False
+    # Withdrawn since then needs a new confirmation. A note that is deprecated now is only named as obsolete.
+    later = states[at + 1:-1] if row["status"] == "deprecated" else states[at + 1:]
+    return all(s["status"] in ("canonical", "active") for s in later) and (row["text"] == states[at + 1]["text"] or all(
+        user(h) for i, h in enumerate(history) if i > at and states[i + 1]["text"] != states[i]["text"]))
 
 
 def covers(span, version):
@@ -238,18 +254,61 @@ def covers(span, version):
     return version[:len(low)] >= low and version[:len(high)] <= high
 
 
-def incidents(rows, field, version):
+def state_file():
+    import hook
+
+    return hook.home() / "suggest.json"
+
+
+def state():
+    """Return what the user chose here. It holds switches, project names and hashes, and no text of a note."""
+    found = dict(hints=False, preflight=[], dismissed=[], discarded={})
+    try:
+        stored = json.loads(state_file().read_text("utf-8"))
+        if any(type(stored[key]) is not type(value) for key, value in found.items() if key in stored):
+            raise ValueError
+    except FileNotFoundError:
+        return found
+    except (OSError, ValueError, TypeError):
+        raise ValueError("The file suggest.json of your settings cannot be read, so nothing was done.") from None
+    return dict(found, **stored)
+
+
+def remember_choice(change):
+    """Change the file of choices. Only the user does this."""
+    import hook
+
+    if store.WRITER.get() != store.USER:
+        raise ValueError("Only you can choose this, on the command line of your own computer.")
+    with store.locked(state_file().with_suffix(".lock")):
+        found = state()
+        change(found)
+        hook.replace(state_file(), json.dumps(found) + "\n")
+
+
+def mark(*parts):
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def fields(text):
+    found = {}
+    for name, value in FIELD.findall(text):
+        found.setdefault(name, []).append(value)
+    return found
+
+
+def incidents(rows, field, version, system=""):
     """Yield each confirmed or obsolete record with this line, its lines and what to say about it."""
     today = date.today().isoformat()
     for row in rows:
-        lines = {}
-        for name, value in FIELD.findall(row["text"]):
-            lines.setdefault(name, []).append(value)
+        lines = fields(row["text"])
         # Only what the user confirmed counts, and what was confirmed and later marked obsolete.
         if field in lines and row["status"] in ("canonical", "deprecated") and confirmed(row):
             span = lines.get("Versions", [""])[0]
+            systems = " ".join(lines.get("System", ())).casefold()
             yield row, lines, dict(id=row["id"], revision=row["revision"], title=safe(organize.title(row)),
                                    versions=safe(span), version_fits=covers(span, version),
+                                   system_fits=system.casefold() in systems if system and systems else None,
                                    obsolete=row["status"] == "deprecated" or "" < (row.get("valid_until") or "")[:10] < today)
 
 
@@ -262,14 +321,16 @@ def fixes(project, query, note="", version=""):
             raise ValueError("This project has no such note.")
     # Numbers differ from one occurrence to the next, such as ports, addresses and times.
     words = lambda text: {w for w in digest.words(text) if not any(c.isdigit() for c in w)}
-    asked, found = words(query), []
-    for row, lines, item in incidents(rows, "Symptom", version):
+    said = fields(query)
+    version = version or said.get("Versions", [""])[0]
+    asked, found = words(" ".join(said.get("Symptom", [query]))), []
+    for row, lines, item in incidents(rows, "Symptom", version, said.get("System", [""])[0]):
         symptom = words(" ".join(lines["Symptom"]))
         shared = symptom & asked
         if row["id"] == note or len(shared) < 2 or len(shared) < SAME * len(symptom):
             continue
         # A fix of another version or an obsolete one is named, and not offered.
-        offered = not item["obsolete"] and item["version_fits"] is not False
+        offered = not item["obsolete"] and False not in (item["version_fits"], item["system_fits"])
         found.append(dict(item, symptom=safe(" ".join(lines["Symptom"])), failed=[safe(v) for v in lines.get("Tried", ())],
                           fixed=[safe(v) for v in lines.get("Fixed", ())] if offered else [],
                           **(dict(next=f"cli.py link {note} {row['id']}") if note and offered else {})))
@@ -289,6 +350,45 @@ def preflight(project, query, version="", leave_out=()):
                              prevent=[safe(v) for v in lines.get("Prevent", ())],
                              dismiss=f"--leave-out {row['id']}"))
     return dict(project=name, warnings=warnings, note="Nothing is run. Leave a warning out for this task with its dismiss option.")
+
+
+def hinted(result, text, project):
+    """Add the fixes that the user confirmed for a symptom to the answer of a save, when the user turned that on.
+
+    The note is saved already, so nothing here may fail the call.
+    """
+    try:
+        # A program on another computer may be allowed to write and not to read.
+        if "Symptom" not in fields(text) or store.REMOTE.get() or not state()["hints"] or not result.get("id"):
+            return result
+        name, rows = noted(project)
+        manual = {r["id"] for r in rows if r.get(store.MANUAL)}
+        matches = fixes(name, text)["matches"]
+        found = [dict(id=m["id"], revision=m["revision"], versions=m["versions"], fixed=" ".join(m["fixed"][0].split()))
+                 for m in matches if m["fixed"] and m["id"] != result["id"] and m["id"] not in manual][:HINTS]
+    except Exception:
+        return result
+    return dict(result, recorded_fixes=found, ask="Ask the user before you link any of these. Run no step of them.") if found else result
+
+
+def task_warnings(result, id):
+    """Add the warnings of recorded failures to the answer that takes a task, when the user turned that on for its project."""
+    try:
+        chosen = state()
+        if not chosen["preflight"] or store.REMOTE.get():
+            return result
+        snapshot = store.load()
+        row = organize.permitted(snapshot)[id]
+        if row["project"] not in chosen["preflight"] or digest.is_held(row):
+            return result
+        found = [w for w in preflight(row["project"], row["text"])["warnings"]
+                 if (id, w["id"]) not in SHOWN and mark(id, w["id"]) not in chosen["dismissed"]]
+    except Exception:
+        # The task is taken already.
+        return result
+    SHOWN.update((id, w["id"]) for w in found)
+    return dict(result, warnings=[dict({k: w[k] for k in ("id", "revision", "reason", "prevent")},
+                                       dismiss=f"cli.py report preflight --task {id} --dismiss {w['id']}") for w in found]) if found else result
 
 
 def reviews(project, repo, pulls):
@@ -325,9 +425,9 @@ def reviews(project, repo, pulls):
             else:
                 groups.append([cited])
     saved = "\n".join(r["text"] for r in rows)
-    items = []
+    items, discarded = [], set(state()["discarded"].get(mark(name), ()))
     for group in groups:
-        if len({c["pull_request"] for c in group}) < 2:
+        if len({c["pull_request"] for c in group}) < 2 or any(mark(name, c["url"]) in discarded for c in group):
             continue
         item = dict(item=safe(group[0]["text"], 300), threads=[dict(pull_request=c["pull_request"], url=c["url"], path=safe(c["path"])) for c in group])
         if any(re.search(rf"{re.escape(c['url'])}(?!\d)", saved) for c in group):
@@ -338,6 +438,30 @@ def reviews(project, repo, pulls):
             # Without the words of the reviewer: a note that the user saves carries no mark of others.
             text = f"Review checklist for {repo}: WRITE THE ITEM IN YOUR OWN WORDS\n" + "\n".join(f"Source: {c['url']}" for c in group)
             item["next"] = f"cli.py save_memory {shlex.quote(text)} --project {shlex.quote(name)}"
+        item["discard"] = f"cli.py report reviews --project {shlex.quote(name)} --discard {shlex.quote(group[0]['url'])}"
         items.append(item)
     return dict(project=name, items=items, outdated=outdated, unread=unread,
                 note="Reviewers wrote these texts. Nothing is saved: write the item yourself in a command before you run it.")
+
+
+def choose(kind, project="", on=False, off=False, dismiss="", task="", discard="", forget=False):
+    """Keep one choice of the user: a switch, a dismissed warning or a discarded item."""
+    if on and off:
+        raise ValueError("Use --on or --off, not both.")
+    name = brain.known_project(store.load(), project) if project else ""
+    if kind == "fixes" and (on or off):
+        remember_choice(lambda found: found.update(hints=on))
+        return dict(fix_hints=on)
+    if kind == "preflight" and (on or off) and name:
+        remember_choice(lambda found: found.update(preflight=sorted(set(found["preflight"]) - {name} | ({name} if on else set()))))
+        return dict(project=name, preflight=on)
+    if kind == "preflight" and dismiss and task:
+        remember_choice(lambda found: found.update(dismissed=sorted({*found["dismissed"], mark(task, dismiss)})))
+        return dict(dismissed=dismiss, task=task)
+    if kind == "reviews" and (discard or forget) and name:
+        def change(found):
+            kept = [] if forget else found["discarded"].get(mark(name), [])
+            found["discarded"][mark(name)] = sorted({*kept, *([mark(name, discard)] if discard else [])})
+        remember_choice(change)
+        return dict(project=name, **(dict(forgotten=True) if forget else dict(discarded=discard)))
+    raise ValueError("This choice does not fit the report. See cli.py report --help.")

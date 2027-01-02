@@ -353,7 +353,10 @@ def closeout(project, seen=""):
 
 # ---- the command ----
 
-def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False, among=(), dismiss="", days=30, query="", note="", version="", leave_out=(), repo="", pull=()):
+def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False, among=(), dismiss="", days=30, query="", note="", version="", leave_out=(), repo="", pull=(), on=False, off=False, task="", discard="", forget=False):
+    # lessons has a --dismiss of its own.
+    if any((on, off, task, discard, forget)) or dismiss and kind != "lessons":
+        return suggest.choose(kind, project, on, off, dismiss, task, discard, forget)
     if kind == "guide":
         import collect
 

@@ -30,6 +30,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report changes` lists notes whose watched files changed in a GitHub repository, and proposes a new text that you accept yourself. (#445)
 - `cli.py report documents` shows a patch for the Markdown section that a confirmed note feeds, after the note changed. (#457)
 - `cli.py report fixes` finds recorded failures like a new one, and `cli.py report preflight` warns before a task that failed before. (#454, #458)
+  Turned on with `--on`, a save of a symptom names the confirmed fixes, and taking a task names the warnings.
 - `cli.py report reviews` shows review requests that came back in several pull requests, as checklist items that you save yourself. (#463)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
