@@ -1,19 +1,36 @@
 """The public address of http_api.py as an attacker and as an honest client see it. Nothing here opens a port."""
+import asyncio
 import base64
+import contextlib
+import functools
 import hashlib
 import json
+import os
 import re
+import shutil
+import socket
+import socketserver
+import ssl
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
+from mcp import ClientSession
+from mcp.client.auth import OAuthClientProvider
+from mcp.client.streamable_http import streamablehttp_client
+from mcp.shared.auth import OAuthClientMetadata
 from starlette.testclient import TestClient
 
 import http_api
 import sign_in
+from tests import test_http_api
 from tests.test_brain import RepositoryTest
 
 LOCAL, HOST = "127.0.0.1:8899", "memory.example.org"
@@ -264,6 +281,119 @@ class AddressTest(unittest.TestCase):
                       "https://a.example\n", "https://a.example#x"):
             with self.subTest(wrong):
                 self.assertRaises(ValueError, sign_in.public_address, wrong)
+
+
+class Memory:
+    """What the client of the mcp package keeps between requests."""
+    tokens = client = None
+
+    async def get_tokens(self):
+        return self.tokens
+
+    async def set_tokens(self, tokens):
+        self.tokens = tokens
+
+    async def get_client_info(self):
+        return self.client
+
+    async def set_client_info(self, client):
+        self.client = client
+
+
+@unittest.skipUnless(shutil.which("openssl") and os.name == "posix", "needs openssl and a pseudo terminal")
+class WholeRunTest(unittest.TestCase):
+    """The real server behind a TLS proxy on this computer, the OAuth client of the mcp package, and the owner at a terminal."""
+    setUp, start = test_http_api.ProcessTest.setUp, test_http_api.ProcessTest.start
+
+    def proxy(self):
+        """Open TLS on a free port of 127.0.0.1 and pass the bytes on, the way a proxy of the owner would."""
+        key, certificate = self.folder / "key.pem", self.folder / "cert.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext",
+                        "subjectAltName=DNS:localhost", "-keyout", key, "-out", certificate], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        behind = self.behind = {}
+
+        class Pass(socketserver.BaseRequestHandler):
+            def handle(self):
+                with contextlib.suppress(OSError), context.wrap_socket(self.request, server_side=True) as outside, \
+                        socket.create_connection(("127.0.0.1", behind["port"])) as inside:
+                    def back():
+                        with contextlib.suppress(OSError):
+                            while data := inside.recv(65536):
+                                outside.sendall(data)
+                            outside.shutdown(socket.SHUT_RDWR)
+                    threading.Thread(target=back, daemon=True).start()
+                    while data := outside.recv(65536):
+                        inside.sendall(data)
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Pass)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"https://localhost:{server.server_address[1]}", ssl.create_default_context(cafile=certificate)
+
+    def remote(self, *argv, answer=None):
+        """Run cli.py remote at a pseudo terminal, as the owner does."""
+        ours, theirs = os.openpty()
+        try:
+            if answer:
+                os.write(ours, answer.encode() + b"\n")
+            return subprocess.run([sys.executable, "src/cli.py", "--json", "remote", *argv], env=self.env, stdin=theirs, text=True,
+                                  capture_output=True, timeout=30)
+        finally:
+            os.close(ours)
+            os.close(theirs)
+
+    def test_sign_in_read_ask_for_more_refresh_and_revoke(self):
+        url, trust = self.proxy()
+        _, local, _, output = self.start(0, "--public-url", url)
+        self.assertIn(url + "/mcp", output)
+        self.behind["port"] = int(local.rpartition(":")[2])
+        asked, back = [], {}
+
+        async def visit(address):
+            """Be the browser: open the page, let the owner answer, and follow the page to the client."""
+            async with httpx.AsyncClient(verify=trust) as browser:
+                page = await browser.get(address)
+                while page.headers.get("location", "").startswith(url):
+                    page = await browser.get(page.headers["location"])
+                asked.append(re.search("wants to ([^.]+)", page.text)[1])
+                pairing = re.search("approve ([A-Z-]+)", page.text)[1]
+                done = await asyncio.to_thread(self.remote, "approve", pairing, answer="y")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("calls itself: Whole run", done.stderr)
+                back.update(parse_qs(urlsplit((await browser.get(page.url)).headers["location"]).query))
+
+        async def returned():
+            return back["code"][0], back["state"][0]
+
+        async def run():
+            oauth = OAuthClientProvider(url + "/mcp", OAuthClientMetadata(client_name="Whole run", redirect_uris=["http://127.0.0.1:1/back"],
+                                        token_endpoint_auth_method="none"), Memory(), visit, returned)
+            client = functools.partial(httpx.AsyncClient, verify=trust)
+            factory = lambda headers=None, timeout=None, auth=None: client(headers=headers, timeout=timeout, auth=auth)
+            async with streamablehttp_client(url + "/mcp", auth=oauth, httpx_client_factory=factory) as (reading, writing, _):
+                async with ClientSession(reading, writing) as session:
+                    await session.initialize()
+                    self.assertFalse((await session.call_tool("list_projects", {})).isError)
+                    self.assertEqual(asked, ["read all your notes"])
+                    self.assertFalse((await session.call_tool("remember", dict(content="From afar", project="p"))).isError)
+                    self.assertEqual(asked[1:], ["read all your notes and add, change and delete notes"])
+                    before = oauth.context.current_tokens.refresh_token
+                    oauth.context.token_expiry_time = 1
+                    self.assertFalse((await session.call_tool("list_projects", {})).isError)
+                    self.assertNotEqual(oauth.context.current_tokens.refresh_token, before)
+                    self.assertEqual(len(asked), 2)
+            return oauth.context.current_tokens
+
+        tokens = asyncio.run(run())
+        rows = json.loads(self.remote("sessions").stdout)["sessions"]
+        self.assertEqual([r["scopes"] for r in rows], [["read"], ["read", "write"]])
+        for row in rows:
+            self.assertEqual(self.remote("revoke", row["id"]).returncode, 0)
+        with httpx.Client(base_url=url, verify=trust) as web:
+            self.assertEqual(web.get("/list", headers=dict(authorization=f"Bearer {tokens.access_token}")).status_code, 401)
 
 
 if __name__ == "__main__":
