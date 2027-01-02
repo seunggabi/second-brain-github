@@ -1682,6 +1682,12 @@
   "Use --price with --show usage.": "Usa --price con --show usage.",
   "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "Un proyecto superaría el límite de bytes que fijaste. No se escribió nada. Elimina notas para siempre o cambia el límite con cli.py disk --projects --most.",
   "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "La importación haría que un proyecto superara el límite que fijaste. No se importó nada. La vista previa lo nombra. Estos proyectos cabrían: {1}",
-  "Give {} to {} bytes. 0 is no limit.": "Indica de {1} a {2} bytes. 0 es sin límite."
+  "Give {} to {} bytes. 0 is no limit.": "Indica de {1} a {2} bytes. 0 es sin límite.",
+  "The reviewed commit is not part of the default branch any more.": "El commit revisado ya no forma parte de la rama predeterminada.",
+  "GitHub does not name all the files that changed since then.": "GitHub no nombra todos los archivos que cambiaron desde entonces.",
+  "This project has no such note.": "Este proyecto no tiene esa nota.",
+  "Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.": "Indica el repositorio con --repo OWNER/NAME y al menos dos pull requests con --pull.",
+  "Only the first 100 threads were read.": "Solo se leyeron los primeros 100 hilos.",
+  "Name the project.": "Escribe el nombre del proyecto."
  }
 }

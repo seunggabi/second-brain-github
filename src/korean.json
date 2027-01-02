@@ -1682,6 +1682,12 @@
   "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요.",
   "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "프로젝트 용량이 정해 둔 한도를 넘게 됩니다. 아무것도 저장하지 않았습니다. 기억을 완전히 삭제하거나 cli.py disk --projects --most로 한도를 바꾸세요.",
   "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "가져오면 정해 둔 한도를 넘는 프로젝트가 있습니다. 아무것도 가져오지 않았습니다. 어떤 프로젝트인지는 미리 보기에 나옵니다. 한도 안에 드는 프로젝트: {1}",
-  "Give {} to {} bytes. 0 is no limit.": "{1}~{2}바이트로 입력하세요. 0은 한도 없음입니다."
+  "Give {} to {} bytes. 0 is no limit.": "{1}~{2}바이트로 입력하세요. 0은 한도 없음입니다.",
+  "The reviewed commit is not part of the default branch any more.": "검토한 커밋이 더는 기본 브랜치에 없습니다.",
+  "GitHub does not name all the files that changed since then.": "그 뒤로 바뀐 파일을 GitHub가 모두 알려 주지 않습니다.",
+  "This project has no such note.": "이 프로젝트에는 그런 메모가 없습니다.",
+  "Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.": "--repo OWNER/NAME으로 저장소를, --pull로 풀 리퀘스트를 두 개 이상 지정해 주세요.",
+  "Only the first 100 threads were read.": "처음 100개의 스레드만 읽었습니다.",
+  "Name the project.": "프로젝트 이름을 적어 주세요."
  }
 }

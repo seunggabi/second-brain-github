@@ -378,13 +378,21 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
                             "quality: what to review, and how that changed. topics: months by project and tag.\n"
-                            "closeout: what is open before a project is archived.")
-    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout"])
+                            "closeout: what is open before a project is archived. changes: notes whose watched files changed. documents: sections that a confirmed note feeds.\n"
+                            "fixes: recorded failures like a new report. preflight: recorded failures of the action that a task names.\n"
+                            "reviews: review requests that came back in several pull requests.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "changes", "documents", "fixes", "preflight", "reviews"])
     sub.add_argument("--project", default="")
     sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
     sub.add_argument("--to", dest="second", default="", help="compare: the later one")
     sub.add_argument("--period", action="append", default=[], help="topics: 2026-01 or 2026-01..2026-03, once for each")
     sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report")
+    sub.add_argument("--query", default="", help="fixes: the new report. preflight: the task that you plan")
+    sub.add_argument("--note", default="", help="fixes: a saved note as the new report")
+    sub.add_argument("--version", default="", help="fixes, preflight: the version that you use, such as 3.2")
+    sub.add_argument("--leave-out", action="append", default=[], metavar="ID", help="preflight: a warning that you dismissed for this task")
+    sub.add_argument("--repo", default="", help="reviews: OWNER/NAME")
+    sub.add_argument("--pull", type=int, action="append", default=[], help="reviews: a pull request; repeat it")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
