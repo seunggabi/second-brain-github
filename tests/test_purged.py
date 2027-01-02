@@ -134,6 +134,13 @@ class PurgedImportTest(RepositoryTest):
                 self.assertEqual(notes(), after)
                 self.assertEqual([status for _, status in run(apply=True)], ["unchanged"])
 
+    def test_deleted_mail_is_known_through_messages_that_are_not_chosen(self):
+        self.chain("c")[0](apply=True)
+        self.purge_everything()
+        file = self.folder / "mail.mbox"
+        file.write_bytes(mbox(*(message(f"<{k}@x>", k * 9, "Re: Trip", f"{k}@example.com", In_Reply_To=f"<{b}@x>" if b else None) for k, b in (("a", ""), ("b", "a"), ("c", "b"), ("d", "c")))))
+        self.assertEqual([n["status"] for n in mail.save_mail([file], senders=["d@"], apply=True)["notes"]], ["deleted before"])
+
     def test_mail_that_was_saved_in_two_notes_stays_deleted(self):
         self.chain("c")[0](apply=True)
         (key, _), = self.chain(*"abc")[0](apply=True)
