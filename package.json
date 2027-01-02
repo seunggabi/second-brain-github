@@ -2,7 +2,7 @@
   "name": "second-brain-github",
   "version": "0.1.0",
   "mcpName": "io.github.seunggabi/second-brain-github",
-  "description": "Shared memory for AI clients, stored in your own private GitHub repository",
+  "description": "Your AI memory, version-controlled: see what an AI changed, and take it back",
   "license": "MIT",
   "funding": "https://github.com/sponsors/seunggabi",
   "repository": {

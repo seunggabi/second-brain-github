@@ -52,7 +52,7 @@ POINTER = """() => {
 
 class Recorder:
     def __init__(self, page, folder):
-        self.page, self.folder, self.frames, self.at, self.caption = page, folder, [], (1010, 640), 0
+        self.page, self.folder, self.frames, self.at, self.caption = page, folder, [], (860, 620), 0
 
     def frame(self, seconds, pressed=False):
         self.page.evaluate("([x, y, pressed]) => point(x, y, pressed)", [*self.at, pressed])
@@ -141,11 +141,11 @@ def main():
             raise SystemExit("The demo did not start.")
         with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            bar = browser.new_page(viewport=dict(width=1200, height=56))
+            bar = browser.new_page(viewport=dict(width=1000, height=56))
             for i, caption in enumerate(CAPTIONS):
                 bar.set_content(BAR + caption)
                 bar.screenshot(path=f"{folder}/caption{i}.png")
-            page = browser.new_page(viewport=dict(width=1200, height=750), locale="en-US", timezone_id="UTC",
+            page = browser.new_page(viewport=dict(width=1000, height=700), locale="en-US", timezone_id="UTC",
                                     color_scheme="light", reduced_motion="reduce")
             frames = story(page, address, Path(folder))
             browser.close()
