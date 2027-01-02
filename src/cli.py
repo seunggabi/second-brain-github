@@ -47,6 +47,7 @@ import returned
 import share
 import simulate
 import sources
+import storage
 import store
 import tasks
 import team
@@ -247,6 +248,11 @@ def build_parser(tools):
     sub = command("disk", "Show the space this program uses on this computer.")
     sub.add_argument("--clear", action="store_true", help="show what can be cleared")
     sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
+    sub.add_argument("--projects", action="store_true", help="show the bytes of each project in the data repository instead")
+    sub.add_argument("--text", default="", help="with --projects: what saving this text would add. Saves nothing")
+    sub.add_argument("--project", default="default", help="the project for --text")
+    sub.add_argument("--warn", type=int, metavar="BYTES", help="with --projects: from now on, previews warn above this. 0 is never")
+    sub.add_argument("--most", type=int, metavar="BYTES", help="with --projects: from now on, refuse what brings a project above this. 0 is no limit")
     sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
@@ -618,7 +624,8 @@ def run(name, arguments, confirmed, seen=None):
     if name == "sources":
         return sources.show(**arguments)
     if name == "disk":
-        return care.disk_use(**arguments)
+        by_project = {k: arguments.pop(k) for k in ("text", "project", "warn", "most")}
+        return storage.show(**by_project) if arguments.pop("projects") else care.disk_use(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":
@@ -627,7 +634,7 @@ def run(name, arguments, confirmed, seen=None):
         return calendar_import.import_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
-    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
+    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, storage.import_notes)
     result = run_import(**arguments, progress=report_progress if watching else None)
     if result.get("circular_links"):
         result["how_to_import_the_circle"] = "Run the same command with --leave-out ID:TARGET, with the id and the target of one link above that says can_leave_out."

@@ -1666,6 +1666,9 @@
   "Use --record and --keep_days alone.": "--record와 --keep_days는 다른 옵션 없이 써 주세요.",
   "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "--cite와 --quote는 함께 입력하고, 여기에는 --problem, --correction, --apply만 더할 수 있습니다.",
   "Use --rate with --session, and nothing else with them.": "--rate는 --session과 함께 쓰고, 다른 옵션은 더하지 마세요.",
-  "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요."
+  "Use --price with --show usage.": "--price는 --show usage와 함께 써 주세요.",
+  "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "프로젝트 용량이 정해 둔 한도를 넘게 됩니다. 아무것도 저장하지 않았습니다. 기억을 완전히 삭제하거나 cli.py disk --projects --most로 한도를 바꾸세요.",
+  "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "가져오면 정해 둔 한도를 넘는 프로젝트가 있습니다. 아무것도 가져오지 않았습니다. 어떤 프로젝트인지는 미리 보기에 나옵니다. 한도 안에 드는 프로젝트: {1}",
+  "Give {} to {} bytes. 0 is no limit.": "{1}~{2}바이트로 입력하세요. 0은 한도 없음입니다."
  }
 }

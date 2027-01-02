@@ -188,6 +188,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
 - `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
 - `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
+- Setup names the steps that are finished, the one where it stopped and what to do next. A second run keeps the chosen account and repository. At the end it offers to save, recall and delete one made-up note through your client.
+- `cli.py disk --projects` shows the bytes of each project: notes, history and trash. The preview of an import shows what it adds, and you can set a limit for warnings and one that nothing may pass. Without them nothing is limited.
+- `check_backup` reads a `.jsonl` backup a line at a time, so a large one no longer has to fit into memory. An import of one needs less memory too. What they report stays the same.
 
 ### Changed
 

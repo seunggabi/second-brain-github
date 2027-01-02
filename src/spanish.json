@@ -1666,6 +1666,9 @@
   "Use --record and --keep_days alone.": "Usa --record y --keep_days sin otras opciones.",
   "Give --cite and --quote together, and only --problem, --correction and --apply with them.": "Indica --cite y --quote juntos, y con ellos solo --problem, --correction y --apply.",
   "Use --rate with --session, and nothing else with them.": "Usa --rate con --session, sin ninguna otra opción.",
-  "Use --price with --show usage.": "Usa --price con --show usage."
+  "Use --price with --show usage.": "Usa --price con --show usage.",
+  "A project would hold more bytes than the limit that you set. Nothing was written. Delete notes for good, or change the limit with cli.py disk --projects --most.": "Un proyecto superaría el límite de bytes que fijaste. No se escribió nada. Elimina notas para siempre o cambia el límite con cli.py disk --projects --most.",
+  "The import would bring a project above the limit that you set. Nothing was imported. The preview names it. These projects would fit: {}": "La importación haría que un proyecto superara el límite que fijaste. No se importó nada. La vista previa lo nombra. Estos proyectos cabrían: {1}",
+  "Give {} to {} bytes. 0 is no limit.": "Indica de {1} a {2} bytes. 0 es sin límite."
  }
 }

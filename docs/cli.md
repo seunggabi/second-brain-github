@@ -577,6 +577,20 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 - Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE-CODE.vectors` next to it, one file for each account and each version of the packages that make them. Programs that save at the same time keep the results of all. Windows has no lock for this, so there the later one can win, and what is lost is computed again. A file that no program used for 30 days is deleted. A file `OWNER__REPO.CODE.vectors` of an earlier version is read and stays, because that version may still use it. A damaged, older or foreign file of vectors is made again by the next search by meaning.
 - Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
 
+## Space of each project
+
+```sh
+.venv/bin/python src/cli.py disk --projects
+.venv/bin/python src/cli.py disk --projects --project work --text "A note that I may save"
+.venv/bin/python src/cli.py disk --projects --warn 5000000 --most 10000000
+```
+
+The first command shows the bytes of the note files of each project: the notes, their history and the trash. The second shows what saving a text would add, and saves nothing. The preview of `import` has the same numbers under `storage`.
+
+- A note in several projects counts in full in each of them. Earlier commits in Git are not counted. Held notes and excluded projects are left out.
+- There is no limit until you set one. Above `--warn` a preview has a `warning`. Above `--most` nothing is saved that adds to the project, from any program on this computer. An import is checked as a whole before its first commit, and the error names the projects of the file that would fit.
+- Deleting, purging, restoring and undoing always work. 0 takes a limit away. The limits are in `storage.json` on this computer only.
+
 ## Space on this computer
 
 ```sh
@@ -1149,7 +1163,7 @@ The first command only shows what would happen. The second one writes.
   - The choice is kept with the import, so the same file changes nothing the next time. Links of other notes to a task that was not written are added when you import it.
   - A task in the trash closes no circle. When no link of a circle can be left out here, such as one inside a project that is left out, its tasks are imported as they are, and `circle_kept` says so without a name.
   - `some_unavailable` says that a part of the circle may not be shown, such as a held note. In a folder, change the links in the files instead.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
+- There is no size limit. A file that ends in `.jsonl`, with one note per line, is read a line at a time: `check_backup` keeps only the IDs in memory, and an import keeps the notes but no second copy of the file. Any other file is read into memory as a whole. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. A link is written only when the note it points to is there, so until then some notes lack a link, and `imports/waiting.json` in your repository keeps what is missing. The next run adds these links, and names the notes that it completes under `completed_notes`.
 - If another device made a note with the same ID meanwhile, no link of the import ever points to that note. Your file's note is added as a copy, and `remapped_links` shows in the preview which links go to it: `id` is the note with the link, `target` the ID in the file and `new_target` the ID of the copy. A wrong link that an earlier version left is repaired in the same way, if nobody changed it since. Your own edits and links stay. An import of a folder makes no copies, so there the link is left out and named under `links_left_out`.
