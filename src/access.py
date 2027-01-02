@@ -24,7 +24,7 @@ HIDDEN = contextvars.ContextVar("hidden_notes", default=None)
 TAKES = "REGISTRATION:PROJECT:deny, read or edit, such as claude:Garden:read, where the project * stands for every other one"
 UNREADABLE = "access.json cannot be read, so nobody knows what this client may see, and nothing is given out. Set client_rights again in the settings."
 NOT_ALLOWED = "This client may not change notes of this project. Only the user can allow it, with client_rights in the settings. Nothing was changed."
-NO_MOVE = "A client with limited rights cannot rename or merge a project, because notes that it may not see can be in it. Ask the user to do it."
+NO_MOVE = "A client with limited rights cannot rename or merge a project or change its other names, because its rights follow these names. Ask the user to do it."
 
 
 def file():
@@ -80,13 +80,20 @@ def rules():
     return parsed(entries).get(registration(), {})
 
 
-def judge(entries, given):
-    """Return a function that gives the right for a project. Of all rules for the names that a project has or had, the strictest counts."""
+def names(entries):
+    """Return {project: its other and earlier names} for the projects that have some."""
     import brain
     import store
 
-    whole = store.Snapshot("", "", "", 2, {}, entries)
-    groups = [{name, *about["aliases"], *about.get("earlier", ())} for name, about in brain.about_projects(whole).items()]
+    about = brain.about_projects(store.Snapshot("", "", "", 2, {}, entries))
+    return {name: found for name, item in about.items() if (found := {*item["aliases"], *item.get("earlier", ())})}
+
+
+def judge(entries, given):
+    """Return a function that gives the right for a project. Of all rules for the names that a project has or had, the strictest counts."""
+    import store
+
+    groups = [{name, *others} for name, others in names(entries).items()]
     fold = lambda name: store.composed(name).casefold()
     known = {fold(project): right for project, right in given.items()}
     # A name that differs only in its case can be another project, so both get the stricter rule.
@@ -146,6 +153,8 @@ def rejoined(snapshot, changed):
     for key, row in changed.items():
         full, seen = snapshot.whole.get(key), snapshot.entries.get(key)
         cut = len(full["history"]) - len(seen["history"]) if full and seen else 0
+        # A change is put together only once.
+        cut = 0 if row and row["history"][:cut] == (full or row)["history"][:cut] else cut
         out[key] = dict(row, history=[*full["history"][:cut], *row["history"]][-store.versions_kept():]) if row and cut else row
     return out
 
@@ -161,6 +170,18 @@ def check(snapshot, changed, message=""):
     for key, row in changed.items():
         if any(r and least(r, right) != "edit" for r in (row, entries.get(key))):
             raise ValueError(NOT_ALLOWED)
+
+
+def keep_names(snapshot, rows):
+    """Refuse a change by a limited client after which a project has other names, whatever tool makes it. Rights follow the names.
+
+    snapshot: with all notes. rows: the notes as they will be saved, after store.admit put back the tags that stay.
+    """
+    if rules() is None:
+        return
+    after = {k: r for k, r in {**snapshot.entries, **{r["id"] if r else k: r for k, r in rows.items()}}.items() if r}
+    if names(after) != names(snapshot.entries):
+        raise ValueError(NO_MOVE)
 
 
 def effective(snapshot):

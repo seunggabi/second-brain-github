@@ -12,7 +12,10 @@ import profiles
 
 # One number for each contact in an answer: {(kind, value): number}. None while nobody masks.
 TABLE = contextvars.ContextVar("contacts", default=None)
-MARK = re.compile(r"\[masked (?:email|phone) \d+\]")
+# With any brackets or none, because a client may write it in another way.
+MARK = re.compile(r"masked[ _-]+(?:email|phone)[ _-]+\d+", re.IGNORECASE)
+# Full-width letters, digits and signs as the usual ones. Each stays one character.
+WIDE = {0xFF01 + n: 0x21 + n for n in range(94)}
 BACK = ("This text holds a placeholder such as [masked email 1] in the place of an address or number that you were not shown, so nothing "
         "was saved. Leave the text as it is, add to it with append, or ask the user to edit the note.")
 UNREADABLE = "contacts.json cannot be read, so nobody knows whether to mask contact details, and nothing is given out. Set mask_contacts again in the settings."
@@ -34,6 +37,7 @@ PHONE = re.compile(rf"""{_START}(?:
     |{_SHORT}{_S}{{1,2}}\d{{2,4}}{_S}\d{{4}}
     |{_LONG}{_S}{{1,2}}\d{{5,8}}
     |0\d(?:{_S}\d{{2}}){{4}}
+    |1[568]\d\d-(?!(?:1[5-9]|20)\d\d(?!\d))\d{{4}}
     |(?:1{_S})?{_AMERICAN}{_S}{{1,2}}[2-9]\d{{2}}{_S}\d{{4}}
     ){_END}""", re.VERBOSE)
 DAY = re.compile(r"\d{1,2}([ ./\-])\d{1,2}\1(?:19|20)\d\d")
@@ -64,7 +68,7 @@ def switch(value):
 
 def found(text):
     """Yield (start, end, (kind, value)) for each contact in a text. Two spellings of one number have one value."""
-    taken = []
+    text, taken = text.translate(WIDE), []
     for pattern in (*EMAILS, PHONE):
         for match in pattern.finditer(text):
             if any(match.start() < end and start < match.end() for start, end, _ in taken):

@@ -18,7 +18,8 @@ from tests import test_digest
 from tests.test_gate import GateCase, texts
 
 MAIL, PHONE = "jane.doe@example.org", "010-1234-5678"
-RAW = re.compile(r"jane|example\.org|1234|5678", re.IGNORECASE)
+# Not "1234" alone, which a random ID can hold.
+RAW = re.compile(r"jane|example\.org|010.?1234|1234.?5678", re.IGNORECASE)
 
 
 def masked(text):
@@ -31,7 +32,7 @@ class ShapesTest(unittest.TestCase):
         for text in ("010-1234-5678", "01012345678", "010 1234 5678", "010.1234.5678", "02-123-4567", "(02) 123-4567", "031-123-4567", "0505-123-4567",
                      "070-1234-5678", "+82 10-1234-5678", "+82-10-1234-5678", "+821012345678", "0082 10 1234 5678", "+82 (0)10 1234 5678", "+1 415 555 0100", "+1 (415) 555-0100", "(415) 555-0100",
                      "415-555-0100", "1-415-555-0100", "+44 20 7946 0958", "020 7946 0958", "07700 900123", "+49 30 1234567", "030 1234567", "01 23 45 67 89",
-                     "+33 1 23 45 67 89", "+81 3-1234-5678", "03-1234-5678", "+4915112345678"):
+                     "+33 1 23 45 67 89", "+81 3-1234-5678", "03-1234-5678", "+4915112345678", "1588-1234", "０１０-１２３４-５６７８", "０１０－１２３４－５６７８"):
             for around in ("{}", "전화 {}로", "call:{}.", "\n{}\n", "({})", "a {}, b", "전화{}입니다", "{}/", "{} 2026"):
                 with self.subTest(text, around=around):
                     self.assertNotRegex(masked(around.format(text)).replace("2026", ""), r"\d\d")
@@ -44,7 +45,7 @@ class ShapesTest(unittest.TestCase):
     def test_what_is_no_contact_stays(self):
         for text in ("version 1.2.3", "v126.0.6478.127", "10.0.19045.3930", "1.2.3+20240101120000", "0.123456789", "2026-01-02", "01/02/2026", "02.01.2026", "2026-01-02T03:04:05.012345+09:00",
                      "2026-06-15 14:00 Asia/Seoul", "192.168.100.2000", "127.0.0.1:8766", "9f8e7d6c5b4a39281706f5e4d3c2b1a0", "0123456789abcdef0123456789abcdef",
-                     "550e8400-e29b-0123-4567-446655440000", "1,000,000 won", "#450", "10:30-11:45", "2024-2026", "@jane", "git@github.com:a/b.git", "1.5 @ 20", "pkg@1.2.3"[:3]):
+                     "550e8400-e29b-0123-4567-446655440000", "1,000,000 won", "#450", "10:30-11:45", "2024-2026", "1588-1650", "1850-2024", "@jane", "git@github.com:a/b.git", "1.5 @ 20", "pkg@1.2.3"[:3]):
             with self.subTest(text):
                 self.assertEqual(masked(text), text)
 
@@ -125,7 +126,7 @@ class AnswersTest(GateCase):
         key = brain.remember(f"Ask {MAIL} about the roof", "p")["id"]
         text = self.client("get", dict(id=key))[0]["text"]
         self.assertEqual(text, "Ask [masked email 1] about the roof")
-        for name, given in (("update", dict(id=key, content=text + " soon")), ("remember", dict(content=text)), ("save_memory", dict(text=text)),
+        for name, given in (("update", dict(id=key, content=text + " soon")), ("remember", dict(content=text)), ("update", dict(id=key, content="Ask (masked email 1) soon")), ("remember", dict(content="Ask Masked Email 1")), ("save_memory", dict(text=text)),
                             ("update_memory", dict(memory_id=key, text="x", project="p", expected_text=text, expected_project="p"))):
             self.assertIn(contacts.BACK, self.client(name, given)[1])
         # Turned off in the middle of the session.

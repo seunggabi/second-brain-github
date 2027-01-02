@@ -135,6 +135,57 @@ class RightsTest(AccessCase):
                 self.assertIn("not found", self.client("get", dict(id=key))[1])
                 self.assertIn(access.NOT_ALLOWED, self.client("remember", dict(content="x", project=name))[1])
 
+    def test_no_write_of_a_limited_client_changes_a_right(self):
+        """Rights follow the names of a project, so no tool may change what brain.about_projects reads."""
+        alias = "project-alias:zs"
+
+        def described():
+            k = self.library()
+            k["zs"] = brain.remember(f"{SECRET} of zs", "zs")["id"]
+            organize.set_project("p", "about p", aliases=["p-old"], apply=True)
+            k["about"] = next(key for key, r in store.load().entries.items() if "project-profile" in r["tags"] and r["project"] == "p")
+            # A name that the user took away, which an undo or a status could bring back.
+            k["gone alias"] = brain.remember("once described p", "p")["id"]
+            self.edit(k["gone alias"], status="deprecated", tags=[alias])
+            k["took alias away"] = brain.remember("described p before", "p")["id"]
+            row = store.load().entries[k["took alias away"]]
+            self.edit(k["took alias away"], revision=2, history=[dict(action="update", at=store.now(), before={a: b for a, b in dict(row, tags=[alias]).items() if a not in ("id", "history")})])
+            return k
+
+        def rights():
+            entries = store.load().entries
+            right = access.judge(entries, access.parsed(access.read())["codex"])
+            return {name: right(name) for name in ("p", "q", "zs", "closed", "p-old", "default", "z", "new")}
+        tries = [("set_project", dict(project="p", aliases=["zs"], apply=True)), ("set_project", dict(project="p", aliases=["zs"])), ("set_project", dict(project="p", aliases=[], apply=True)),
+                 ("remember", dict(content="x", project="p", tags=[alias])), ("remember", dict(content="x", project="p", tags=["project-profile", alias])),
+                 ("update", dict(id="about", tags=[alias])), ("update", dict(id="about", tags=[])), ("update", dict(id="about", project="q")), ("update", dict(id="about", content="x", tags=["project-profile"])), ("append", dict(id="about", addition=alias)),
+                 ("bulk_edit", dict(ids=["about"], add_tags=[alias], apply=True)), ("bulk_edit", dict(ids=["about"], remove_tags=["project-alias:p-old"], apply=True)), ("bulk_edit", dict(ids=["about"], project="q", apply=True)),
+                 ("rename_tag", dict(source="mine", target=alias, apply=True)), ("rename_tag", dict(source="project-alias:p-old", target="x", apply=True)),
+                 ("undo", dict(id="about")), ("undo", dict(id="took alias away")), ("undo", dict(id="took alias away", to_revision=1)), ("set_status", dict(id="gone alias", status="active")), ("set_status", dict(id="about", status="deprecated")), ("set_status", dict(id="about", status="draft")),
+                 ("forget", dict(id="about")), ("delete_memory", dict(memory_id="about")), ("link", dict(source_id="plain", target_id="about", type="supersedes")), ("link", dict(source_id="plain", target_id="gone alias")),
+                 ("move_project", dict(source="p", target="zs", apply=True)), ("undo", dict(group="latest", apply=True)), ("record_decision", dict(prediction=alias, confidence=50, review_on="2030-01-01", project="p")),
+                 ("save_memory", dict(text=alias, project="p-old")), ("remember", dict(content="x", project="p-old"))]
+        for rule in (["codex:p:edit"], ["codex:p:edit", "codex:*:deny"], ["codex:p:edit", "codex:q:edit", "codex:zs:read"]):
+            self.rights(*rule)
+            k = described()
+            calls = [*tries, *((name, given) for name, given in self.arguments(k).items())]
+            for name, given in calls:
+                k = described()
+                given = self.arguments(k)[name] if (name, given) not in tries else {
+                    a: [k.get(x, x) for x in b] if a == "ids" else k.get(b, b) if a.endswith("id") else b for a, b in given.items()}
+                before, note = rights(), store.load().entries[k["zs"]]
+                with registered("codex"), self.subTest(name, rule=rule, given=str(given)[:120]):
+                    _, error = self.client(name, given)
+                    self.assertNotIn("zs", (error or "").replace(alias, ""))
+                    if rule[-1] != "codex:zs:read":
+                        self.assertIn("not found", self.client("get", dict(id=k["zs"]))[1])
+                self.assertEqual(rights(), before)
+                self.assertEqual(store.load().entries[k["zs"]], note)
+        # The description itself may change, and the user may still give names.
+        with registered("codex"):
+            self.assertIsNone(self.client("set_project", dict(project="p", description="new words", apply=True))[1])
+        organize.set_project("p", aliases=["p-old", "p-older"], apply=True)
+
     def test_a_withdrawn_right_counts_at_once_also_for_a_repeated_answer(self):
         self.rights("codex:a:edit")
         key = brain.remember("note", "a")["id"]

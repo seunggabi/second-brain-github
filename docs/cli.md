@@ -345,7 +345,7 @@ How it works:
 
 - A note of a closed project does not exist for the client: not by its ID, in a search, as a link, in a count or as a source of a digest. Text that a note had while it was in a closed project is not in its history either.
 - A note in several projects follows the strictest of their rights. A project that was renamed or merged follows the rules for its other names too.
-- A change to several notes is refused as a whole when one of them may not be changed. A client with limited rights cannot rename or merge projects.
+- A change to several notes is refused as a whole when one of them may not be changed. A client with limited rights cannot rename or merge projects or change their other names, because rights follow the names.
 - The setting is read for each call, so a right that you take away counts at once.
 - The tool `identity` tells a client its registration and its rights. To see them yourself: `BRAIN_REGISTRATION=codex .venv/bin/python src/cli.py identity`.
 
@@ -381,6 +381,7 @@ When this is on, every answer to an AI client, and the text of [automatic recall
 - The notes, their Git history, the dashboard and the command line are unchanged.
 - A change by an AI client that would write a placeholder into a note is refused, so it cannot replace the real address. `append` still works, because it leaves the text alone. The same holds for a note that loses a contact to a placeholder after you turned this off.
 - It knows email addresses, numbers that start with `+` or `00`, and the usual forms of Korean and other national numbers. It does not know names, postal addresses, or a number written in words or in an unusual form, and it can mask another number that looks like one of a phone. Versions, dates and IDs stay.
+- A search for a real address or number still finds the note that holds it. So a client that knows one can tell that such a note exists.
 - It is no wall. An AI client that can run commands on your computer runs them with your rights: it can use this command line, read the [local copy of the notes](../SECURITY.md) or ask GitHub with `gh`. What a client got before you turned this on stays with its provider.
 - When `contacts.json` cannot be read, AI clients get an error and no notes.
 

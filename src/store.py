@@ -1028,8 +1028,9 @@ def same_request(one, other):
 def prepared(snapshot, changed, **way):
     """Return the files that a change writes and its notes as they are saved, or refuse it. way: see admit."""
     access.check(snapshot, changed)
-    snapshot = access.whole(snapshot)
+    changed, snapshot = access.rejoined(snapshot, changed), access.whole(snapshot)
     rows = admitted(snapshot, changed, **way)
+    access.keep_names(snapshot, rows)
     # A note that waits already is not written again.
     changed = {key: row for key, row in rows.items() if not row or row["id"] == key}
     for key, row in changed.items():
