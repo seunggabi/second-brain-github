@@ -63,6 +63,7 @@ LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 # What a row of the file has at least. One without is damaged.
 NEEDED = dict(clients={"name", "redirects", "created"}, waiting={"client", "name", "scopes", "page", "until", "answer"}, sessions={
     "client", "name", "scopes", "resource", "family", "code", "created", "used", "access", "access_until", "access_scopes", "refresh", "refresh_until"})
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 def hashed(value):
@@ -262,8 +263,8 @@ class Sessions:
 def safe_redirect(address):
     """Accept https, or http to the computer of the client itself, which never leaves that computer."""
     parts = urlsplit(address)
-    return len(address) <= 500 and "@" not in parts.netloc and not parts.fragment and bool(parts.hostname) and (
-        parts.scheme == "https" or parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1"))
+    return len(address) <= 500 and address.isascii() and "@" not in parts.netloc and not parts.fragment and bool(parts.hostname) and (
+        parts.scheme == "https" or parts.scheme == "http" and parts.hostname in LOOPBACK)
 
 
 def public_address(url):
@@ -378,6 +379,21 @@ def allowed(scopes):
     return " and ".join(ALLOWS[s] for s in scopes)
 
 
+# There are two attacks: somebody opens the page and sends the code, or sends a link that leads the access to an address of theirs.
+WRONG_PLACE = ("Say no if it is not the address of the program that you are connecting. A right address alone is no proof: "
+               "someone else may have opened the page.")
+ATTACK = ("Approve only when you started this yourself, just now, from your own program. A code or a link that somebody sent you "
+          "is an attack, also when it says Claude or ChatGPT.")
+
+
+def target_of(waiting):
+    """Return the whole host and port that get the access, and a sentence when they are on the computer of the browser.
+
+    The address was stored in ASCII, so a letter that only looks like another one shows as xn--."""
+    parts = urlsplit(waiting["redirect"])
+    return parts.netloc, "This is a program on the computer where the browser runs. " if parts.hostname in LOOPBACK else ""
+
+
 def ago(waiting, now):
     """Say when a request that has no answer yet was made."""
     seconds = max(0, int(now - waiting["until"] + WAIT_SECONDS))
@@ -404,10 +420,11 @@ def command(action, target="", every=False):
     if not sys.stdin.isatty():
         raise ValueError("Approve at a terminal, because you have to read what you allow.")
     code, asked = sessions.find(target)
-    print(f"A program that calls itself: {asked['name']}\nAddress that it gave: {urlsplit(asked['redirect']).netloc}\n"
-          f"Both come from the other side and prove nothing.\nIt wants to {allowed(asked['scopes'])}.\nAsked {ago(asked, sessions.now())}.\n"
-          "Whoever opened the page with this code gets the access. A code that somebody sent you is an attack.", file=sys.stderr)
-    yes = input("Do you see this code on your own screen, in a page that you opened yourself just now? [y/N] ").strip().lower() == "y"
+    place, local = target_of(asked)
+    print(f"A program that calls itself: {asked['name']}\nThe other side chose this name.\nIt wants to {allowed(asked['scopes'])}.\n"
+          f"Asked {ago(asked, sessions.now())}.\n\nAfter a yes the browser takes the access to this address:\n\n  {place}\n\n{local}{WRONG_PLACE}\n"
+          f"{ATTACK}", file=sys.stderr)
+    yes = input(f"Did you start this yourself just now, from your own program, and does {place} belong to it? [y/N] ").strip().lower() == "y"
     sessions.decide(code, yes)
     return dict(allowed=yes, label=asked["name"], scopes=asked["scopes"])
 
@@ -439,10 +456,13 @@ def routes(provider):
             given = dict(code=found["secret"]) if found["answer"] else dict(error="access_denied")
             return RedirectResponse(construct_redirect_uri(found["redirect"], **given, state=found["state"]), 302,
                                     {"Referrer-Policy": "no-referrer"})
+        place, local = target_of(found)
+        # Without a place to break, the end of a long address would lie outside the window.
+        place = "<wbr>".join(html.escape(place[i:i + 20]) for i in range(0, len(place), 20))
         return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed(found['scopes'])}. "
-                    f"The name and the address <b>{html.escape(urlsplit(found['redirect']).netloc)}</b> come from the other side and prove nothing. "
-                    f"Asked {ago(found, provider.sessions.now())}.</p><p><b>Whoever opened this page gets the access.</b> Approve only if you opened it "
-                    "yourself just now. A code that somebody sends you is an attack.</p><p>Then type on the computer that runs the server:</p>"
+                    f"The other side chose this name. Asked {ago(found, provider.sessions.now())}.</p>"
+                    f"<p>After a yes the browser takes the access to this address:</p><p><b>{place}</b></p><p>{local}{WRONG_PLACE}</p>"
+                    f"<p><b>{ATTACK}</b></p><p>Then type on the computer that runs the server:</p>"
                     f"<pre>uv run --no-dev python src/cli.py remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
                     "<p>This page goes on by itself.</p>", refresh=3)
 

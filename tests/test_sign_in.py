@@ -128,7 +128,7 @@ class SessionsTest(unittest.TestCase):
 
     def run_command(self, *argv, answer="y", terminal=True):
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(sign_in, "state_path", lambda: self.path), patch("builtins.input", lambda _: answer), \
+        with patch.object(sign_in, "state_path", lambda: self.path), patch("builtins.input", lambda asked: err.write(asked) and answer), \
                 patch("sys.stdin", Mock(isatty=lambda: terminal)), redirect_stdout(out), redirect_stderr(err):
             status = cli.main(["--json", "remote", *argv])
         return status, out.getvalue(), err.getvalue()
@@ -145,7 +145,10 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("Evil [2J <b>", shown)
         self.assertIn("client.example", shown)
-        self.assertIn("Whoever opened the page with this code gets the access", shown)
+        for words in ("A code or a link that somebody sent you is an attack", "Say no if it is not the address", "someone else may have opened",
+                      "Did you start this yourself just now, from your own program, and does client.example belong to it? [y/N]"):
+            self.assertIn(words, shown)
+        self.assertNotIn("Whoever opened", shown)
         self.assertIn("seconds ago", shown)
         access, refresh = self.sessions.open("two", self.sessions.page(page)["secret"])
         rows = json.loads(self.run_command("sessions")[1])["sessions"]

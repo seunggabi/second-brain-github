@@ -31,8 +31,9 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https:
 ## Connect a program
 
 1. Give the program the address `https://memory.example.org/mcp`. It opens a page in your browser.
-2. The page shows what the program wants, how long ago it asked, and a code. It also shows a name and an address, but the other side chose both and they prove nothing.
-3. On the computer that runs the server, type the code and answer `y`:
+2. The page shows what the program wants, how long ago it asked, a code, and the address that the browser takes the access to after a yes. It also shows a name, which the other side chose.
+3. Check that the address belongs to the program that you are connecting. `127.0.0.1` and `localhost` are a program on the computer where the browser runs. A letter that only looks like another one shows as `xn--`.
+4. On the computer that runs the server, type the code. Answer `y` only if you started this yourself just now and the address is right:
 
    ```sh
    BRAIN_REPO=owner/repo uv run --no-dev python src/cli.py remote approve BCDF-GHJK
@@ -40,7 +41,10 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https:
 
 No password goes over the network. A code ends after 10 minutes, and five wrong codes end all that wait.
 
-**Whoever opened the page gets the access**, whatever name and address it shows. Approve only a code that you see on your own screen, in a page that you opened yourself just now. A code that somebody sends you is an attack, also when the page says Claude or ChatGPT.
+**Approve only when you started this yourself, just now, from your own program.** There are two attacks, and both work also when the page says Claude or ChatGPT:
+
+- **Somebody sends you a code.** They opened the page themselves. The address on it can be right, and still they take the access out of their own browser.
+- **Somebody sends you a link.** You open the page yourself, but the address is theirs, and the access goes there. Say no if the address is not the one of your program.
 
 A program gets `read` first. When it wants to write, it asks again, and you decide again.
 

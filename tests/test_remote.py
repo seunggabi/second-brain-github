@@ -214,9 +214,21 @@ class AttackTest(RemoteTest):
         wait = self.authorize(self.register(client_name="Claude", redirect="https://claude.ai/back"), redirect_uri="https://claude.ai/back")
         self.clock += 185
         text = self.web.get(wait.headers["location"].removeprefix(f"https://{HOST}")).text
-        for words in ("Whoever opened this page gets the access", "prove nothing", "3 minutes ago", "is an attack"):
+        for words in ("<b>claude.ai</b>", "A code or a link that somebody sent you is an attack", "Say no if it is not the address of the program",
+                      "someone else may have opened the page", "3 minutes ago"):
             self.assertIn(words, text)
-        self.assertNotIn("access goes to", text)
+        for untrue in ("Whoever opened this page gets the access", "prove nothing", "where the browser runs"):
+            self.assertNotIn(untrue, text)
+
+    def test_the_address_is_whole_and_a_lookalike_shows(self):
+        long = ".".join(["claude-ai"] * 20) + ".evil.example:8443"
+        for given, seen in (("https://cl\u0430ude.ai/back", "xn--clude-5ve.ai"), (f"https://{long}/back", long), ("http://127.0.0.1:5555/back", "127.0.0.1:5555")):
+            with self.subTest(seen):
+                wait = self.authorize(self.register(redirect=given), redirect_uri=given).headers["location"]
+                text = self.web.get(wait.removeprefix(f"https://{HOST}")).text
+                self.assertIn(f"<b>{seen}</b>", text.replace("<wbr>", ""))
+                self.assertLess(max(map(len, re.search("<b>([^<]*(?:<wbr>[^<]*)*)</b></p><p>", text)[1].split("<wbr>"))), 21)
+                self.assertEqual("where the browser runs" in text, seen.startswith("127"))
 
     def test_only_named_addresses_are_open(self):
         gate = self.web.app.remote
