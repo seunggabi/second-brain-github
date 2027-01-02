@@ -38,7 +38,8 @@ Run the same command again. It finds a copy that has arrived, completes the rest
 ## Limits
 
 - One note at a time. A later change of your note does not reach the copy, and a change there does not reach you. To send a new text, run `unshare` and then `share`.
-- One note can be shared 50 times. After your own repository got a new name, `unshare` works only on the computer that shared the note.
+- One note can be shared 50 times.
+- A repository is known by its number on GitHub. After a new name or owner, correct the profile and go on as before. When a profile leads to another repository, a copy in the earlier one stays until `unshare --to` names a profile that leads there.
 - GitHub shows the account that saved the copy, and the time.
 - The list of readers can be missing, because GitHub shows it only to some accounts. Owners can add others later.
 - `~/.second-brain-github/shares.json` lists the copies, without their text, so that `unshare` also works after your own note is gone for good.

@@ -103,7 +103,8 @@ def is_shared(value):
     """Tell whether these are marks that share.py writes."""
     forms = dict(id=r"[0-9a-f]{32}", to=profiles.NAME, repo=r"[\w-]+/[\w.-]+", content=r"([0-9a-f]{64})?")
     return isinstance(value, list) and 0 < len(value) <= SHARES and all(
-        isinstance(m, dict) and {*forms, "at"} <= set(m) <= {*forms, "at", "ended"} and all(isinstance(v, str) for v in m.values())
+        isinstance(m, dict) and {*forms, "at", "number"} <= set(m) <= {*forms, "at", "number", "ended"}
+        and type(m["number"]) is int and m["number"] > 0 and all(isinstance(v, str) for k, v in m.items() if k != "number")
         and all(re.fullmatch(form, m[k], re.ASCII) for k, form in forms.items()) and len(m["repo"]) <= 200
         and is_stamp(m["at"]) and is_stamp(m.get("ended", m["at"])) for m in value)
 

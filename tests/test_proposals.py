@@ -1017,7 +1017,7 @@ class MergeTest(ProposalTest):
                 self.refused("cannot be accepted", self.alone(change))
 
     def test_no_proposal_writes_where_a_note_was_shared(self):
-        mark = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="")
+        mark = dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="")
 
         def marked(action, had, shared, **fields):
             def change(tree, keys):

@@ -9,7 +9,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from mcp.server.fastmcp.exceptions import ToolError
 
@@ -197,10 +196,9 @@ class SharingTest(ShareCase):
         self.assertEqual(((self.mine.files, self.team.files), self.calls, self.messages), (before, [], []))
         self.assertNotRegex(json.dumps([self.team.files, self.messages]), "private-diary|self")
         # A mark that is there already can still be ended.
-        with patch.dict(os.environ, BRAIN_REPO="club/notes"):
-            key = share.numbered(NOTE, "me/private-diary", 0)
+        key = share.numbered(NOTE, 2, 1, 0)
         self.add(self.mine, key, **row)
-        self.add(self.team, NOTE, **row, shared=[dict(id=key, to="self", repo="me/private-diary", at="2026-01-02T00:00:00+00:00", content=share.content(row["text"], []))])
+        self.add(self.team, NOTE, **row, shared=[dict(id=key, to="self", repo="me/private-diary", number=1, at="2026-01-02T00:00:00+00:00", content=share.content(row["text"], []))])
         self.assertIn("The share has ended", self.run_share("unshare", env=team)["status"])
         self.assertTrue(self.notes(self.mine)[key]["deleted_at"])
         self.assertTrue(self.notes(self.team)[NOTE]["shared"][0]["ended"])
@@ -447,7 +445,7 @@ class UnshareTest(ShareCase):
         self.add(self.team, OTHER, text=text)
         for id, words in ((OTHER, "does not name a copy of this note"), ("../x", "damaged")):
             # The same text, so that only the ID says that it is another note.
-            self.add(self.mine, NOTE, text=text, shared=[dict(id=id, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content=share.content(text, []))])
+            self.add(self.mine, NOTE, text=text, shared=[dict(id=id, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content=share.content(text, []))])
             before = dict(self.mine.files), dict(self.team.files)
             for name, more in (("share", {}), ("share", dict(move=True)), ("unshare", {}), ("unshare", dict(changed_too=True))):
                 with self.subTest(name, id=id, **more):
@@ -457,12 +455,13 @@ class UnshareTest(ShareCase):
 
     def test_the_record_counts_only_for_its_note_and_repository(self):
         self.run_share()
-        self.repos["me/renamed"], self.numbers["me/renamed"] = self.mine, 1
+        # A new repository with the same notes has another number, so only the record of this computer fits.
+        self.repos["me/renamed"], self.numbers["me/renamed"] = self.mine, 9
         renamed = dict(BRAIN_REPO="me/renamed")
         file = self.home / ".second-brain-github/shares.json"
         kept = json.loads(file.read_text())
         key = self.one_copy()["id"]
-        for wrong in (dict(note=OTHER), dict(repo="club/other")):
+        for wrong in (dict(note=OTHER), dict(number=7)):
             file.write_text(json.dumps({key: {**kept[key], **wrong}}))
             for name, more in (("share", dict(move=True)), ("unshare", {})):
                 with self.subTest(name, **wrong):
@@ -483,10 +482,108 @@ class UnshareTest(ShareCase):
         self.assertTrue(self.mark()[0]["ended"])
 
 
+class IdentityTest(ShareCase):
+    """A repository is known by its number on GitHub. Names change, and another repository can take an old one."""
+
+    def lead(self, repo, name="team"):
+        folder = self.home / ".second-brain-github/profiles" / name
+        folder.mkdir(exist_ok=True)
+        (folder / "profile.json").write_text(json.dumps(dict(repo=repo, account="me-at-club")))
+
+    def create(self, repo, number):
+        self.repos[repo], self.numbers[repo] = FakeGitHub(), number
+        return self.repos[repo]
+
+    def rename(self, old, new):
+        self.repos[new], self.numbers[new] = self.repos.pop(old), self.numbers.pop(old)
+
+    def ended(self):
+        return {m["number"]: "ended" in m for m in self.mark()}
+
+    def test_a_profile_that_leads_elsewhere_can_take_each_copy_back(self):
+        self.assertEqual(self.run_share()["status"], "shared")
+        second = self.create("club/second", 3)
+        self.lead("club/second")
+        self.assertEqual(self.run_share()["status"], "shared")
+        self.assertEqual(self.ended(), {2: False, 3: False})
+        self.assertIn("The share has ended", self.run_share("unshare", to="team")["status"])
+        self.assertEqual(self.ended(), {2: False, 3: True})
+        self.assertTrue(next(iter(self.notes(second).values()))["deleted_at"])
+        self.assertNotIn("deleted_at", self.one_copy())
+        said = self.run_share("unshare", to="team")
+        self.assertIn("is not shared there", said)
+        self.assertIn("club/notes (number 2)", said)
+        self.lead("club/notes")
+        self.assertIn("The share has ended", self.run_share("unshare")["status"])
+        self.assertEqual(self.ended(), {2: True, 3: True})
+        self.assertTrue(self.one_copy()["deleted_at"])
+
+    def test_a_target_with_another_name_or_owner_is_the_same_one(self):
+        self.run_share()
+        for old, new in (("club/notes", "club/minutes"), ("club/minutes", "society/minutes")):
+            with self.subTest(new):
+                self.rename(old, new)
+                self.lead(new)
+                self.change(self.mine, NOTE, text=f"Edited before {new}.")
+                self.assertIn("shared there already", self.run_share()["status"])
+                self.one_copy()
+                self.assertEqual(len(self.mark()), 1)
+        self.assertIn("The share has ended", self.run_share("unshare")["status"])
+        self.assertTrue(self.one_copy()["deleted_at"])
+
+    def test_a_stopped_share_goes_on_after_the_target_got_another_name(self):
+        self.before = lambda repo, what, payload: [1, "", "gh: HTTP 502"] if (repo, what) == ("me/private-diary", "write") else None
+        self.run_share()
+        self.before = lambda *about: None
+        self.assertEqual(self.mark(), [])
+        self.rename("club/notes", "club/minutes")
+        self.lead("club/minutes")
+        self.assertEqual(self.run_share()["status"], "shared")
+        self.assertEqual([m["id"] for m in self.mark()], [self.one_copy()["id"]])
+
+    def test_the_own_repository_can_get_another_name(self):
+        for records in (True, False):
+            with self.subTest(records=records):
+                own = next(r for r in self.repos if self.repos[r] is self.mine)
+                env = dict(BRAIN_REPO=own)
+                self.assertEqual(self.run_share(env=env)["status"], "shared")
+                self.rename(own, f"me/diary-{records}")
+                env = dict(BRAIN_REPO=f"me/diary-{records}")
+                if not records:
+                    (self.home / ".second-brain-github/shares.json").unlink()
+                self.assertIn("shared there already", self.run_share(env=env)["status"])
+                self.assertIn("The share has ended", self.run_share("unshare", env=env)["status"])
+        self.assertTrue(all(r["deleted_at"] for r in self.notes(self.team).values()))
+        self.assertEqual(len(self.notes(self.team)), 2)
+
+    def test_a_new_repository_under_the_old_name_is_another_one(self):
+        self.run_share()
+        self.rename("club/notes", "club/minutes")
+        new = self.create("club/notes", 4)
+        self.assertIn("is not shared there", self.run_share("unshare", changed_too=True))
+        self.assertEqual(self.run_share()["status"], "shared")
+        [copy] = self.notes(new).values()
+        self.assertNotEqual(copy["id"], self.one_copy()["id"])
+        self.run_share("unshare")
+        self.assertEqual(self.ended(), {2: False, 4: True})
+        self.assertNotIn("deleted_at", self.one_copy())
+        self.lead("club/minutes")
+        self.run_share("unshare")
+        self.assertEqual(self.ended(), {2: True, 4: True})
+
+    def test_a_name_that_changes_hands_during_the_question_gets_nothing(self):
+        def swap(repo, what, payload):
+            if what == "collaborators":
+                self.numbers["club/notes"] = 5
+        self.after = swap
+        self.assertIn("leads to another one now", self.run_share())
+        self.assertEqual((self.notes(self.team), self.mark()), ({}, []))
+
+
 class MarkTest(RepositoryTest):
     def test_the_mark_survives_an_undo_and_stays_out_of_what_an_ai_reads(self):
         key = brain.remember("one", "p")["id"]
-        mark = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="")
+        mark = dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="")
         brain.update(key, "two")
         self.assertTrue(share.set_mark(key, mark))
         brain.update(key, "three")
@@ -503,12 +600,12 @@ class MarkTest(RepositoryTest):
 
     def test_digits_in_a_hash_of_the_mark_are_no_card_number(self):
         key = brain.remember("one", "p")["id"]
-        mark = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="a-4111111111111111-".ljust(64, "b"))
+        mark = dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="a-4111111111111111-".ljust(64, "b"))
         self.assertTrue(share.set_mark(key, mark))
         self.assertEqual(store.load().entries[key]["shared"], [mark])
 
     def test_no_other_way_writes_the_mark(self):
-        mine, made_up = ([dict(id=c * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="")] for c in "cd")
+        mine, made_up = ([dict(id=c * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="")] for c in "cd")
         key = brain.remember("one", "p")["id"]
         share.set_mark(key, mine[0])
 
@@ -530,14 +627,14 @@ class MarkTest(RepositoryTest):
         self.assertGreater(len(rows), 6)
 
     def test_a_file_of_someone_else_brings_no_mark(self):
-        good = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="e" * 64)
+        good = dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="e" * 64)
         key = brain.remember("one", "p")["id"]
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "notes.json"
             portability.export_notes(file)
             self.github.forget_entries()
             plain = file.read_text()
-            for bad in ([], good, [good] * 51, [dict(good, more="x")], [dict(good, id="c")], [dict(good, to="../x")], [dict(good, repo="x")],
+            for bad in ([], good, [good] * 51, [dict(good, more="x")], [dict(good, id="c")], [dict(good, to="../x")], [dict(good, repo="x")], [dict(good, number="2")], [dict(good, number=True)],
                         [dict(good, at="soon")], [dict(good, content="x")], [dict(good, ended=None)], [{k: v for k, v in good.items() if k != "to"}]):
                 self.assertEqual(portability.problem(dict(shared=bad), {}), "missing or invalid shared", bad)
             self.assertTrue(portability.is_shared([good, dict(good, ended=good["at"])]))
@@ -553,7 +650,7 @@ class MarkTest(RepositoryTest):
 
     def test_a_backup_with_a_mark_can_be_read_again(self):
         key = brain.remember("one", "p")["id"]
-        share.set_mark(key, dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content=""))
+        share.set_mark(key, dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content=""))
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "notes.json"
             portability.export_notes(file)

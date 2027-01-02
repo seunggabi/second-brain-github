@@ -65,7 +65,7 @@ def look(key):
         people = sorted(p["login"] for p in store.api(f"repos/{snapshot.repo}/collaborators?per_page=100"))
     except (RuntimeError, ValueError, KeyError, TypeError):
         people = None
-    return dict(about(snapshot.repo), people=people, **found(snapshot, key))
+    return dict(people=people, **found(snapshot, key))
 
 
 def put(key, text, project, tags, written, from_others):
@@ -102,6 +102,11 @@ def there(asked):
     try:
         if store.repository().casefold() != asked.pop("repo").casefold():
             raise ValueError("The profile changed during this command. Nothing was done.")
+        here, number = about(store.repository()), asked.pop("number", None)
+        if asked["do"] == "about":
+            return here
+        if here["number"] != number:
+            raise ValueError("The name of the other repository leads to another one now. Nothing was done.")
         return dict(look=look, put=put, trash=trash)[asked.pop("do")](**asked)
     except (ValueError, RuntimeError, OSError) as error:
         kind = ("lost" if isinstance(error, store.NotFound) or getattr(error, "denied", False) else
@@ -191,22 +196,22 @@ def marks_of(row):
     return marks
 
 
-def copy_id(id, repo, marks):
-    """Name the copy. Each share after an unshare gets a new one."""
-    return numbered(id, repo, sum(bool(m.get("ended")) and m["repo"].casefold() == repo.casefold() for m in marks))
+def copy_id(id, source, number, marks):
+    """Name the copy. Each share after an unshare gets a new one. source, number: of the two repositories, see about."""
+    return numbered(id, source, number, sum(bool(m.get("ended")) and m["number"] == number for m in marks))
 
 
-def numbered(id, repo, ended):
-    return hashlib.sha256(json.dumps([store.repository().casefold(), id, repo.casefold(), ended]).encode()).hexdigest()[:32]
+def numbered(id, source, number, ended):
+    return hashlib.sha256(json.dumps([source, id, number, ended]).encode()).hexdigest()[:32]
 
 
-def check_mark(id, repo, mark, marks):
+def check_mark(id, source, mark, marks):
     """Refuse a mark that somebody wrote into the file, because it could name any note there."""
-    if mark["id"] in {numbered(id, repo, n) for n in range(len(marks))}:
+    if mark["id"] in {numbered(id, source, mark["number"], n) for n in range(len(marks))}:
         return
-    # After the own repository got a new name, only the record of the computer that shared the note fits.
+    # A try that left no mark, or a note that is gone for good, is known only to the computer that shared it.
     kept = records().get(mark["id"], {})
-    if kept.get("note") != id or kept.get("repo", "").casefold() != repo.casefold():
+    if kept.get("note") != id or kept.get("number") != mark["number"]:
         raise ValueError("The mark does not name a copy of this note, so nothing was done.")
 
 
@@ -294,19 +299,21 @@ def share(id, to, project="", move=False):
     marks = marks_of(row)
     if len(marks) == portability.SHARES:
         raise ValueError("This note was shared too often. Save its text as a new note to share it again.")
-    mark = next((m for m in marks if m["repo"].casefold() == repo.casefold() and not m.get("ended")), None)
+    source, target = about(store.repository())["number"], ask(to, repo, do="about")
+    number = target["number"]
+    if number == source:
+        raise ValueError("Both profiles lead to the same repository.")
+    mark = next((m for m in marks if m["number"] == number and not m.get("ended")), None)
     if mark:
-        check_mark(id, repo, mark, marks)
+        check_mark(id, source, mark, marks)
     if mark and not move:
         return dict(status="This note is shared there already. To send a new text, run unshare first.", repository=repo, copy=mark["id"])
-    key = mark["id"] if mark else copy_id(id, repo, marks)
-    there_now = ask(to, repo, do="look", key=key)
-    if there_now["number"] == about(store.repository())["number"]:
-        raise ValueError("Both profiles lead to the same repository.")
+    key = mark["id"] if mark else copy_id(id, source, number, marks)
+    there_now = ask(to, repo, do="look", number=number, key=key)
     if there_now["found"]:
         # An earlier run got this far.
         kept = records().get(key, {})
-        mark = mark or dict(id=key, to=to, repo=repo, at=kept.get("at") or store.now(), content=kept.get("content") or (
+        mark = mark or dict(id=key, to=to, repo=repo, number=number, at=kept.get("at") or store.now(), content=kept.get("content") or (
             there_now["content"] if there_now["revision"] == 1 else ""))
         if there_now["trashed"]:
             set_mark(id, dict(mark, ended=store.now()))
@@ -318,10 +325,10 @@ def share(id, to, project="", move=False):
             print("The copy has another text than your note now. To send the new one, run unshare and then share.")
         if move and not row.get("deleted_at") and not agreed("Move your note to the trash?"):
             move = False
-        return finish(id, mark, there_now, move)
+        return finish(id, dict(mark, to=to, repo=repo), there_now, move)
     if mark:
         raise ValueError(f"The shared copy is gone from {repo}, so your note stays. Run unshare to end the share.")
-    if not there_now["writes"]:
+    if not target["writes"]:
         raise Lost(f"The account {account} can read {repo} but not write there. Nothing was sent.")
 
     row = shareable(snapshot, id)
@@ -337,9 +344,9 @@ def share(id, to, project="", move=False):
     if store.load().entries.get(id) != row:
         raise store.Conflict("Your note changed since the preview, so nothing was sent. Run the command again.")
     sent = content(text, tags)
-    mark = dict(id=key, to=to, repo=repo, at=store.now(), content=sent)
+    mark = dict(id=key, to=to, repo=repo, number=number, at=store.now(), content=sent)
     record(key, dict(mark, note=id))
-    copy = ask(to, repo, do="put", key=key, text=text, project=project, tags=tags, written=written, from_others=others)
+    copy = ask(to, repo, do="put", number=number, key=key, text=text, project=project, tags=tags, written=written, from_others=others)
     if not copy["found"] or copy["content"] != sent:
         raise store.Unconfirmed(f"The copy in {repo} is not what was sent. Your note is unchanged. Look at the copy {key} there.")
     return finish(id, mark, copy, move)
@@ -368,17 +375,21 @@ def unshare(id, to="", changed_too=False):
     # A run that was stopped, or a note that is gone for good, has its record only on this computer.
     marks, here = marks_of(row), {k: r for k, r in records().items() if r["note"] == id}
     known = {**here, **{m["id"]: m for m in marks}}
-    open_ones = [m for m in known.values() if not m.get("ended") and to in ("", m["to"])]
+    open_ones = [m for m in known.values() if not m.get("ended")]
     if not open_ones:
         raise ValueError("This note is not shared, as far as your repository and this computer know.")
-    if len(open_ones) > 1:
-        raise ValueError(f"This note is shared more than once. Choose one with --to: {', '.join(m['to'] for m in open_ones)}.")
-    mark = {k: v for k, v in open_ones[0].items() if k != "note"}
-    repo, _ = other(mark["to"])
-    if repo.casefold() != mark["repo"].casefold():
-        raise ValueError(f"The note was shared with {mark['repo']}, and the profile {mark['to']} now leads to {repo}. Nothing was done.")
-    check_mark(id, repo, mark, marks)
-    copy = ask(mark["to"], repo, do="look", key=mark["id"])
+    names = sorted({m["to"] for m in open_ones})
+    if not to and len(names) > 1:
+        raise ValueError(f"This note is shared more than once. Choose one with --to: {', '.join(names)}.")
+    to = to or names[0]
+    repo, _ = other(to)
+    number = ask(to, repo, do="about")["number"]
+    mark = next(({k: v for k, v in m.items() if k != "note"} for m in open_ones if m.get("number") == number), None)
+    if not mark:
+        raise ValueError(f"The profile {to} leads to {repo} (number {number} on GitHub), and this note is not shared there. Nothing was done. "
+                         "Name a profile that leads to: " + ", ".join(f"{m['repo']} (number {m.get('number')})" for m in open_ones) + ". It may have another name now.")
+    check_mark(id, about(store.repository())["number"], mark, marks)
+    copy = ask(to, repo, do="look", number=number, key=mark["id"])
     if not copy["found"] and mark["id"] not in {m["id"] for m in marks}:
         # A try that never arrived. With a mark, the next share would count it as one that ended.
         record(mark["id"], None)
@@ -392,7 +403,7 @@ def unshare(id, to="", changed_too=False):
         print(f"The copy goes to the trash there. {GIT}")
         if not agreed("Put it into the trash there?"):
             return dict(status="Nothing was done.")
-        ask(mark["to"], repo, do="trash", key=mark["id"], revision=copy["revision"])
+        ask(to, repo, do="trash", number=number, key=mark["id"], revision=copy["revision"])
         status = "The copy is in the trash there. The share has ended."
     set_mark(id, dict(mark, ended=store.now()))
     record(mark["id"], None)
