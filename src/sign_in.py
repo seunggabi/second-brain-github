@@ -8,8 +8,10 @@ import html
 import json
 import re
 import secrets
+import sys
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from mcp.server.auth.handlers.metadata import MetadataHandler
@@ -348,6 +350,37 @@ class Provider:
             self.sessions.revoke(found[0])
 
 
+def allowed(scopes):
+    return " and ".join(ALLOWS[s] for s in scopes)
+
+
+def command(action, target="", every=False):
+    """Run cli.py remote on the computer of the owner."""
+    sessions = Sessions(state_path())
+    if bool(target) != (action == "approve" or action == "revoke" and not every) or every and action != "revoke":
+        raise ValueError("Use: remote approve CODE, remote sessions, remote revoke ID or remote revoke --all.")
+    if action == "sessions":
+        when = lambda seconds: datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds")
+        return dict(sessions=[dict(id=key, label=s["name"], scopes=s["scopes"], created=when(s["created"]), last_used=when(s["used"]),
+                                   address=s["resource"]) for key, s in sessions.read()["sessions"].items()])
+    if every:
+        sessions.revoke_all()
+        return dict(revoked="all")
+    if action == "revoke":
+        if not sessions.revoke(target):
+            raise ValueError("No session has this ID. List them with: remote sessions")
+        return dict(revoked=target)
+    # An answer that comes from a pipe or an option could be given without the owner.
+    if not sys.stdin.isatty():
+        raise ValueError("Approve at a terminal, because you have to read what you allow.")
+    code, asked = sessions.find(target)
+    print(f"A program that calls itself: {asked['name']}\nIt chose this name itself. The access goes to: {urlsplit(asked['redirect']).netloc}\n"
+          f"It wants to {allowed(asked['scopes'])}.\nAnswer y only if you started this yourself a moment ago.", file=sys.stderr)
+    yes = input("Allow it? [y/N] ").strip().lower() == "y"
+    sessions.decide(code, yes)
+    return dict(allowed=yes, label=asked["name"], scopes=asked["scopes"])
+
+
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}
 <title>Connect to your memory</title><h1>{title}</h1>{body}</html>"""
 ALLOWS = dict(read="read all your notes", write="add, change and delete notes")
@@ -374,10 +407,9 @@ def routes(provider):
             given = dict(code=found["secret"]) if found["answer"] else dict(error="access_denied")
             return RedirectResponse(construct_redirect_uri(found["redirect"], **given, state=found["state"]), 302,
                                     {"Referrer-Policy": "no-referrer"})
-        allowed = " and ".join(ALLOWS[s] for s in found["scopes"])
-        return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed}. "
-                    "It chose this name itself.</p><p>If you started this, type on the computer that runs the server:</p>"
-                    f"<pre>remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
+        return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed(found['scopes'])}. "
+                    f"It chose this name itself. The access goes to <b>{html.escape(urlsplit(found['redirect']).netloc)}</b>.</p><p>If you started this, type on the computer that runs the server:</p>"
+                    f"<pre>uv run --no-dev python src/cli.py remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
                     "<p>Never approve a code that somebody sent you. This page goes on by itself.</p>", refresh=True)
 
     made = create_auth_routes(provider, issuer, None, options, revocation)

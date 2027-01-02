@@ -1,10 +1,16 @@
 import asyncio
+import io
+import json
 import stat
 import tempfile
+import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import brain
+import cli
 import http_api
 import sign_in
 
@@ -15,7 +21,7 @@ class SessionsTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.clock = 1_000_000.0
+        self.clock = time.time()
         self.path = Path(folder.name) / "remote-o__r.state"
         self.sessions = sign_in.Sessions(self.path, lambda: self.clock)
 
@@ -114,6 +120,45 @@ class SessionsTest(unittest.TestCase):
 
     def test_a_name_cannot_move_the_cursor(self):
         self.assertEqual(sign_in.shown("Good\x1b[2J\n\u202eclient\u200b"), "Good [2J client")
+
+    def run_command(self, *argv, answer="y", terminal=True):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sign_in, "state_path", lambda: self.path), patch("builtins.input", lambda _: answer), \
+                patch("sys.stdin", Mock(isatty=lambda: terminal)), redirect_stdout(out), redirect_stderr(err):
+            status = cli.main(["--json", "remote", *argv])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_the_owner_approves_at_a_terminal_lists_and_ends_one_session(self):
+        _, kept, _ = self.connect()
+        self.sessions.now = time.time
+        self.sessions.add_client("two", "Evil\x1b[2J <b>", [])
+        page = self.sessions.ask("two", ["read"], **ASKED)
+        code = self.sessions.page(page)["pairing"]
+        self.assertEqual(self.run_command("approve", code, terminal=False)[0], 1)
+        self.assertIsNone(self.sessions.page(page)["answer"])
+        status, _, shown = self.run_command("approve", f"{code[:4]}-{code[4:]}")
+        self.assertEqual(status, 0)
+        self.assertIn("Evil [2J <b>", shown)
+        self.assertIn("client.example", shown)
+        access, refresh = self.sessions.open("two", self.sessions.page(page)["secret"])
+        rows = json.loads(self.run_command("sessions")[1])["sessions"]
+        self.assertEqual(set(rows[0]), {"id", "label", "scopes", "created", "last_used", "address"})
+        self.assertNotIn(access, str(rows))
+        key = next(r["id"] for r in rows if r["label"].startswith("Evil"))
+        self.assertEqual(self.run_command("revoke", key)[0], 0)
+        self.assertEqual(self.run_command("revoke", key)[0], 1)
+        self.assertIsNone(self.sessions.by_refresh("two", refresh))
+        self.assertIsNotNone(self.sessions.by_access(kept))
+        self.assertEqual(self.run_command("revoke")[0], 1)
+        self.assertEqual(self.run_command("revoke", "--all")[0], 0)
+        self.assertIsNone(self.sessions.by_access(kept))
+
+    def test_any_other_answer_than_y_is_no(self):
+        self.sessions.now = time.time
+        self.sessions.add_client("one", "x", [])
+        page = self.sessions.ask("one", ["read"], **ASKED)
+        self.assertIn('"allowed": false', self.run_command("approve", self.sessions.page(page)["pairing"], answer="")[1])
+        self.assertIs(self.sessions.page(page)["answer"], False)
 
 
 class ScopesTest(unittest.TestCase):
