@@ -2726,7 +2726,7 @@ def compare_versions(page):
     expect(page.locator("#sheet")).to_contain_text("The text is the same.")
     expect(page.locator("#sheet details li").first).to_have_text("status: Active → Confirmed")
     first = page.get_by_label("First version")
-    first.select_option("2")
+    first.select_option(index=2)
     compared = page.locator(".compare")
     expect(compared.locator("del")).to_have_text(["바다", "old"])
     expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
@@ -5278,6 +5278,373 @@ def pressed_early(page):
     expect(page.locator("#sheet [data-unread]")).to_have_count(1)
     expect(page.get_by_role("button", name="Edit", exact=True)).to_be_enabled()
     expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
+
+
+def typed_in_editor(page):
+    """A redraw that comes while someone types in Edit leaves the editor alone. Saving then shows the newer version first."""
+    toast, field = page.locator("#toast"), page.locator("#sheet [data-editing] textarea").first
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "Also at night.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    held, arrive = hold_back(page, "detail", "edit")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.evaluate("n => { n.focus(); n.setSelectionRange(7, 7) }")
+    page.keyboard.type(" long")
+    wanted = field.input_value()
+    arrive()
+    expect(page.locator("#detail-title")).to_have_text("Edit memory")
+    expect(field).to_have_value(wanted)
+    assert field.evaluate("n => [n === document.activeElement, n.selectionStart, n.selectionEnd]") == [True, 12, 12]
+    page.unroute("**/api")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet")).to_contain_text("The version saved now is below")
+    expect(field).to_have_value(wanted)
+    # What is typed between the save and the redraw is a new change to what was saved. The other fields keep their values.
+    for label, value in (("Tags, separated by commas", "walks, health"), ("Due date", "2099-01-02"), ("Due time", "09:30")):
+        page.locator("#sheet").get_by_label(label).fill(value)
+    page.locator("#sheet .fields select").first.select_option("canonical")
+    page.locator("#sheet .fields select").last.select_option("in_progress")
+    held, arrive = hold_back(page, "detail")
+
+    def withheld(route):
+        """Answer as for a digest with a deleted source: the text is not in the answer."""
+        answer = route.fetch()
+        route.fulfill(response=answer, json=dict(answer.json(), text="Withheld."))
+    page.route("**/api", lambda r: withheld(r) if r.request.post_data_json["action"] == "edit" else r.fallback())
+    page.get_by_role("button", name="Save changes").click()
+    happens(page, lambda: held)
+    expect(field).to_be_enabled()
+    field.evaluate("n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }")
+    page.keyboard.type(" And more")
+    arrive()
+    expect(toast).to_contain_text("Saved.")
+    page.unroute("**/api")
+    expect(field).to_have_value(wanted + " And more")
+    expect(page.locator("#sheet")).not_to_contain_text("The version saved now is below")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_contain_text("And more")
+    row = note_with("Morning long walks")
+    assert row["text"] == wanted + " And more", row["text"]
+    assert (row["tags"], row["due"][:10], row["status"], row["task"]) == (["walks", "health"], "2099-01-02", "canonical", "in_progress"), row
+    expect(page.locator("#sheet")).to_contain_text("09:30")
+
+
+def typed_while_undoing(page):
+    """An Undo that ends while someone types an update shows the text that is on GitHub, and the update stays."""
+    toast, text, field = page.locator("#toast"), page.locator("#sheet .text"), page.locator(UPDATE)
+    state = lambda: field.evaluate("n => [n === document.activeElement, n.selectionStart, n.value]")
+    open_note(page, "Morning walks")
+    before = text.inner_text()
+    page.fill(UPDATE, "Also at night.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "undo")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.focus()
+    page.keyboard.type("typed meanwhile")
+    page.keyboard.press("ArrowLeft")
+    arrive()
+    expect(toast).to_contain_text("The earlier version is back")
+    expect(text).to_have_text(before)
+    assert state() == [True, 14, "typed meanwhile"], state()
+    page.unroute("**/api")
+    # An Undo that is refused shows the newer text too.
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "undo")
+    brain.append(note_with("Morning walks")["id"], "Theirs.")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.focus()
+    page.keyboard.type("and more")
+    arrive()
+    expect(toast).to_contain_text("changed elsewhere")
+    expect(text).to_contain_text("Theirs.")
+    assert state() == [True, 8, "and more"], state()
+    page.unroute("**/api")
+
+
+def two_presses(page):
+    """Who presses another note and then types in the first one keeps it, with its newest text. Without typing the pressed note opens."""
+    toast, text, field = page.locator("#toast"), page.locator("#sheet .text"), page.locator(UPDATE)
+    open_note(page, "Use one commit")
+    first = note_with("Use one commit")["id"]
+    other = page.locator("#sheet section .item").first
+    title = other.inner_text()
+    for lost_answer in (False, True):
+        brain.append(first, f"Theirs {lost_answer}.")
+        held, arrive = hold_back(page, "detail")
+        page.evaluate("void view(open.note.id)")
+        happens(page, lambda: held)
+        other.click()
+        happens(page, lambda: len(held) == 2)
+        field.focus()
+        page.keyboard.type("typed")
+        arrive()
+        held.pop(0).abort() if lost_answer else arrive()
+        arrive()
+        expect(text).to_contain_text(f"Theirs {lost_answer}.")
+        expect(field).to_have_value("typed")
+        expect(field).to_be_focused()
+        expect(page.locator("#sheet button:disabled")).to_have_count(0)
+        page.unroute("**/api")
+        field.fill("")
+    # Edit and Cancel after the press go back to the first note.
+    held, arrive = hold_back(page, "detail")
+    other.click()
+    happens(page, lambda: held)
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Cancel").click()
+    happens(page, lambda: len(held) == 2)
+    arrive()
+    arrive()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    expect(text).to_contain_text("Theirs True.")
+    page.unroute("**/api")
+    # An Undo that ends while the other note is on its way does not take its place.
+    page.fill(UPDATE, "Mine.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "detail")
+    other.click()
+    happens(page, lambda: held)
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("The earlier version is back")
+    arrive()
+    expect(text).to_contain_text(title.rstrip("…"))
+    assert not held, "the first note was read again"
+    page.unroute("**/api")
+
+
+def kept_editor(page):
+    """An open Edit window is closed by nobody but the reader, also when only a choice was made in it or nothing at all."""
+    toast, sheet = page.locator("#toast"), page.locator("#sheet")
+    page.evaluate("keepIn('drafts', false)")
+    edit, title = sheet.get_by_role("button", name="Edit", exact=True), page.locator("#detail-title")
+    status, task = sheet.locator(".fields select").first, sheet.locator(".fields select").last
+    open_note(page, "Morning walks")
+
+    def add():
+        page.fill(UPDATE, "Also at night.")
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Added.")
+        answered(page)
+
+    def stays(chosen):
+        page.wait_for_timeout(300)
+        answered(page)
+        expect(title).to_have_text("Edit memory")
+        if chosen:
+            expect(status).to_have_value("canonical")
+            expect(task).to_have_value("blocked")
+        page.get_by_role("button", name="Cancel").click()
+        expect(title).to_have_text("Memory")
+
+    for opened_first in (False, True):
+        for chosen in (True, False):
+            add()
+            if opened_first:
+                edit.click()
+            held, arrive = hold_back(page, "undo")
+            toast.get_by_role("button", name="Undo").click()
+            happens(page, lambda: held)
+            if not opened_first:
+                edit.click()
+            if chosen:
+                status.select_option("canonical")
+                task.select_option("blocked")
+            arrive()
+            expect(toast).to_contain_text("The earlier version is back")
+            page.unroute("**/api")
+            stays(chosen)
+    # The connection breaks while the note is moved to the trash.
+    for chosen in (True, False):
+        held, _ = hold_back(page, "forget")
+        sheet.get_by_role("button", name="Move to trash").click()
+        happens(page, lambda: held)
+        edit.click()
+        if chosen:
+            status.select_option("canonical")
+            task.select_option("blocked")
+        held.pop().abort()
+        expect(toast).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        stays(chosen)
+    # Who makes a choice while the window goes back to the note after Cancel keeps it too.
+    edit.click()
+    held, arrive = hold_back(page, "detail")
+    page.get_by_role("button", name="Cancel").click()
+    happens(page, lambda: held)
+    status.select_option("canonical")
+    arrive()
+    expect(title).to_have_text("Edit memory")
+    expect(status).to_have_value("canonical")
+    page.unroute("**/api")
+
+
+CHOSEN = """n => n.matches('[type=checkbox],[type=radio]') ? n.checked : n.value"""
+# Every field and every fold of the window by its name, so that a new one without a name is found too.
+IN_SHEET = """() => { const all = [...document.querySelectorAll('#sheet :is(input, textarea, select, details)')]
+  const name = n => n.dataset.draft || n.dataset.fold && 'fold ' + n.dataset.fold || 'no name: ' + n.outerHTML.slice(0, 90)
+  return all.map(n => [name(n), n.matches('details') ? n.open : (CHOSEN)(n)]) }""".replace("CHOSEN", CHOSEN)
+CHANGE_ALL = """() => {
+  for (let n of document.querySelectorAll('#sheet details')) if (!n.open) n.firstElementChild.click()
+  for (const n of document.querySelectorAll('#sheet :is(input, textarea, select)')) {
+    if (n.options) n.value = [...n.options].map(o => o.value).findLast(v => v !== n.value && v !== 'part_of_project') ?? n.value
+    else if (n.type === 'checkbox') n.checked = !n.checked
+    else n.value = n.type === 'date' ? '2099-01-02' : 'changed here'
+    n.dispatchEvent(new Event(n.options || n.type === 'checkbox' ? 'change' : 'input', {bubbles: true}))
+  } }"""
+
+
+def kept_fields(page):
+    """A redraw keeps every field that was changed in the window of a note, the focus in it and the folds that were opened."""
+    source = brain.remember("The fence needs two days", "garden")["id"]
+    found = brain.digest("garden")
+    key = brain.save_digest("garden", "The fence is done.\nNothing else.", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+    brain.set_status(key, "active")
+    brain.remember("Water the ferns", "garden", task=True)
+    page.reload()
+    for words in ("Nothing else", "Water the ferns", "Use one commit"):
+        brain.append(note_with(words)["id"], "One more version.")
+        brain.append(note_with(words)["id"], "And another one.")
+        page.evaluate("load()")
+        open_note(page, words)
+        page.evaluate(CHANGE_ALL)
+        page.wait_for_timeout(200)
+        before = page.evaluate(IN_SHEET)
+        names = [name for name, _ in before]
+        assert len(set(names)) == len(names) and not [n for n in names if n.startswith("no name")], names
+        for name in [n for n in names if page.locator(f"#sheet [data-draft='{n}']").count()]:
+            if name == "link-project":
+                # Only this kind of link has a project.
+                page.locator("#sheet [data-draft=link-kind]").select_option("part_of_project")
+                before = page.evaluate(IN_SHEET)
+            page.locator(f"#sheet [data-draft='{name}']").focus()
+            brain.append(note_with(words)["id"], f"Theirs with {name}.")
+            page.evaluate("view(open.note.id)")
+            expect(page.locator("#sheet .text")).to_contain_text(f"Theirs with {name}.")
+            after = page.evaluate(IN_SHEET)
+            assert after == before, (name, [(a, b) for a, b in zip(before, after) if a != b])
+            assert page.evaluate("document.activeElement.dataset.draft") == name, name
+        page.once("dialog", lambda d: d.accept())
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+
+
+def used_folds(page):
+    """A part of the window that has done its work closes and is empty again. Another note or link typed meanwhile stays."""
+    toast = page.locator("#toast")
+    fold = lambda name: page.locator(f"#sheet [data-fold={name}]")
+    is_open = lambda name: fold(name).evaluate("n => n.open")
+    brain.remember("Water the ferns", "garden", task=True)
+    page.reload()
+    open_note(page, "Water the ferns")
+    fold("snooze").locator("summary").click()
+    fold("snooze").get_by_role("button", name="Tomorrow").click()
+    expect(toast).to_contain_text("Snoozed until")
+    answered(page)
+    assert not is_open("snooze")
+    words = page.locator("#sheet [data-draft=link-words]")
+    for meanwhile in ("", "a next search"):
+        fold("link").locator("summary").click()
+        words.fill("Morning walks" if not meanwhile else "Renew")
+        page.get_by_role("button", name="Find", exact=True).click()
+        held, arrive = hold_back(page, "link")
+        fold("link").get_by_role("button", name="Link to this").first.click()
+        happens(page, lambda: held)
+        if meanwhile:
+            words.fill(meanwhile)
+        arrive()
+        expect(toast).to_contain_text("Linked.")
+        page.unroute("**/api")
+        answered(page)
+        expect(words).to_have_value(meanwhile)
+        assert is_open("link") == bool(meanwhile)
+    page.keyboard.press("Escape")
+    open_note(page, "Use one commit")
+    if not is_open("review"):
+        fold("review").locator("summary").click()
+    page.fill("#sheet [data-draft=review]", "Not yet.")
+    fold("review").locator("button.primary").click()
+    expect(toast).to_contain_text("Review saved.")
+    answered(page)
+    assert not is_open("review")
+
+
+def still_field(page):
+    """The field that someone types in stays where it is while the text above it grows, and a long text in it does not scroll."""
+    field = page.locator(UPDATE)
+    page.set_viewport_size(dict(width=900, height=500))
+    open_note(page, "Morning walks")
+    field.fill("\n".join(f"line {n}" for n in range(30)))
+    # In the middle first, and then a moment for the browser that brings the caret into sight.
+    field.evaluate("n => { n.focus(); n.setSelectionRange(60, 60); n.scrollIntoView({block: 'center'}) }")
+    page.wait_for_timeout(400)
+    field.evaluate("n => { n.scrollTop = 90 }")
+    place = lambda: field.evaluate("n => [Math.round(n.getBoundingClientRect().top), n.scrollTop, n.selectionStart, n === document.activeElement]")
+    before = place()
+    assert before[1] > 50, before
+    brain.append(note_with("Morning walks")["id"], "\n".join(f"Their line {n}" for n in range(20)))
+    page.evaluate("view(open.note.id)")
+    expect(page.locator("#sheet .text")).to_contain_text("Their line 19")
+    page.wait_for_timeout(400)
+    after = place()
+    assert abs(after[0] - before[0]) <= 2 and after[1:] == before[1:], (before, after)
+
+
+def older_settings(page):
+    """An answer from before a setting was saved does not bring the old value back."""
+    page.click("nav a[href='#settings']")
+    field = page.locator("#set-search_least_letters")
+    expect(field).to_have_value(re.compile("."))
+    answered(page)
+    old = []
+    # The server has answered this one already, and the answer is still on its way.
+    page.route("**/api", lambda r: old.append((r, r.fetch())) if r.request.post_data_json["action"] == "settings" else r.fallback())
+    page.evaluate("void preferred()")
+    happens(page, lambda: old)
+    held, arrive = hold_back(page, "load")
+    field.fill("50")
+    field.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    happens(page, lambda: held)
+    route, answer = old.pop()
+    with page.expect_response(lambda r: r.request == route.request):
+        route.fulfill(response=answer)
+    page.wait_for_timeout(300)
+    expect(field).to_have_value("50")
+    held.pop().continue_()
+    page.unroute("**/api")
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    expect(field).to_have_value("50")
+
+
+def still_window(page):
+    """A refresh of the page in the background does not scroll an open note, also when the message lies over the field."""
+    page.set_viewport_size(dict(width=900, height=500))
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "\n".join(f"line {n}" for n in range(20)))
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    answered(page)
+    page.locator(UPDATE).focus()
+    page.wait_for_timeout(400)
+    page.evaluate("$('detail').scrollTop += document.activeElement.getBoundingClientRect().bottom - innerHeight + 4")
+    assert page.evaluate("covered()"), "the message does not lie over the field"
+    at = page.evaluate("$('detail').scrollTop")
+    page.evaluate("load()")
+    page.wait_for_timeout(300)
+    assert page.evaluate("$('detail').scrollTop") == at, (at, page.evaluate("$('detail').scrollTop"))
 
 
 def steady_settings(page):
@@ -8475,7 +8842,7 @@ CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=p
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, used_folds=used_folds, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
