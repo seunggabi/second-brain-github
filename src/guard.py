@@ -197,6 +197,8 @@ def _spans(name, text):
 
 
 KINDS = (*COMPILED, "card or resident number")
+# The only kind that an ordinary long name can have too.
+RANDOM = "random token"
 
 
 # Characters that render as nothing. Format characters are matched by category as well.
@@ -237,6 +239,11 @@ def find(text):
     """Return the kinds of sensitive data present. Never returns the values."""
     found = _views(text)
     return [name for name in KINDS if any(next(_spans(name, v), None) for v in found)]
+
+
+def random_tokens(text):
+    """Return the parts that were taken for a random token, for the user who wrote the text and nobody else."""
+    return list(dict.fromkeys(v[start:end] for v in _views(text) for start, end in _spans(RANDOM, v)))
 
 
 def redact(text):

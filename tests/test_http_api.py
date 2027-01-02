@@ -53,6 +53,27 @@ class ServerTest(RepositoryTest):
         return response.json()
 
 
+class NameTest(ServerTest):
+    def test_no_route_takes_the_answer_that_a_name_is_no_secret(self):
+        """Only the page of the dashboard can give it, and a program is not told about it."""
+        name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        page = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
+                          headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
+        refused = page.post("/api", json=dict(action="save", text=name, project="a", tags=[], due="", task=False)).json()
+        call = dict(CALL, params=dict(name="save_memory", arguments=dict(text=name, project="a", not_secret=refused["offer"]["key"])))
+        answers = [self.client.post("/capture", json=dict(content=name, project="a")),
+                   self.client.post("/capture", json=dict(content=name, project="a", not_secret=refused["offer"]["key"])),
+                   self.client.post("/mcp", json=call, headers=dict(accept="application/json, text/event-stream")),
+                   # The token of this server opens nothing in the dashboard.
+                   page.post("/api", json=dict(action="save", text=name, project="a", tags=[], due="", task=False, not_secret=refused["offer"]["key"]),
+                             headers={"x-brain-token": TOKEN})]
+        self.assertIn(refused["error"], answers[0].text)
+        self.assertIn(refused["error"], answers[2].text)
+        for answer in answers:
+            self.assertNotIn("offer", answer.text)
+        self.assertEqual(store.load().entries, {})
+
+
 class DigestTest(ServerTest):
     def test_general_instructions_and_a_date_that_was_set(self):
         rule = brain.decisions.add_standing_instruction("Tell the team", "default", ["deploy"])["id"]

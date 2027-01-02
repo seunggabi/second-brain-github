@@ -194,6 +194,72 @@ class ActionTest(RepositoryTest):
                     expected={k: note[k] for k in ("revision", "text", "project")})
         return self.call("edit", expect, **{**data, **fields})
 
+    def test_the_user_can_say_once_that_a_long_name_is_no_secret(self):
+        name, other = "Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden-Club-Autumn-Meeting-2026-Final-Notes"
+        new = lambda expect=200, text=name, **more: self.call("save", expect, **{**dict(text=text, project="a", tags=[], due="", task=False), **more})
+        refused = new(400)
+        self.assertEqual((refused["kind"], refused["offer"]["parts"]), ("invalid", [name]))
+        self.assertNotIn(name, refused["error"])
+        # Another text, another note, another action or a key of nobody: each is refused, and a key works for one try only.
+        for more in (dict(text=other), dict(text=name + " more"), dict(project="b"), dict(tags=["x"])):
+            key = new(400)["offer"]["key"]
+            with self.subTest(more):
+                self.assertIn("offer", new(400, **more, not_secret=key))
+                new(400, not_secret=key)
+        for key in ("", "x", None, True, [refused["offer"]["key"]], {}):
+            new(400, not_secret=key)
+        self.assertEqual(self.load()["rows"], [])
+        made = new(not_secret=refused["offer"]["key"])["id"]
+        self.assertEqual([r["text"] for r in self.load()["rows"]], [name])
+        # It opened nothing: not for the same words elsewhere, not with the old key, and not for a change of this note.
+        new(400, project="b")
+        new(400, project="b", not_secret=refused["offer"]["key"])
+        again = self.call("append", 400, id=made, text="more")
+        self.call("append", 400, id=made, text="other", not_secret=again["offer"]["key"])
+        again = self.call("append", 400, id=made, text="more", operation="one")
+        self.call("append", id=made, text="more", operation="two", not_secret=again["offer"]["key"])
+        note = self.call("detail", id=made)["note"]
+        self.assertTrue(note["text"].endswith("more"))
+        key = self.edit(note, 400, text=other)["offer"]["key"]
+        self.edit(note, text=other, not_secret=key)
+        # What stays as it is needs no answer.
+        note = self.call("detail", id=made)["note"]
+        self.assertEqual(self.edit(note, tags=["kept"])["text"], other)
+
+    def test_only_the_text_and_only_a_random_token_is_offered(self):
+        name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        offered = self.call("save", 400, text=name, project="a", tags=[], due="", task=False)["offer"]["key"]
+        for text in ("card 4111 1111 1111 1111", "ghp_" + "a1B2" * 9, "password: abcd1234", "-----BEGIN PRIVATE KEY-----", "AKIA" + "ABCD" * 4, "eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcdefgh1234"):
+            for words in (text, f"{name} {text}", f"{name}\n{text}"):
+                with self.subTest(words):
+                    self.assertNotIn("offer", self.call("save", 400, text=words, project="a", tags=[], due="", task=False, not_secret=offered))
+        for more in (dict(tags=[name]), dict(project=name), dict(tags=["password: abcd1234"])):
+            with self.subTest(more):
+                self.assertNotIn("offer", self.call("save", 400, **{**dict(text=name, project="a", tags=[], due="", task=False), **more}))
+        self.assertEqual(self.load()["rows"], [])
+
+    def test_a_note_that_changed_since_the_refusal_is_asked_about_again(self):
+        """What would be written is then another text than the one that was refused."""
+        key, name = self.save("walk"), "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        offer = self.call("append", 400, id=key, text=name)["offer"]
+        brain.append(key, "from another device")
+        later = self.call("append", 400, id=key, text=name, not_secret=offer["key"])["offer"]
+        self.call("append", id=key, text=name, not_secret=later["key"])
+        self.assertIn(name, store.load().entries[key]["text"])
+
+    def test_the_answer_about_a_name_needs_the_secret_of_the_page_and_is_kept_nowhere(self):
+        name = "Garden-Club-Spring-Meeting-2026-Final-Notes"
+        given = dict(action="save", text=name, project="a", tags=[], due="", task=False)
+        offer = self.client.post("/api", json=given).json()["offer"]
+        for headers in ({"x-brain-token": "wrong"}, {"origin": "http://example.org"}):
+            self.assertIn(self.client.post("/api", json=dict(given, not_secret=offer["key"]), headers=headers).status_code, (401, 403))
+        self.assertEqual(self.load()["rows"], [])
+        for file in Path(os.environ["BRAIN_CACHE_DIR"]).rglob("*"):
+            if file.is_file():
+                self.assertNotIn(name, file.read_text("utf-8", "replace"), file)
+                self.assertNotIn(offer["key"], file.read_text("utf-8", "replace"), file)
+        self.assertNotIn(name, repr(dashboard.OFFERS))
+
     def said(self, key, name, text="ok", was="walk"):
         """Ask as the page does after a lost answer: whether the try was saved, and whether Undo would take back this one."""
         found = self.call("landed", id=key, **{"try": name}, was=was, text=text)
