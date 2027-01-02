@@ -19,6 +19,7 @@ import excluded
 import feedback
 import hook
 import links
+import local_copy
 import outbox
 import phone
 import profiles
@@ -208,6 +209,8 @@ TABLE = dict(
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
+    local_copy=Setting(True, ON_OFF, local_copy.chosen, local_copy.switch, TURNED_OFF,
+                       about="The copy of your notes and the vectors of their text on this computer are not encrypted. Off deletes both, and every program then reads all notes from GitHub when it starts."),
     mask_contacts=Setting(False, ON_OFF, contacts.on, contacts.switch, TURNED_OFF,
                           about="AI clients get placeholders such as [masked email 1] for email addresses and phone numbers. Your notes, their Git history and your own screens keep them."),
     recall_budgets=Setting([], BUDGET_RANGE, read_budgets, lambda value: hook.replace(hook.budgets_file(), json.dumps(parsed_budgets(value)) + "\n"),

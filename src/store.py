@@ -28,6 +28,7 @@ import contacts
 import digest
 import guard
 import limits
+import local_copy
 import memo
 import profiles
 
@@ -303,6 +304,8 @@ def read_cache(repo):
     """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
     if ended_path(repo).exists():
         return None
+    if not local_copy.on():
+        return local_copy.HELD.get(repo)
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
@@ -315,8 +318,14 @@ def read_cache(repo):
 
 def write_cache(repo, head, blobs, pending=None):
     """pending: files of a newer commit that an interrupted read already has."""
+    if not local_copy.on():
+        local_copy.HELD[repo] = dict(version=1, repo=repo, head=head, blobs=blobs, pending=pending or {})
+        return
     write_file(cache_path(repo), json.dumps(dict(version=1, repo=repo, head=head, blobs=blobs, **(
         dict(pending=pending) if pending else {})), ensure_ascii=False).encode())
+    if not local_copy.on():
+        # The user turned it off while this was written.
+        cache_path(repo).unlink(missing_ok=True)
 
 
 def write_file(path, data):
@@ -525,7 +534,7 @@ def read_notes(repo):
         except BaseException:
             # The old copy may be the last one, so it stays whole. The next read goes on with what came so far.
             if fresh:
-                last = cache_path(repo).stat() if cached["head"] else None
+                last = cache_path(repo).stat() if cached["head"] and local_copy.on() else None
                 write_cache(repo, cached["head"], cached["blobs"], {**cached["pending"], **fresh})
                 if last:
                     # This was no complete read.

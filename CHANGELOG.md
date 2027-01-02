@@ -189,6 +189,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
 - `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
 - `settings client_rights` says for each registered AI client which projects it may not see, may read or may change. It holds for every tool, link and count. (#460)
+- `settings local_copy off` deletes the copy of your notes and the vectors of their text on this computer, and keeps them only in memory. (#453)
 - `settings mask_contacts on` gives AI clients placeholders for email addresses and phone numbers, in every answer and in automatic recall. The notes stay as they are, and a client cannot write a placeholder back into one. (#450)
 
 ### Changed

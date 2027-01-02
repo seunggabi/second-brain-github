@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import profiles
+import local_copy
 import store
 
 META = "second-brain-github/operation-id"
@@ -222,6 +223,8 @@ class Operation:
 
         with store.locked(file):
             kept = {k: v for k, v in records(file).items() if k != self.key}
+            # The answer holds text of notes. Without it a repeated request is refused instead of answered.
+            result = result if local_copy.on() else None
             kept[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
                                   resumes=self.resumes, head=self.head, edit=self.edit)
             hook.replace(file, json.dumps(newest(kept)))

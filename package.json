@@ -46,6 +46,7 @@
     "src/http_api.py",
     "src/limits.py",
     "src/links.py",
+    "src/local_copy.py",
     "src/mail.py",
     "src/imap_mail.py",
     "src/actions.py",

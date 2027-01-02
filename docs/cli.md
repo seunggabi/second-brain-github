@@ -317,9 +317,10 @@ The first command shows every setting of this computer with its range and defaul
 - `rank_by_votes` is off. When it is on, your [votes](#search-feedback) change the order of search results.
 - `keep_unsent` is off. When it is on, a [new note that could not be sent](#notes-that-could-not-be-sent) is kept on this computer.
 - `client_rights` is empty. With an entry, each AI client reads and changes only [what its registration allows](#rights-of-ai-clients).
+- `local_copy` is on. Off deletes the [copy of your notes on this computer](#no-copy-on-the-disk) and keeps none.
 - `mask_contacts` is off. When it is on, AI clients get [placeholders for contact details](#contact-details).
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
-- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes`, `review_captures` and `mask_contacts`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
+- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes`, `review_captures`, `mask_contacts` and `local_copy`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
 ## Rights of AI clients
 
@@ -349,6 +350,21 @@ How it works:
 - The tool `identity` tells a client its registration and its rights. To see them yourself: `BRAIN_REGISTRATION=codex .venv/bin/python src/cli.py identity`.
 
 What it does not protect: a client on your computer runs with your rights. If it can run commands, it can read the local copy of the notes, start this server under another registration or ask GitHub with `gh`. So this limits the tools of this program, and is no wall. The command line and the dashboard are yours and have no limit. Capturing a session saves into the project of its folder, whatever the client may do. What a client read before stays with its provider.
+
+## No copy on the disk
+
+```bash
+.venv/bin/python src/cli.py settings local_copy off --apply
+.venv/bin/python src/cli.py settings local_copy on
+```
+
+Your notes and the vectors of their text lie in the cache folder so that each start is fast. They are readable only for your account, but they are **not encrypted**. With `local_copy` off, both are deleted and no new ones are written, also not as a temporary file. Each program reads all notes from GitHub when it starts, keeps them in its own memory and computes the vectors again for a search by meaning.
+
+- Every start takes longer and uses more of the hourly GitHub allowance. With many notes a session hook can run out of time and recall nothing.
+- The stored answers of repeated requests go too. A request that is sent again with the same operation ID is then refused instead of answered.
+- It counts for the repository and the [profile](#profiles-for-several-accounts) that is in use. Turn it off in each one. Copies of other repositories stay, see `disk`.
+- When `local-copy.json` cannot be read, nothing is written.
+- It does not cover the rest of `~/.second-brain-github` and the cache folder: captured sessions that wait, [unsent notes](#notes-that-could-not-be-sent), records to undo an import or a project change, exports, and the browser. Programs of an older version that still run write their copy again, so restart your AI clients. A deleted file can still be in a backup, a snapshot of the disk or the swap file. Full disk encryption, such as FileVault, BitLocker or LUKS, protects all of these when the computer is off.
 
 ## Contact details
 

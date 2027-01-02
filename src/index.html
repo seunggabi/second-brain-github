@@ -2995,7 +2995,7 @@ const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this
   set_clear_dates:'Set the one later day in the text of a new note as its due date',
   rank_by_votes:'Let your votes change the order of searches',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
-  recall_budgets:'Most tokens that automatic recall sends to a client, as CLIENT:TOKENS (200 to 12000)', include_others:'Recall notes that others wrote', mask_contacts:'Mask email addresses and phone numbers for AI clients', phone_import_at_start:'Import notes from a phone at the start',
+  recall_budgets:'Most tokens that automatic recall sends to a client, as CLIENT:TOKENS (200 to 12000)', include_others:'Recall notes that others wrote', local_copy:'Keep a copy of the notes on the disk of this computer', mask_contacts:'Mask email addresses and phone numbers for AI clients', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', client_rights:'What each registered AI client may read and change, as REGISTRATION:PROJECT:RIGHT', excluded:'Projects and folders that the session hooks leave out',
   source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
@@ -3006,6 +3006,7 @@ const SETTING_WARNINGS = {
   review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
   review_captures:() => 'Save captured sessions from now on without asking you first?',
   include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
+  local_copy:() => 'Delete the copy of your notes on this computer and keep none? Programs then start more slowly. Backups of this computer can still hold an older copy.',
   mask_contacts:() => 'Give AI clients the email addresses and phone numbers in your notes again?',
   phone_import_at_start:() => 'Import issues at every start? Issues of the allowed logins then become notes without a question.',
   client_rights:(entries, now, done) => `Change what AI clients may read and change? ${entries.length ? 'A client without an entry then gets no notes.' : 'Every client then reads and changes all notes.'} ${entriesOf(done)}`,

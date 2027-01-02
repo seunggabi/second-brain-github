@@ -28,8 +28,11 @@ def file(rule):
 
     Each rule has its own file, because two installations with other package versions can share this folder.
     """
+    import local_copy
     import store
 
+    if not local_copy.on():
+        return None
     try:
         repo = store.repository()
     except ValueError:
@@ -89,6 +92,9 @@ def write(place, rule, rows):
     # care.leftover knows a half-written file by how it begins.
     head = dict(vectors=1, repo=place[0], rule=rule, count=len(rows), width=width)
     store.write_file(place[1], json.dumps(dict(head, sum=checksum(head, body))).encode() + b"\n" + body)
+    if not file(rule):
+        # The user turned the local copy off while this was written.
+        place[1].unlink(missing_ok=True)
 
 
 def embed(model, query, texts, compute):
