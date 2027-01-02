@@ -31,7 +31,7 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https:
 ## Connect a program
 
 1. Give the program the address `https://memory.example.org/mcp`. It opens a page in your browser.
-2. The page shows the name that the program chose for itself, where the access goes, what it wants and a code.
+2. The page shows what the program wants, how long ago it asked, and a code. It also shows a name and an address, but the other side chose both and they prove nothing.
 3. On the computer that runs the server, type the code and answer `y`:
 
    ```sh
@@ -40,7 +40,7 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https:
 
 No password goes over the network. A code ends after 10 minutes, and five wrong codes end all that wait.
 
-**Approve only what you started yourself a moment ago.** Everybody can open such a page and send you its code with a story.
+**Whoever opened the page gets the access**, whatever name and address it shows. Approve only a code that you see on your own screen, in a page that you opened yourself just now. A code that somebody sends you is an attack, also when the page says Claude or ChatGPT.
 
 A program gets `read` first. When it wants to write, it asks again, and you decide again.
 
@@ -62,11 +62,14 @@ To turn everything off, stop the server and run `remote revoke --all`. Without `
 - A one-time code works for 5 minutes, an access token for an hour. A refresh token works once. If an old one comes again, somebody else may have it, so the session ends and you connect again.
 - Only hashes of tokens are kept, in `~/.cache/second-brain-github/remote-OWNER__REPO.state`, which only you can read.
 - The server answers only when `Host` is exactly your address, and refuses requests from other web pages. It believes no forwarded header.
-- In a minute it takes 10 registrations, 10 sign-ins and 60 token requests from everybody together, and 120 requests from each session. Old registrations and waiting sign-ins are dropped.
+- In a minute it takes 10 registrations, 10 sign-ins and 60 token requests from everybody together, and 120 requests from each session. Wrong tokens have a limit of their own, 60 a minute. Old registrations and waiting sign-ins are dropped.
+- A mistake in a sign-in is shown on the page while you have approved nothing of that program, so your address cannot be used to send people elsewhere. Only when you answer no does the page go back to the address that the program gave.
 
 ## Limits to know
 
-- Somebody who sends many requests can keep you from connecting something new while this goes on. Sessions that exist go on, but one may fail to renew itself. Block such a sender in your proxy, which alone knows the address it comes from.
+- Somebody who sends many requests can keep you from connecting something new while this goes on. Sessions that exist go on, but one may fail to renew itself. A program that is registered but has no session yet can be pushed out by many registrations, and then has to register again. Block such a sender in your proxy, which alone knows the address it comes from.
+- Slow connections that are kept open on purpose are a matter for your proxy. The server does not limit them.
+- If the file with the sessions is damaged, nobody gets in. `remote revoke --all` repairs it, and every program connects again.
 - Your proxy may log addresses. Those of the sign-in hold short-lived one-time values.
 - Any program under your user account can end or allow sessions, just as it can use your GitHub CLI login.
 
