@@ -38,6 +38,7 @@ class BackupLinesTest(unittest.TestCase):
         yield "whole", whole
         yield "refused by the filter", backup(secret)
         yield "broken notes and a repeated ID", backup(sorted(odd, key=portability.note_order))
+        yield "a second note with the ID of a good one", backup(sorted([*rows, rows[2]], key=portability.note_order))
         yield "another order", backup(rows[::-1])
         yield "the last line is cut off", last
         yield "no text at the end", last + b"\xff\n"
@@ -48,6 +49,12 @@ class BackupLinesTest(unittest.TestCase):
         yield "a newer format", backup(rows, version=9)
         yield "a header without a reader", backup(rows, reader=None)
         yield "no notes", backup([])
+
+    def test_a_second_note_with_the_id_of_a_good_one_is_refused_and_the_rest_can_be_restored(self):
+        rows = notes(3)
+        self.file.write_bytes(backup([*rows, rows[2]]))
+        found = readers.check_backup(self.file)
+        self.assertEqual((found["result"], found["can_restore"], len(found["refused"])), ("can be restored", 2, 1))
 
     def test_the_same_result_as_with_the_file_in_memory(self):
         def answer(call):

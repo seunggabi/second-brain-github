@@ -1,5 +1,7 @@
 import asyncio
+import io
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -29,7 +31,8 @@ class SetupTestNoteTest(RepositoryTest):
                 self.assertIn(key, [r["id"] for r in found["results"]])
                 self.assertIn(found["semantic_model"], ("ready", "missing", "downloading", "failed"))
                 gone = brain.forget(key, "setup test", brain.get(key)["revision"])
-                cli.run("purge", dict(items=[f"{key}:{gone['revision']}"], apply=True), False)
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["purge", f"{key}:{gone['revision']}", "--apply"]), 0)
                 left = [r for r in store.load().entries.values() if r["project"] == given["project"]]
                 # One that was cut off between the trash and the last step stays in the trash, where the user sees it.
                 self.assertEqual([bool(r.get("deleted_at")) for r in left], [True] if stop == "in the trash" else [])

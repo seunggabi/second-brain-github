@@ -77,13 +77,13 @@ def summed(source, keep=None):
 
 
 def judged(numbered):
-    """Yield (line, position, note, its ID in the report or None, why it is refused or None, whether only the filter refuses it)."""
-    seen = set()
+    """Yield (line, position, note, its ID in the report or None, why it is refused or None, whether a well-formed note has its ID)."""
+    seen = {}
     for position, (line, row) in enumerate(numbered, 1):
         key = row.get("id") if isinstance(row, dict) else None
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in seen:
-            yield line, position, row, None, "missing, invalid or repeated id", False
+            yield line, position, row, None, "missing, invalid or repeated id", isinstance(key, str) and seen.get(key, False)
             continue
-        seen.add(key)
         reason = portability.note_problem(row)
+        seen[key] = not reason
         yield line, position, row, key, reason or portability.refusal(row), not reason

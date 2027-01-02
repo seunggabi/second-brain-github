@@ -194,16 +194,16 @@ def check_backup(path):
             count = len(document["notes"])
             numbered = zip(lines_of(text, count) or [None] * count, document["notes"])
     known, later, wrong, filtered, whole, aside = supported(), [], [], [], 0, {}
-    for line, position, row, key, reason, only_filter in backup_lines.judged(numbered):
+    for line, position, row, key, reason, formed in backup_lines.judged(numbered):
         set_aside(row, aside)
-        whole += only_filter and not reason
+        whole += formed and key is not None
         place = dict(line=line) if line else dict(note=position)
         if reason and key:
             place["id"] = key
         unknown = needs(row) - known if isinstance(row, dict) else set()
         if not reason:
             continue
-        if only_filter:
+        if formed:
             filtered.append(dict(place, reason=reason))
         elif unknown and "id" in place and not broken(row):
             later.append(dict(place, unsupported=sorted({plain(n) for n in unknown})[:MOST]))
@@ -216,7 +216,7 @@ def check_backup(path):
     unsupported = sorted({plain(n) for n in extra} | (set() if about else {"the description of the reader in the header"}) | {name for item in later for name in item["unsupported"]})
     if len(unsupported) > MOST:
         unsupported = [*unsupported[:MOST], f"{len(unsupported) - MOST} more"]
-    found = dict(notes=count, can_restore=whole, **(dict(unsupported=unsupported) if unsupported else {}),
+    found = dict(notes=count, can_restore=whole - len(filtered), **(dict(unsupported=unsupported) if unsupported else {}),
                  **(dict(newer_notes=later) if later else {}), **(dict(damaged_notes=wrong) if wrong else {}),
                  **(dict(refused=filtered) if filtered else {}), **{why: aside[why] for why in ASIDE.values() if why in aside})
     if wrong:
