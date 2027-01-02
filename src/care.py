@@ -254,8 +254,13 @@ def restore_drill(backup, folder):
     restored = store.parse("drill/drill", "", "", found)
     sums = [hashlib.sha256(portability.canonical(rows)).hexdigest()
             for rows in (notes.values(), restored.entries.values())]
+    # Such a note is whole in the file and came back from it. Only an import leaves it out.
+    filtered = {k: r for k, r in refused.items() if k in notes and r.startswith(portability.FILTERED)}
+    refused = {k: r for k, r in refused.items() if k not in filtered}
     passed = sums[0] == sums[1] and not refused and not restored.skipped
-    return dict(status="passed" if passed else "failed", folder=str(folder), notes_in_backup=len(notes) + len(refused),
+    return dict(status="passed" if passed else "failed", folder=str(folder), notes_in_backup=len(notes.keys() | refused.keys()),
                 notes_restored=len(restored.entries), in_trash=sum(bool(r.get("deleted_at")) for r in notes.values()),
                 sha256=sums[0], restored_sha256=sums[1], bytes=needed, seconds=round(time.monotonic() - began, 2),
-                refused=[dict(id=k, reason=r) for k, r in refused.items()])
+                refused=[portability.about_refused(k, r, notes.get(k)) for k, r in refused.items()],
+                **(dict(import_would_refuse=dict(count=len(filtered), notes=[portability.about_refused(k, r, notes[k]) for k, r in filtered.items()],
+                                                 reason="The secret filter refuses them. The backup file is not damaged.")) if filtered else {}))

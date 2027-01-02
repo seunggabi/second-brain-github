@@ -847,6 +847,7 @@ Repositories in the original format can be exported too.
 
 `drill` restores the file into a new or empty folder, reads it back and compares every note. It uses no network and never touches your notes. The result has the counts, both checksums, the size and the time.
 
+- `import_would_refuse` counts and names the notes that the secret filter would keep out of an import, such as one with a long name that you [let pass in the dashboard](../README.md#privacy-and-limits). The file is not damaged and the drill passes, but an import leaves these notes out.
 - The exit code is 0 when everything matches, 3 when a note could not be restored, and 1 when the file is damaged or space is missing. To repeat it, call both commands from your own scheduler, each time with a new file and folder.
 - The export and the drill folder are not encrypted. Keep them on an encrypted disk and remove the folder afterwards.
 
@@ -876,7 +877,7 @@ The first command only shows what would happen. The second one writes.
 | `new` | Adds the note with its original ID. |
 | `identical` | Nothing. The note is already there. |
 | `conflicting` | Keeps your note. Adds the note from the file under `new_id` and points links from other added notes to it. |
-| `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID, or the position in the file if the ID is not valid, and the reason are shown. |
+| `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. The report shows the ID, the project, the day it was written and the reason, never the text. For a note with an invalid field it shows only the ID, or the position in the file, and the reason. |
 
 - Links to refused notes are removed, and so are links to notes that are neither in the file nor in the repository, for example after a [permanent delete](#empty-the-trash). `removed_links` counts them, also in the preview, but not those in earlier versions of a note. The notes themselves are imported.
 - Refused notes do not stop the others. The exit code is then 3.
