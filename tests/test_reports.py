@@ -142,6 +142,25 @@ class NowTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "period"):
             reports.topics(periods=["last month"])
 
+    def test_closeout_lists_what_is_open_and_changes_nothing(self):
+        task, done = self.save("fix the roof"), self.save("buy nails")
+        blocker, user = self.save("permit", "city"), self.save("paint after the roof", "house")
+        secret = self.save("HIDDEN words", "house")
+        self.change(task, task="open", links=[dict(target=blocker, type="depends_on")])
+        self.change(done, task="done")
+        self.change(blocker, task="open")
+        self.change(user, links=[dict(target=task, type="depends_on")])
+        self.change(secret, links=[dict(target=task, type="depends_on")], deleted_at=store.now())
+        before = dict(self.github.files)
+        found = reports.closeout("p")
+        self.assertEqual([[x["id"] for x in found[k]] for k in ("open_tasks", "done_tasks", "used_by_active_projects")],
+                         [[task], [done], [user]])
+        self.assertEqual(found["waiting_outside"][0]["waits_for"]["id"], blocker)
+        self.assertNotIn("HIDDEN", str(found))
+        self.assertEqual(self.github.files, before)
+        self.assertFalse(reports.closeout("p", found["seen"])["changed_since_seen"])
+        brain.update(task, content="fix the whole roof")
+        self.assertTrue(reports.closeout("p", found["seen"])["changed_since_seen"])
 
 
 if __name__ == "__main__":

@@ -140,6 +140,7 @@ Without `--apply` each command only shows what it would change.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
 
+
 ### Large changes in the dashboard
 
 **Overview** lists under **Large changes made here** each import of a backup and each project that you renamed, merged or deleted in the dashboard. **Preview undo** shows what goes back and what stays, with the reason. It also works after you reload the page or restart the dashboard.
@@ -672,6 +673,7 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 .venv/bin/python src/cli.py report compare --project default --from 2026-01-01 --to 2026-02-01
 .venv/bin/python src/cli.py report quality --project default
 .venv/bin/python src/cli.py report topics --period 2026-01 --period 2026-02..2026-03
+.venv/bin/python src/cli.py report closeout --project default
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
@@ -679,6 +681,8 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 `quality` lists each note that is stale, has the same words as another note of its project, or has a broken link, once, with its reasons. It keeps the counts of each day on which it ran in a private file on this computer, without note text. A day without a row was not checked.
 
 `topics` compares months by project and tag: new, imported, revised and confirmed notes, and what is open now. Each answer holds the definitions. Recalls have no dates, so it gives only how many notes were ever recalled, and it says where the record is too short.
+
+`closeout` lists open and done tasks, open decisions, unclear notes, what active projects use and what open tasks wait for outside the project, each with its ID and revision. It gives a summary to edit. It archives and moves nothing: the answer names the commands. With `--seen VALUE` of an earlier report it says whether a cited note changed.
 
 ## Most recalled notes
 

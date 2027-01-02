@@ -1,4 +1,5 @@
 """Reports about one project that only read. None changes a note, and none is a tool of an AI client."""
+import hashlib
 import json
 import re
 from collections import Counter
@@ -284,6 +285,55 @@ def topics(project="", periods=()):
                 gaps=gaps, definitions=DEFINITIONS)
 
 
+# ---- closeout before archiving ----
+
+def closeout(project, seen=""):
+    """Say what is still open in a project before it is archived. Reads only, and archives and moves nothing."""
+    snapshot = store.load()
+    name, notes = scope(snapshot, project)
+    if not name:
+        raise ValueError("Name the project.")
+    rows = [r for r in notes.values() if brain.in_project(r, name) and r["status"] != "deprecated" and not digest.is_proposal(r)]
+    mine = {r["id"] for r in rows}
+    closed = {p for p, item in brain.about_projects(snapshot).items() if item["archived"]}
+    cited = {}
+
+    def cite(row, **more):
+        cited[row["id"]] = row["revision"]
+        return dict(id=row["id"], revision=row["revision"], project=row["project"], title=organize.title(row), **more, **store.mark(row))
+
+    tasks = [r for r in rows if r.get("task")]
+    chosen = [r for r in rows if "decision" in r["tags"]]
+    is_open = lambda r: bool(r.get("task")) and r["task"] != "done"
+    open_tasks = [cite(r, due=r.get("due") or "") for r in tasks if is_open(r) and r not in chosen]
+    done = [cite(r) for r in tasks if not is_open(r) and r not in chosen]
+    open_decisions = [cite(r) for r in chosen if not decisions.decision(r)["outcome"]]
+    unclear = [cite(r, reasons=reasons) for r, reasons in digest.stale(snapshot, "", brain.today(), among=rows)]
+    used = [cite(r, uses=sorted({e["target"] for e in r["links"] if e["target"] in mine}), open=is_open(r))
+            for r in notes.values() if r["id"] not in mine and r["status"] != "deprecated" and not digest.is_proposal(r)
+            and not closed.issuperset(brain.projects_of(r)) and any(e["target"] in mine for e in r["links"])]
+    blockers = []
+    for row in rows:
+        for link in row["links"] if is_open(row) else ():
+            other = notes.get(link["target"])
+            if link["type"] == "depends_on" and link["target"] not in mine and (not other or is_open(other)):
+                # Whether a note that may not be shown exists is not said.
+                blockers.append(dict(task=cite(row), waits_for=cite(other) if other else "unavailable"))
+    mark = hashlib.sha256(" ".join(sorted(f"{k}:{v}" for k, v in cited.items())).encode()).hexdigest()[:16]
+    # The summary is one text, so it cannot carry the mark of one line.
+    named = lambda item: "text of another person" if "from_others" in item else item["title"]
+    lines = [f"Closeout of {name}, {brain.today()}", f"Done: {len(done)} tasks, {len(chosen) - len(open_decisions)} decisions.",
+             *(f"Open task: {named(t)} ({t['id']})" for t in open_tasks),
+             *(f"Open decision: {named(t)} ({t['id']})" for t in open_decisions), "Lessons to keep: "]
+    return dict(project=name, open_tasks=open_tasks, done_tasks=done, open_decisions=open_decisions, unclear=unclear,
+                used_by_active_projects=used, waiting_outside=blockers, summary="\n".join(lines), seen=mark,
+                **(dict(changed_since_seen=seen != mark) if seen else {}),
+                next=["Edit the summary and keep it with cli.py save_memory TEXT --project NAME.",
+                      "To keep a follow-up in ordinary search after archiving, move that one note with cli.py update ID --project NAME "
+                      "--expected_revision N. Everyone who can recall that project then gets it.",
+                      "Archive only when you want to: cli.py set_project NAME --archived true --apply. Notes and their history stay."])
+
+
 # ---- the command ----
 
 def run(kind, project="", first="", second="", period=(), seen=""):
@@ -291,4 +341,6 @@ def run(kind, project="", first="", second="", period=(), seen=""):
         return compare(project, first, second)
     if kind == "quality":
         return quality(project)
-    return topics(project, period)
+    if kind == "topics":
+        return topics(project, period)
+    return closeout(project, seen)

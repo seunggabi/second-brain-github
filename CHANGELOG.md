@@ -17,6 +17,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
 - `cli.py report quality` lists each note to review once, with its reasons, and shows how the counts changed on the days on which it ran. (#442)
 - `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
+- `cli.py report closeout` says what is still open in a project before you archive it. It archives nothing. (#468)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
