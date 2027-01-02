@@ -507,6 +507,8 @@ def period(start, end, on):
 def eligible(snapshot, project, tag, start, end):
     rows = [r for r in kept(snapshot) if r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)
+            # Automatic recall sends a confirmed digest, so none may repeat what the user kept out of it.
+            and not r.get("manual_only")
             and (not tag or tag in r["tags"])]
     rows = [r for r in rows if start <= changed_on(r) < end]
     return sorted(rows, key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
@@ -567,6 +569,11 @@ def draft(snapshot, project, tag, start, end, sources):
 
 def drawn_from(row):
     return list(dict.fromkeys(e["target"] for e in row["links"] if e["type"] == "drawn_from"))
+
+
+def manual_only(snapshot, row):
+    """Tell whether the user keeps a note out of automatic recall, or one that this digest was written from."""
+    return bool(row.get("manual_only")) or is_digest(row) and any(snapshot.entries.get(k, {}).get("manual_only") for k in drawn_from(row))
 
 
 def source_changes(snapshot, row):

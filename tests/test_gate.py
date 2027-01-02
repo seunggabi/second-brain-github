@@ -52,7 +52,7 @@ SHOWS_HELD = {"get", "review_held"}
 # The functions that write. Each says in its call to store.mutate how its text comes in, or gets the strict rules.
 WRITERS = {
     "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "appended", "update", "undo", "move_project", "link",
-                 "unlink", "save_digest", "keep", "settle_held"},
+                 "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},

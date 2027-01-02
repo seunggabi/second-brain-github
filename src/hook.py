@@ -29,6 +29,7 @@ import traceback
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import digest
 import excluded
 import guard
 import limits
@@ -261,7 +262,8 @@ def start(client, payload, folders):
 
     project, on = project_for(folders[0]), brain.today()
     snapshot = store.load()
-    rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)]
+    rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)
+            and not digest.manual_only(snapshot, r)]
     # Nobody asked for this text now, so what others wrote stays out unless the user chose otherwise.
     if not excluded.include_others():
         rows = [r for r in rows if not store.from_others(r)]
