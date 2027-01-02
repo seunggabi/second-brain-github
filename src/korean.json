@@ -771,7 +771,7 @@
   "'Looking for a path…'": "'경로를 찾는 중…'",
   "`The search stopped at its limit of ${path.limit} memories. There may be a path.`": "`기억 ${path.limit}개의 한도에서 검색을 멈췄습니다. 경로가 있을 수도 있습니다.`",
   "'There is no path of links between these memories that you can see.'": "'이 두 기억 사이에는 볼 수 있는 연결 경로가 없습니다.'",
-  "`Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown.`": "`가장 짧은 경로, 기억 ${notes.length}개. 길이가 같으면 더 오래된 기억을 지나는 경로를 보여 줍니다.`",
+  "`Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown, read from the older end.`": "`가장 짧은 경로, 기억 ${notes.length}개. 길이가 같으면 오래된 쪽 끝에서부터 더 오래된 기억을 지나는 경로를 보여 줍니다.`",
   "` · Link: number ${number[l.source]}, “${LINKS[l.type]?.[0] || l.type}”, number ${number[l.target]}`": "` · 연결: ${number[l.source]}번, “${LINKS[l.type]?.[0] || l.type}”, ${number[l.target]}번`",
   "'Nothing is connected to this memory.'": "'이 기억에 연결된 것이 없습니다.'",
   "'Suggested'": "'제안'",

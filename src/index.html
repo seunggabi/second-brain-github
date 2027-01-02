@@ -4343,7 +4343,7 @@ function pathTo(note, mark) {
   }
   const steps = ({notes, links}) => {
     const number = Object.fromEntries(notes.map((n, i) => [n.id, i + 1]))
-    return [el('p', {}, `Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown.`),
+    return [el('p', {}, `Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown, read from the older end.`),
       el('ol', {className:'path'}, notes.map((n, i) => el('li', {}, i ? item(n) : el('span', {}, 'This memory'),
         links.filter(l => i && [number[l.source], number[l.target]].sort((a, b) => a - b).join() === `${i},${i + 1}`)
           .map(l => el('small', {}, ` · Link: number ${number[l.source]}, “${LINKS[l.type]?.[0] || l.type}”, number ${number[l.target]}`)))))]

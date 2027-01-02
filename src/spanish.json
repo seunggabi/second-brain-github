@@ -771,7 +771,7 @@
   "'Looking for a path…'": "'Buscando un camino…'",
   "`The search stopped at its limit of ${path.limit} memories. There may be a path.`": "`La búsqueda se detuvo en su límite de ${path.limit} recuerdos. Puede que haya un camino.`",
   "'There is no path of links between these memories that you can see.'": "'Entre estos recuerdos no hay ningún camino de enlaces que puedas ver.'",
-  "`Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown.`": "`Camino más corto, ${notes.length} recuerdos. Entre caminos igual de cortos se muestra el que pasa por los recuerdos más antiguos.`",
+  "`Shortest path, ${notes.length} memories. Of equally short paths, the one through the older memories is shown, read from the older end.`": "`Camino más corto, ${notes.length} recuerdos. Entre caminos igual de cortos se muestra el que pasa por los recuerdos más antiguos, leído desde el extremo más antiguo.`",
   "` · Link: number ${number[l.source]}, “${LINKS[l.type]?.[0] || l.type}”, number ${number[l.target]}`": "` · Enlace: número ${number[l.source]}, “${LINKS[l.type]?.[0] || l.type}”, número ${number[l.target]}`",
   "'Nothing is connected to this memory.'": "'Nada está conectado con este recuerdo.'",
   "'Suggested'": "'Sugerido'",

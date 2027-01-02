@@ -874,22 +874,26 @@ class ActionTest(RepositoryTest):
         self.assertIn("daily, ", self.call("detail", id=key)["facts"]["repeat"])
 
     def test_path(self):
-        start, left, right, end, alone, secret, away = (self.save(t, p) for t, p in (
-            ("start", "a"), ("older way", "a"), ("newer way", "a"), ("end", "a"), ("alone", "a"), ("secret", "a"), ("away", "b")))
-        # A cycle with two ways of the same length. The link into the end points back.
-        for source, target, kind in ((start, right, "follows"), (start, left, "caused_by"), (left, end, "follows"),
-                                     (end, right, "follows"), (right, left, "relates_to")):
+        saved = []
+        # The age of each note is set, so that the tie rule decides and not the random IDs.
+        for day, text in enumerate(("start", "x", "p", "q", "y", "end", "alone", "secret"), 1):
+            with patch.object(store, "now", return_value=f"2026-01-0{day}T00:00:00+00:00"):
+                saved.append(self.save(text, "a"))
+        start, x, p, q, y, end, alone, secret = saved
+        away = self.save("away", "b")
+        # Two ways of three links, and a cycle through both. The older first step is not on the older last step.
+        for source, target, kind in ((start, p, "follows"), (p, q, "follows"), (q, end, "follows"), (start, x, "caused_by"),
+                                     (x, y, "relates_to"), (end, y, "follows")):
             brain.link(source, target, kind)
         path = lambda to, code=200: self.call("path", code, id=start, to=to)
         ids = lambda found: [n["id"] for n in found["notes"]]
         shown = path(end)
-        self.assertEqual((shown["status"], ids(shown)), ("found", [start, left, end]))
-        self.assertEqual([(l["source"], l["target"], l["type"]) for l in sorted(shown["links"], key=lambda l: l["type"])],
-                         [(start, left, "caused_by"), (left, end, "follows")])
-        self.assertEqual(path(end), shown)
-        # Read from the other end, the direction of each link stays.
+        self.assertEqual((shown["status"], ids(shown)), ("found", [start, x, y, end]))
+        self.assertEqual(sorted((l["source"], l["target"], l["type"]) for l in shown["links"]),
+                         sorted([(start, x, "caused_by"), (x, y, "relates_to"), (end, y, "follows")]))
+        # Chosen from the other end it is the same path, and the direction of each link stays.
         back = self.call("path", id=end, to=start)
-        self.assertEqual((ids(back), back["links"]), ([end, left, start], shown["links"]))
+        self.assertEqual((ids(back), back["links"]), ([end, y, x, start], shown["links"]))
         self.assertEqual(path(alone), dict(status="none"))
         # Shortcuts through a trashed note, a summary that recall leaves out, an excluded project and another project.
         summary = brain._save("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
@@ -912,7 +916,7 @@ class ActionTest(RepositoryTest):
         path(start, 400)
         with patch.object(dashboard, "PATH_NOTES", 2):
             self.assertEqual(path(end), dict(status="limit", limit=2))
-            self.assertEqual(ids(path(left)), [start, left])
+            self.assertEqual(ids(path(x)), [start, x])
 
     def test_graph(self):
         a, b, c, d, far = (self.save(t, p) for t, p in (("start", "a"), ("second", "a"), ("third", "b"), ("gone", "a"), ("far", "a")))

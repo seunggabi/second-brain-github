@@ -487,7 +487,7 @@ def path(data):
     """Return a shortest path of links between two notes of one project. Links are walked in both directions.
 
     Only notes that recall may show are walked, so nothing tells of a way through another one. Of equally short paths,
-    the one through the older notes wins, decided from the first note on.
+    the one through the older notes wins, decided from the older end on, so both ends get the same path.
     """
     snapshot, start, end = store.load(), data["id"], data["to"]
     if start == end:
@@ -504,19 +504,23 @@ def path(data):
             if e["target"] in rows and e["target"] != key:
                 beside.setdefault(key, set()).add(e["target"])
                 beside.setdefault(e["target"], set()).add(key)
-    came, queue = {start: None}, [start]
+    age = lambda k: (rows[k]["created_at"], k)
+    # Searched from the older end, whichever was chosen first.
+    first, last = sorted((start, end), key=age)
+    came, queue = {first: None}, [first]
     for key in queue:
-        for other in sorted(beside.get(key, ()), key=lambda k: (rows[k]["created_at"], k)):
+        for other in sorted(beside.get(key, ()), key=age):
             if other in came:
                 continue
-            if other != end and len(came) >= PATH_NOTES:
+            if other != last and len(came) >= PATH_NOTES:
                 return dict(status="limit", limit=PATH_NOTES)
             came[other] = key
-            if other == end:
-                way = [end]
+            if other == last:
+                way = [last]
                 while came[way[-1]]:
                     way.append(came[way[-1]])
-                way.reverse()
+                if way[-1] == start:
+                    way.reverse()
                 steps = [{a, b} for a, b in zip(way, way[1:])]
                 links = sorted({(k, e["target"], e["type"]) for k in way for e in rows[k]["links"] if {k, e["target"]} in steps})
                 return dict(status="found",

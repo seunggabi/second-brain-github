@@ -195,7 +195,7 @@ class GateCase(test_digest.DigestCase):
         view = dict(id=k["plain"], expected=plain)
         return dict(
             load=dict(query="", mode="hybrid", tag="", project=""), model={}, check=dict(text="x", project="p", tags=[]), detail=dict(id=k["job"]),
-            graph=dict(id=k["job"], depth=2, project=False), path=dict(id=k["job"], to=k["plain"]), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
+            graph=dict(id=k["job"], depth=2, project=False), path=dict(id=k["job"], to=k["theirs"]), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
             settle_held=dict(id=k["held"], revision=1, how="reject"), edit=dict(view, text="new", project="p", tags=[], due="", status="active", task=None),
             append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures=dict(names=True), set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
@@ -490,7 +490,7 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "path", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))
