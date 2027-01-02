@@ -29,6 +29,7 @@ from starlette.routing import Route
 import brain
 import dates
 import decisions
+import feedback
 import excluded
 import hook
 import jobs
@@ -321,6 +322,7 @@ def load(data):
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
         wanted = brain.unarchived(snapshot, wanted)
     rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
+    rows = feedback.ranked(query, rows)
     deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     current = [r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)]

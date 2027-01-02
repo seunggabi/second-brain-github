@@ -14,6 +14,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- The setting `rank_by_votes`, off until you turn it on, lets your votes on search results move them a few places for the same query. `--no-votes` gives the order without them, and `votes --reset` now needs `--yes`.
 - `recall` brings a second standing instruction of the same project that fits, as `more_instructions`. `standing_instruction` stays the best one.
 - `calibration` and the Decisions view say in one sentence whether you were right as often as you expected, with the Brier score and the tags that stand out. Below 10 decisions they only say how many there are.
 - **Show formatted** ends an address before the punctuation or the Korean particle behind it, and keeps brackets in it, as in `https://en.wikipedia.org/wiki/Foo_(bar)`.

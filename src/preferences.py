@@ -13,6 +13,7 @@ import dates
 import decisions
 import digest
 import excluded
+import feedback
 import hook
 import links
 import phone
@@ -171,6 +172,8 @@ TABLE = dict(
                        "When this many notes were saved within 10 minutes, the next ones of AI clients wait for your review.", lambda old, new: new > old),
     set_clear_dates=Setting(False, ON_OFF, dates.sets_due, dates.set_due, lambda old, new: False,
                             about="When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back."),
+    rank_by_votes=Setting(False, ON_OFF, feedback.enabled, feedback.enable, lambda old, new: False,
+                          about="Your votes move a search result a few places for the same query. No result is added or removed."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),

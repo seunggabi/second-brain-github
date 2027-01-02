@@ -313,6 +313,7 @@ The first command shows every setting of this computer with its range and defaul
 - When the file with such numbers, `choices.json` or `search.json`, cannot be read, the defaults count and the settings name the `problem`. Saving a number then needs `--apply`, because it starts a new file without the other numbers.
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
+- `rank_by_votes` is off. When it is on, your [votes](#search-feedback) change the order of search results.
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
@@ -689,10 +690,22 @@ Say whether a result helped. The vote stays on this computer with the note ID an
 .venv/bin/python src/cli.py vote ID useful --query "holiday plans"
 .venv/bin/python src/cli.py votes --json
 .venv/bin/python src/cli.py vote_preview "holiday plans"
-.venv/bin/python src/cli.py votes --reset
+.venv/bin/python src/cli.py votes --reset --yes
+.venv/bin/python src/cli.py settings rank_by_votes on
+.venv/bin/python src/cli.py search_memories --query "holiday plans" --no-votes
 ```
 
-`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
+`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. `uninstall` removes the votes.
+
+Searches use the votes only after you turn on the setting `rank_by_votes`. It is off by default. Then `search_memories`, `recall` and the dashboard search order their results as follows:
+
+- A vote counts only for the same query (case and spacing do not matter), the same repository and the same GitHub account.
+- A useful result moves up to 3 places up, an irrelevant one up to 3 places down. With opposite votes around, no result ends more than 6 places from where it was.
+- The order changes after the results are chosen, so a vote never adds or removes one. A note whose ID is the query stays first.
+- A `recall` question that names days keeps its order.
+- `--no-votes` on `search_memories` or `recall` gives the order without votes once. In the dashboard, turn the setting off.
+- `votes --reset --yes` deletes the votes. A damaged file of votes leaves the order as it is.
+- Votes that an earlier version saved name no account and are not used. Vote again.
 
 ## Chat archives
 
