@@ -1669,6 +1669,7 @@
   "Use --price with --show usage.": "Usa --price con --show usage.",
   "The reviewed commit is not part of the default branch any more.": "El commit revisado ya no forma parte de la rama predeterminada.",
   "GitHub does not name all the files that changed since then.": "GitHub no nombra todos los archivos que cambiaron desde entonces.",
+  "This project has no such note.": "Este proyecto no tiene esa nota.",
   "Name the project.": "Escribe el nombre del proyecto."
  }
 }

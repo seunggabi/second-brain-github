@@ -140,5 +140,33 @@ class DocumentsTest(RepositoryTest):
         self.assertEqual(self.found(), [])
 
 
+class IncidentTest(RepositoryTest):
+    def record(self, versions, fixed, project="p"):
+        text = (f"Symptom: database connection refused on port 5432\nAction: database migration\nVersions: {versions}\n"
+                f"Tried: restart {versions}\nFixed: {fixed}\nPrevent: migrate the schema first")
+        key = brain.save_memory(text, project)["id"]
+        brain.set_status(key, "canonical")
+        return key
+
+    def test_versions_failed_steps_and_obsolete(self):
+        old, new, gone = self.record("14", "raise limit"), self.record("15-16", "set pool"), self.record("15", "reinstall")
+        brain.set_status(gone, "deprecated")
+        report = brain.save_memory("connection refused by the database, port 6000", "p")["id"]
+        found = reports.run("fixes", "p", note=report, version="15.2")["matches"]
+        self.assertEqual([(x["id"], x["fixed"]) for x in found], [(new, ["set pool"]), (old, []), (gone, [])])
+        self.assertEqual(found[0]["failed"], ["restart 15-16"])
+        self.assertEqual([x.get("next") for x in found], [f"cli.py link {report} {new}", None, None])
+        self.assertEqual(reports.run("fixes", "p", query="the printer is slow")["matches"], [])
+
+    def test_preflight(self):
+        key = self.record("15", "set pool")
+        self.record("15", "other", "q")
+        check = lambda **more: [x["id"] for x in reports.run("preflight", "p", query="plan the next database migration", **more)["warnings"]]
+        self.assertEqual((check(), check()), ([key], [key]))
+        self.assertEqual((check(leave_out=[key]), check(version="16.1")), ([], []))
+        brain.set_status(key, "deprecated")
+        self.assertEqual(check(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

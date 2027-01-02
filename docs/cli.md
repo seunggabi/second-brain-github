@@ -676,6 +676,8 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 .venv/bin/python src/cli.py report closeout --project default
 .venv/bin/python src/cli.py report changes --project default
 .venv/bin/python src/cli.py report documents --project default
+.venv/bin/python src/cli.py report fixes --project default --query "connection refused by database" --version 15.2
+.venv/bin/python src/cli.py report preflight --project default --query "run the database migration"
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
@@ -689,6 +691,8 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 `changes` says which notes of a project rely on a file that changed. Add one line to a note for each file: `Watches: OWNER/NAME@COMMIT PATH`, with the last commit that you reviewed. It compares that commit with the default branch and shows the changed, renamed or removed paths, the last commit of each and its merged pull request, never a diff. It also prints a proposed text and the `cli.py update` command that accepts it. The command names the revision, so a note that changed meanwhile is refused. A repository that cannot be read is listed under `unread`, and so is one where more than 299 files changed. It runs only when you ask, and notes that others wrote cannot name a repository.
 
 `documents` goes the other way. A confirmed (canonical) note names a section of a Markdown file with the line `Documents: OWNER/NAME@COMMIT rREVISION PATH#Heading`: the commit of the document and the revision of the note that you saw to match. After a later change of the note it shows a patch for that section, when every replaced word has exactly one place there. It stops when the heading is missing or there twice, the section was edited by hand, the repository is public, or a change only adds or removes text. You make the change in the repository yourself. The next run sees it and prints the command that moves the line to the new commit. `changes` leaves out a file that the same note feeds.
+
+`fixes` and `preflight` read records of failures: confirmed (canonical) notes with lines such as `Symptom: connection refused by database`, `Versions: 14-15`, `Tried: restart`, `Fixed: raise max_connections`, `Action: database migration` and `Prevent: migrate the schema first`. `fixes` lists the records whose symptom words are mostly in the new report, which is `--query` or a saved note (`--note ID`, then with the command that links both). Failed steps stay apart from fixes. A fix of another version, or of a deprecated or expired record, is named and not offered. `preflight` warns when every word of an `Action` line is in the task that you describe, and `--leave-out ID` dismisses a warning. Both run only when you ask, and neither runs a recorded step.
 
 ## Most recalled notes
 

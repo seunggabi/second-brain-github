@@ -20,6 +20,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report closeout` says what is still open in a project before you archive it. It archives nothing. (#468)
 - `cli.py report changes` lists notes whose watched files changed in a GitHub repository, and proposes a new text that you accept yourself. (#445)
 - `cli.py report documents` shows a patch for the Markdown section that a confirmed note feeds, after the note changed. (#457)
+- `cli.py report fixes` finds recorded failures like a new one, and `cli.py report preflight` warns before a task that failed before. (#454, #458)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.

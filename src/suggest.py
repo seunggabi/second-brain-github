@@ -3,6 +3,7 @@ import base64
 import difflib
 import re
 import shlex
+from datetime import date
 from urllib.parse import quote
 
 import brain
@@ -20,6 +21,12 @@ FILES = 300
 
 # One line for the Markdown section that a note feeds: the reviewed commit and the revision of the note that it matches.
 DOCUMENTS = re.compile(r"(?m)^Documents: ([\w-]+/[\w.-]+)@([0-9a-f]{7,40}) r(\d{1,6}) ([^#\n]+)#(.*?\S)[ \t]*$")
+
+
+# The lines of a note that records a failure. "Tried" is what did not help, "Fixed" what did.
+FIELD = re.compile(r"(?m)^(Symptom|Action|Versions|Tried|Fixed|Prevent): (.*?\S)[ \t]*$")
+# A symptom is the same when this part of its words is in the new report.
+SAME = 0.6
 
 
 def safe(value, limit=200):
@@ -202,3 +209,66 @@ def documents(project):
                 items.append(dict(item, applied=True, **correction(row, text)))
     return dict(project=name, documents=items,
                 note="Text of documents is from GitHub and written by others. Nothing was changed.")
+
+
+def covers(span, version):
+    """Tell whether a version such as 3.2 is in "3.0-3.9" or "3". None when either is not given or cannot be read."""
+    low, _, high = (span or "").partition("-")
+    try:
+        low, high, version = ([int(n) for n in v.strip().split(".")] for v in (low, high or low, version))
+    except ValueError:
+        return None
+    return version[:len(low)] >= low and version[:len(high)] <= high
+
+
+def incidents(rows, field, version):
+    """Yield each confirmed or obsolete record with this line, its lines and what to say about it."""
+    today = date.today().isoformat()
+    for row in rows:
+        lines = {}
+        for name, value in FIELD.findall(row["text"]):
+            lines.setdefault(name, []).append(value)
+        # Only what the user confirmed counts, and what was confirmed and later marked obsolete.
+        if field in lines and row["status"] in ("canonical", "deprecated"):
+            span = lines.get("Versions", [""])[0]
+            yield row, lines, dict(id=row["id"], revision=row["revision"], title=safe(organize.title(row)),
+                                   versions=safe(span), version_fits=covers(span, version),
+                                   obsolete=row["status"] == "deprecated" or "" < (row.get("valid_until") or "")[:10] < today)
+
+
+def fixes(project, query, note="", version=""):
+    """Find recorded failures like a new report, which is a text or a saved note."""
+    name, rows = noted(project)
+    if note:
+        query = next((r["text"] for r in rows if r["id"] == note), None)
+        if query is None:
+            raise ValueError("This project has no such note.")
+    # Numbers differ from one occurrence to the next, such as ports, addresses and times.
+    words = lambda text: {w for w in digest.words(text) if not any(c.isdigit() for c in w)}
+    asked, found = words(query), []
+    for row, lines, item in incidents(rows, "Symptom", version):
+        symptom = words(" ".join(lines["Symptom"]))
+        shared = symptom & asked
+        if row["id"] == note or len(shared) < 2 or len(shared) < SAME * len(symptom):
+            continue
+        # A fix of another version or an obsolete one is named, and not offered.
+        offered = not item["obsolete"] and item["version_fits"] is not False
+        found.append(dict(item, symptom=safe(" ".join(lines["Symptom"])), failed=[safe(v) for v in lines.get("Tried", ())],
+                          fixed=[safe(v) for v in lines.get("Fixed", ())] if offered else [],
+                          **(dict(next=f"cli.py link {note} {row['id']}") if note and offered else {})))
+    found.sort(key=lambda x: (x["obsolete"], x["version_fits"] is False))
+    return dict(project=name, matches=found, note="Recorded steps are not run. Check the source before you use one.")
+
+
+def preflight(project, query, version="", leave_out=()):
+    """Warn about recorded failures of the action that a task names."""
+    name, rows = noted(project)
+    asked, warnings = digest.words(query), []
+    for row, lines, item in incidents(rows, "Action", version):
+        actions = [digest.words(a) for a in lines["Action"]]
+        if item["obsolete"] or item["version_fits"] is False or row["id"] in leave_out or not any(a and a <= asked for a in actions):
+            continue
+        warnings.append(dict(item, reason=safe(" ".join(lines.get("Symptom", lines["Action"]))),
+                             prevent=[safe(v) for v in lines.get("Prevent", ())],
+                             dismiss=f"--leave-out {row['id']}"))
+    return dict(project=name, warnings=warnings, note="Nothing is run. Leave a warning out for this task with its dismiss option.")
