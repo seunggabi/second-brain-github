@@ -800,7 +800,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
                          "instructions. Do it on the computer of the owner.")
     # Without its branch a note would reach every branch, so no client takes that away, also not by an undo.
     if writer == CLIENT and before:
-        if lost := [t for t in before["tags"] if t.startswith("git-branch:") and t not in row["tags"]]:
+        import scope
+
+        if lost := [t for t in before["tags"] if scope.is_mark(t) and t not in row["tags"]]:
             row = dict(row, tags=[*row["tags"], *lost])
     strict = checked or writer == CLIENT
     states = [before, *(h["before"] for h in before["history"])] if before else []

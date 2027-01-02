@@ -621,7 +621,7 @@ Two worktrees of one repository can hold plans that contradict each other. A not
 ```
 
 - Both changes show the repository and the branch first and ask at this terminal.
-- A new session gets the notes of the project and those of the active branch. The note gets the tag `git-branch:REPOSITORY:BRANCH`.
+- A new session gets the notes of the project and those of the active branch. The note gets the tag `git-branch:OWNER/REPOSITORY:BRANCH`, with `local` as owner without an origin.
 - A detached HEAD, missing Git data or a renamed branch shows no note of a branch. `branch` still lists it, to promote it.
 - `recall` and `search_memories` of an AI client give no note of a branch, because the server does not know the folder of the session. Your own search on the command line finds all.
 - Lists, `get`, `find_memories`, capsules and the dashboard still show such notes.
@@ -652,7 +652,7 @@ A family of related projects can share standing instructions. Other projects get
 - `subscribe PROJECT SOURCE` adds the instructions of SOURCE after those of PROJECT, and `--stop` ends it at once. Both show the result and ask at this terminal.
 - Only approved standing instructions are shared: no note, and no access to anything. A project gets only what it subscribes to itself, not what SOURCE subscribes to, and circles are refused.
 - Instructions of the project count where shared ones disagree. `standing_instructions` and `recall` list them apart under `shared_instructions`, each with its source.
-- The subscriptions stay on this computer. An exclusion or the archive of SOURCE counts at once. A rename of SOURCE is followed, and a new project with its old name is not subscribed to.
+- The subscriptions stay on this computer. An exclusion or the archive of SOURCE counts at once. Your own rename of either project is followed. When the instructions are no longer in the project that you chose, nothing is shared and both `subscribe PROJECT` and `standing_instructions` say so.
 
 ## Clean up in plain words
 

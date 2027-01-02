@@ -68,9 +68,11 @@ class SubscriptionTest(HookTest):
         token = store.WRITER.set(store.CLIENT)
         try:
             brain.update(anchor, project="strangers")
+            brain.move_project("family", "strangers", apply=True)
         finally:
             store.WRITER.reset(token)
         self.assertEqual(self.got("api")[1], [])
+        self.assertEqual(decisions.standing_instructions("api")["shared_stopped"], ["family"])
 
     def test_a_damaged_file_stops(self):
         subscriptions.path().parent.mkdir(parents=True, exist_ok=True)

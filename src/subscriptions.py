@@ -8,12 +8,15 @@ import hook
 import store
 
 
+STOPPED = "Their instructions are no longer where you chose them. Subscribe again, or end it with --stop."
+
+
 def path():
     return hook.home() / "instruction-sets.json"
 
 
 def stored():
-    """Return {subscriber: [dict(name=, ids=)]}. A file that cannot be read is no file without subscriptions."""
+    """Return {subscriber: [dict(name=, ids=)]}, with the names that the person chose. A file that cannot be read is no file without subscriptions."""
     try:
         data = json.loads(path().read_text("utf-8"))
         if not isinstance(data, dict) or not all(isinstance(v, list) and all(
@@ -27,33 +30,42 @@ def stored():
 
 
 def source_of(snapshot, item):
-    """Return the project of the instructions that were subscribed to, or "" when they are gone or apart.
+    """Return the name that the person chose, or "" when no approved instruction of the subscription is in that project now.
 
-    By their IDs and not by the name, so that a rename is followed and a new project with the old name gets no subscriber.
+    A note that a client moved never takes the subscriber with it to another project.
     """
-    # Only while still approved: a client that moves one to another project takes its approval, so nothing follows it there.
-    names = {r["project"] for k in item["ids"] if (r := snapshot.entries.get(k)) and not r.get("deleted_at") and store.in_force(r)}
-    return names.pop() if len(names) == 1 else ""
+    rows = (snapshot.entries.get(k) for k in item["ids"])
+    here = any(r and not r.get("deleted_at") and store.in_force(r) and r["project"] == item["name"] for r in rows)
+    return item["name"] if here else ""
 
 
 def renamed(old, new):
-    """Keep the subscriptions of a project under its new name, after a rename on this computer."""
-    if not path().exists():
+    """Follow a rename by the person, of a subscriber or of a source. A rename by a client changes nothing here."""
+    if store.WRITER.get() != store.USER or old == new or not path().exists():
         return
     with store.locked(path()):
         data = stored()
+        if not any(old == k or any(old == i["name"] for i in v) for k, v in data.items()):
+            return
         if items := data.pop(old, None):
             data[new] = [*data.get(new, []), *items]
-            store.write_file(path(), json.dumps(data, ensure_ascii=False).encode())
+        for items in data.values():
+            for item in items:
+                if item["name"] == old:
+                    item["name"] = new
+        store.write_file(path(), json.dumps(data, ensure_ascii=False).encode())
 
 
 def sources_of(snapshot, project):
-    """Return the projects whose instructions this one gets, in the order of the subscriptions, by their names of today."""
-    found = []
-    for subscriber, sources in stored().items():
-        if brain.named_project(snapshot, subscriber) == project:
-            found += [source_of(snapshot, item) for item in sources]
+    """Return the projects whose instructions this one gets, in the order of the subscriptions."""
+    found = [source_of(snapshot, item) for item in stored().get(project, [])]
     return [n for n in dict.fromkeys(found) if n not in ("", project)]
+
+
+def stopped(snapshot, project):
+    """Return the chosen projects that give nothing, so that the person hears of it."""
+    return [i["name"] for i in stored().get(project, []) if not source_of(snapshot, i)
+            and not decisions.left_out(snapshot, [i["name"]])]
 
 
 def shared(snapshot, project):
@@ -95,11 +107,12 @@ def command(project, source, stop, agree):
 
     names = sources_of(snapshot, project)
     if not source:
-        return dict(project=project, subscribes=names, order=order(names))
+        gone = stopped(snapshot, project)
+        return dict(project=project, subscribes=names, order=order(names), **(dict(stopped=gone, stopped_why=STOPPED) if gone else {}))
     if store.WRITER.get() == store.CLIENT:
         raise ValueError("Only the user can share instructions between projects, on the command line.")
     if stop:
-        if source not in names:
+        if source not in [i["name"] for i in stored().get(project, [])]:
             raise ValueError("This project has no such subscription.")
         after = [n for n in names if n != source]
     else:
@@ -118,8 +131,12 @@ def command(project, source, stop, agree):
     if not agree(preview, "Change which instructions this project gets?"):
         return dict(preview, applied=False)
     with store.locked(path()):
-        data = {k: v for k, v in stored().items() if brain.named_project(snapshot, k) != project}
-        if after:
-            data[project] = [dict(name=n, ids=anchors(snapshot, n)) for n in after]
+        data = stored()
+        # One that gives nothing now is kept until the person ends it, so that it is still said.
+        kept = [i for i in data.pop(project, []) if i["name"] != source]
+        if not stop:
+            kept.append(dict(name=source, ids=anchors(snapshot, source)))
+        if kept:
+            data[project] = kept
         store.write_file(path(), json.dumps(data, ensure_ascii=False).encode())
     return dict(preview, applied=True)

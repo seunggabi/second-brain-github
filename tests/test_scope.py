@@ -44,20 +44,30 @@ class BranchTest(HookTest):
         self.assertEqual(with_folder, without)
         self.assertNotIn("shared_instructions", brain.recall("plan", project="acme"))
 
+    def test_a_plain_tag_is_no_mark_and_a_token_stays_out(self):
+        brain.update(self.plan, tags=["git-branch:cleanup"])
+        self.assertIn("plan of the payments", self.context())
+        token = "ghp_" + "a1B2" * 9
+        self.head(f"fix/{token}")
+        code, said = self.command("--scope", self.plan)
+        self.assertEqual(code, 1, said)
+        self.assertNotIn(token[:12], said + self.command()[1])
+        self.assertEqual(self.tagged(), ["git-branch:cleanup"])
+
     def test_preview_scope_switch_and_promote(self):
         self.head("payments")
         code, said = self.command("--scope", self.plan, answer="n")
         self.assertEqual((code, self.tagged()), (0, []), said)
-        self.assertIn("acme:payments", said)
+        self.assertIn("local/acme:payments", said)
         self.command("--scope", self.plan)
-        self.assertEqual(self.tagged(), ["git-branch:acme:payments"])
+        self.assertEqual(self.tagged(), ["git-branch:local/acme:payments"])
         self.assertIn("plan of the payments", self.context())
         for other in ("main", "payments-renamed", None):
             self.head(other)
             text = self.context()
             self.assertIn("for every branch", text)
             self.assertNotIn("plan of the payments", text)
-        self.assertIn("acme:payments", self.command()[1])
+        self.assertIn("local/acme:payments", self.command()[1])
         self.command("--promote", self.plan)
         self.assertEqual(self.tagged(), [])
         self.assertIn("plan of the payments", self.context())
@@ -89,13 +99,14 @@ class BranchTest(HookTest):
         token = store.WRITER.set(store.CLIENT)
         try:
             brain.update(self.plan, tags=[])
-            self.assertEqual(self.tagged(), ["git-branch:acme:main"])
+            self.assertEqual(self.tagged(), ["git-branch:local/acme:main"])
             brain.undo(self.plan, to_revision=1)
-            self.assertEqual(self.tagged(), ["git-branch:acme:main"])
+            self.assertEqual(self.tagged(), ["git-branch:local/acme:main"])
             self.assertEqual(brain.search_memories("payments"), [])
+            self.assertNotIn(self.plan, str(brain.list_recent()))
             self.assertNotIn(self.plan, str(brain.recall("plan of the payments branch")))
             with self.assertRaisesRegex(ValueError, "reserved"):
-                brain.remember("other", project="acme", tags=["git-branch:acme:main"])
+                brain.remember("other", project="acme", tags=["git-branch:local/acme:main"])
         finally:
             store.WRITER.reset(token)
         self.assertEqual(len(brain.search_memories("payments")), 1)

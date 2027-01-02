@@ -599,7 +599,9 @@ def standing_instructions(project: str, prompt: str = "") -> dict:
     # The own ones stay first and apart, so that a project can override what it shares.
     shared = [dict(id=row["id"], text=row["text"], source=source) for source, rows in subscriptions.shared(snapshot, project)
               for row, _, _, reason in judge(rows, source, prompt) if reason is None]
+    gone = subscriptions.stopped(snapshot, project)
     return dict(notice=NOTICE, project=project, instructions=found, omitted=len(omitted),
+                **(dict(shared_stopped=gone, shared_stopped_why=subscriptions.STOPPED) if gone else {}),
                 **(dict(shared_instructions=shared, shared_notice="Where one of these disagrees with instructions, the latter counts.")
                    if shared else {}))
 

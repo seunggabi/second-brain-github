@@ -1531,7 +1531,7 @@ def list_recent(n: int = 10, project: str = "", tag: str = "", in_trash: bool = 
         raise ValueError("n must be between 1 and 100.")
     snapshot = store.load()
     project = known_project(snapshot, project, also=[r for r in snapshot.entries.values() if in_trash and r.get("deleted_at")])
-    return listed(snapshot, project, tag, in_trash, after, before, kind)[:n]
+    return for_this_caller(listed(snapshot, project, tag, in_trash, after, before, kind))[:n]
 
 
 @server.tool()

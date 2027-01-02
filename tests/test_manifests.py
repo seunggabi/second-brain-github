@@ -35,6 +35,13 @@ class VersionsTest(HookTest):
         self.assertNotIn("warning", self.notes()[self.old])
         self.assertFalse(list(self.project.rglob("ran")))
 
+    def test_a_token_in_a_url_is_dropped_before_the_cut(self):
+        token = "ghp_" + "a1B2" * 20
+        self.module("apps/web", f"git+https://user:{token}@host.example/react.git")
+        said = str(manifests.command(str(self.project)))
+        self.assertIn("git+https://host.example", said)
+        self.assertNotIn("ghp_", said)
+
     def test_correct_and_disable(self):
         brain.update(self.plain, tags=["version:none"])
         self.assertNotIn(self.plain, self.notes())

@@ -1,5 +1,6 @@
 """Notes of one Git branch. A tag git-branch:REPOSITORY:BRANCH keeps a note out of recall everywhere but on that branch."""
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -7,14 +8,20 @@ import excluded
 
 BRANCH = "git-branch:"
 HEAD_LIMIT = 4096
+# Only this form is a mark. A person may have a plain tag that begins in the same way.
+MARK = re.compile(r"git-branch:[^/:]+/[^/:]+:[^:\s]+")
+
+
+def is_mark(tag):
+    return bool(MARK.fullmatch(tag))
 
 
 def marks(row):
-    return [excluded.composed(t[len(BRANCH):]) for t in row.get("tags", []) if t.startswith(BRANCH)]
+    return [excluded.composed(t[len(BRANCH):]) for t in row.get("tags", []) if is_mark(t)]
 
 
 def current(folder):
-    """Return "repository:branch" for a folder, or None for a detached HEAD, no Git data or anything that cannot be read.
+    """Return "owner/repository:branch" for a folder, or None for a detached HEAD, no Git data or anything that cannot be read.
 
     Files are only read: git is not run, because the settings of a repository can make it run a program.
     """
@@ -43,7 +50,8 @@ def current(folder):
             return None
         repository = excluded.identity(main)
         # Without an origin it is the full path, which is of this computer only.
-        repository = main.name if repository == excluded.composed(main) else repository.rsplit("/", 1)[-1]
+        parts = [] if repository == excluded.composed(main) else repository.split("/")[1:][-2:]
+        repository = "/".join(parts if len(parts) == 2 else ["local", *(parts or [main.name])])
         return excluded.composed(f"{repository}:{text[len('ref: refs/heads/'):].rstrip()}")
     except (OSError, RuntimeError, ValueError):
         return None
@@ -62,6 +70,7 @@ def command(folder, scope, promote, agree):
     """Show the branch of a folder and the branch notes of its project, limit a note to the branch or give it back to the project."""
     import brain
     import digest
+    import guard
     import hook
     import organize
     import store
@@ -70,8 +79,8 @@ def command(folder, scope, promote, agree):
         raise ValueError("Use --scope or --promote, not both.")
     folder = os.path.abspath(folder)
     project, here = hook.project_for(folder, claiming=False), current(folder)
-    said = lambda text: "(withheld)" if digest.waits(text) else digest.excerpt(text, 200)["text"]
-    shown = lambda row: dict(id=row["id"], title="(withheld)" if digest.is_held(row) else said(organize.title(row)),
+    said = lambda text, limit=60: "(withheld)" if digest.waits(text) else digest.excerpt(text, limit)["text"]
+    shown = lambda row: dict(id=row["id"], title="(withheld)" if digest.is_held(row) else said(organize.title(row), 200),
                              branches=[said(m) for m in marks(row)], **store.mark(row))
     snapshot = store.load()
     notes = organize.permitted(snapshot)
@@ -81,7 +90,7 @@ def command(folder, scope, promote, agree):
         return dict(found, notes=[shown(r) for r in rows])
     if store.WRITER.get() == store.CLIENT:
         raise ValueError("Only the user can change the branch of a note, on the command line.")
-    if scope and (not here or digest.waits(here) or len(BRANCH + here) > 128):
+    if scope and (not here or digest.waits(here) or guard.redact(here) != here or not is_mark(BRANCH + here) or len(BRANCH + here) > 128):
         raise ValueError("This folder has no branch that a note can be limited to. Check out a branch with a short name first.")
 
     def pick(snapshot):
@@ -93,7 +102,7 @@ def command(folder, scope, promote, agree):
     row = pick(snapshot)
     if promote and not marks(row):
         raise ValueError("This note belongs to no branch.")
-    tags = [t for t in row["tags"] if not t.startswith(BRANCH)] + ([BRANCH + here] if scope else [])
+    tags = [t for t in row["tags"] if not is_mark(t)] + ([BRANCH + here] if scope else [])
     preview = dict(found, note=shown(row), after="only this branch" if scope else "the whole project")
     if not agree(preview, "Change which sessions recall this note?"):
         return dict(preview, applied=False)

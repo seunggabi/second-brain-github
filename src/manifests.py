@@ -132,7 +132,11 @@ def command(folder):
     notes = [r for r in organize.permitted(snapshot).values() if brain.in_project(r, project)
              and brain.is_current(r, brain.today()) and not digest.is_held(r) and TAG + "none" not in r["tags"]]
     found = declared(Path(folder).resolve())
-    said = lambda text: "(withheld)" if digest.waits(text) else digest.excerpt(text, 200)["text"]
+    def said(text, limit=60):
+        # The user name and password of a URL go first, then the secrets, and only then is it cut.
+        text = re.sub(r"(?<=://)[^\s/]*@", "", text)
+        return "(withheld)" if digest.waits(text) else digest.excerpt(text, limit)["text"]
+
     out = []
     for row in notes:
         tagged = dict(t[len(TAG):].rsplit("@", 1) for t in row["tags"] if t.startswith(TAG) and "@" in t[len(TAG) + 1:])
@@ -142,11 +146,11 @@ def command(folder):
                 continue
             evidence = [dict({k: v and said(v) for k, v in i.items() if k != "name"},
                              **(dict(verdict=verdict(wanted, i)) if wanted else {})) for i in found if i["name"] == name]
-            entry = dict(id=row["id"], title=said(organize.title(row)), package=name, note_version=wanted and said(wanted),
+            entry = dict(id=row["id"], title=said(organize.title(row), 200), package=said(name), note_version=wanted and said(wanted),
                          modules=evidence, **store.mark(row))
             if not wanted:
-                entry["suggestion"] = f"This note names the package but no version. Tag it {TAG}{name}@NUMBER, or {TAG}none."
+                entry["suggestion"] = f"This note names the package but no version. Tag it {TAG}{said(name)}@NUMBER, or {TAG}none."
             elif other := [e["module"] for e in evidence if e["verdict"] != "fits"]:
-                entry["warning"] = f"For version {said(wanted)}. It differs or cannot be told in: {', '.join(other)}."
+                entry["warning"] = f"For version {said(wanted)}. It differs or cannot be told in: {', '.join(map(said, other))}."
             out.append(entry)
     return dict(project=said(project), packages_read=len(found), notes=out)
