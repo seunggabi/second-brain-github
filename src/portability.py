@@ -265,7 +265,9 @@ def matches(row, note, originals, lost):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
     row = relink(row, originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
-    return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
+    # The mark alone is no difference. The stored note keeps its own, see store.keep_fixed.
+    unmarked = lambda n: {k: v for k, v in n.items() if k != "manual_only"}
+    return unmarked(unapproved(row)) == unmarked(relink(note, {key: None for key in lost if key not in kept}))
 
 
 def fingerprint(note):
@@ -358,6 +360,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 
     def screened(note, targets, key, snapshot):
         """Return a note as it is written, so that the preview says which ones will wait."""
+        # A copy beside a stored note must not bring back into automatic recall what the user kept out of it.
+        if snapshot.entries.get(note["id"], {}).get("manual_only"):
+            note = dict(note, manual_only=True)
         return store.admit(dict(relink(note, targets), id=key), None, snapshot, store.OTHERS)
 
     def plan(snapshot):

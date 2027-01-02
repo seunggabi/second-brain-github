@@ -1305,7 +1305,8 @@ def left_out(snapshot, row):
         return "in the trash"
     if from_others(row):
         return "written by someone else"
-    if row.get("manual_only"):
+    # A digest that was written from such a note repeats it.
+    if digest.manual_only(snapshot, row):
         return "manual only"
     # A digest with an edited source is still readable, so leaving it out would look like a lost note.
     if digest.is_proposal(row) or digest.text_withheld(snapshot, row) or digest.is_held(row):

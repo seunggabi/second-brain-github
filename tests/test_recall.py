@@ -157,6 +157,52 @@ class ManualOnlyTest(RecallCase):
             self.assertOut(key)
         self.assertEqual(store.rollback()["manual_only_left_out"], 1)
 
+    def test_an_import_of_an_old_file_brings_no_unmarked_copy(self):
+        brain.remember("An ordinary note", "acme")
+        for edited in (False, True):
+            with self.subTest(edited=edited):
+                key = brain.remember(f"Private reference {edited}", "acme")["id"]
+                backup, folder = self.home / f"{edited}.json", self.home / f"vault-{edited}"
+                portability.export_notes(str(backup))
+                vault.export_vault(folder)
+                brain.set_manual_only(key, True, 1)
+                if edited:
+                    brain.update(key, "Private reference, edited here")
+                count = len(store.load().entries)
+                # The second run finds the copy of the first one.
+                for _ in range(2):
+                    found = portability.import_notes(str(backup), apply=True)
+                    self.assertOut(key)
+                    self.assertEqual(len(store.load().entries), count + edited)
+                self.assertEqual(found["conflicting"], [])
+                self.assertEqual(sum(r.get("manual_only", False) for r in store.load().entries.values() if f"Private reference {edited}" == r["text"]), 1)
+                obsidian.import_vault(folder, apply=True)
+                self.assertOut(key)
+                self.assertEqual(len(store.load().entries), count + edited)
+
+    def test_an_import_does_not_set_the_mark_again_either(self):
+        key = self.kept_out()
+        backup = self.home / "marked.json"
+        portability.export_notes(str(backup))
+        brain.set_manual_only(key, False, 1)
+        self.assertEqual(len(portability.import_notes(str(backup), apply=True)["identical"]), 1)
+        self.assertEqual([r.get("manual_only") for r in store.load().entries.values()], [None])
+
+    def test_a_rollback_leaves_out_the_note_and_the_digest_that_was_confirmed_before(self):
+        key = brain.remember("Private reference", "acme")["id"]
+        plain = brain.remember("An ordinary note", "acme")["id"]
+        found = brain.digest("acme")
+        made = brain.save_digest("acme", "Summary with the private reference", found["start"], found["end"],
+                                 [brain.Source(id=key, revision=1)])["id"]
+        brain.set_status(made, "active")
+        brain.set_manual_only(key, True, 1)
+        done = store.rollback(apply=True)
+        self.assertEqual((done["manual_only_left_out"], set(done["left_out"])), (2, {key, made}))
+        self.assertEqual(set(store.load().entries), {plain})
+        self.assertEqual({r["id"] for r in json.loads(self.github.files[done["backup"]])}, {key, plain, made})
+        self.assertNotIn("rivate reference", self.context())
+        self.assertIn("An ordinary note", self.context())
+
     def test_no_summary_repeats_it(self):
         key = brain.remember("Private reference", "acme")["id"]
         brain.remember("An ordinary note", "acme")
