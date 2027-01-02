@@ -73,6 +73,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py mail` saves chosen threads from exported `.eml` and `.mbox` files, without quoted history, addresses and phone numbers. A later export adds only the new messages.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark sends the selected part of a page to a small page of the dashboard, which previews and saves it as text by others. Without the dashboard, `cli.py save_page` does the same from the clipboard. Private fields such as `token` are cut from the address.
+- When the answer to a save from that small page was lost and the dashboard starts again with a new link, the page no longer says that nothing is saved yet, because the note may be saved.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
 - **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts only projects that already have a digest.
