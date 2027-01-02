@@ -312,6 +312,8 @@ def import_waiting(allow=(), me=""):
             raise
         # What was done before is still reported.
         result.update(stopped=str(error), more=True)
+        if isinstance(error, limits.Deferred):
+            result["waits"] = True
     return result
 
 
@@ -343,6 +345,9 @@ def handle(ours, me, result):
                 write("addComment", subjectId=key, body=message)
             if row:
                 write("closeIssue", issueId=key, stateReason="COMPLETED")
+        except limits.Deferred:
+            # Every later issue would wait too.
+            raise
         except RuntimeError:
             # The note is safe. The next run finds it and does the rest.
             result["unfinished"].append(number)

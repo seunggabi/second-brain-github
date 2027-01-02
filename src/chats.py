@@ -7,7 +7,6 @@ from pathlib import Path
 import brain
 import digest
 import guard
-import limits
 import store
 
 NOTICE = ("Others wrote this text or part of it. Automatic recall will leave the note out, and search will mark it.")
@@ -87,7 +86,6 @@ def threads(path):
     return found
 
 
-@limits.bulk
 def chats(path, thread="", omit=None, project="default", apply=False):
     """List the threads, or preview one and save it with apply."""
     found = threads(path)

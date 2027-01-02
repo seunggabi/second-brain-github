@@ -20,7 +20,6 @@ from pathlib import Path
 import brain
 import digest
 import guard
-import limits
 import portability
 import privacy
 import sources
@@ -616,7 +615,6 @@ def standing(entries, project):
     return found
 
 
-@limits.bulk
 def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="", limit=20, project="default", apply=False,
               include_deleted=False):
     """Preview the threads with the chosen messages, or save them with apply. Only messages that fit every filter are used."""

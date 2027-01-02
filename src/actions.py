@@ -139,7 +139,9 @@ def import_phone():
         return "needs the current storage format", False
     found = phone.import_notes(me=checked(os.environ.get("BRAIN_LOGIN", "")))
     return (f"{len(found['saved'])} saved, {len(found['refused'])} refused, {len(found['unfinished'])} unfinished, "
-            f"{found['left_alone']} left alone" + ", stopped early" * bool(found["stopped"]), bool(found["stopped"]))
+            f"{found['left_alone']} left alone" + (f". {found['stopped']}" if found.get("waits") else ", stopped early" * bool(found["stopped"])),
+            # Waiting for the next hour of GitHub is no failed run.
+            bool(found["stopped"]) and not found.get("waits"))
 
 
 def close_resolved():

@@ -439,6 +439,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 added += [item for item in latest["new"] if item["id"] in batch]
                 if progress and batch:
                     progress(len(written), len(found["new"]) + len(found["conflicting"]))
+        except limits.Deferred:
+            # It says itself when to run again, and its time has to reach the caller.
+            raise
         except (RuntimeError, ValueError) as error:
             if not written:
                 raise
