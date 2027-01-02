@@ -5414,18 +5414,55 @@ def clip(page):
     small.wait_for_timeout(1300)
     expect(small.locator("[data-id=save]")).to_be_disabled()
     small.close()
-    # A press that does not count says so, and slow presses do not put off the moment from which one counts.
-    missed = "The window just changed, so this press did not count. Press Save this note again in a second."
+    # A press that does not count says so. Each one starts the second again, also in a slow rhythm that another page taught.
+    missed = "The window just changed, so this press did not count. Wait a second without pressing, then press Save this note."
+    moved = "() => Object.defineProperty(window, 'screenX', {value: screenX + 9, configurable: true})"
     small = opened(code)
-    expect(small.locator("[data-id=save]")).to_be_enabled()
-    small.evaluate("Object.defineProperty(window, 'screenX', {value: screenX + 9}); document.querySelector('[data-id=save]').click()")
-    expect(small.locator("[data-id=status]")).to_have_text(missed)
-    expect(small.locator("[data-id=save]")).to_be_disabled()
-    spot = small.locator("[data-id=save]").bounding_box()
+    button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+    expect(button).to_be_enabled()
+    small.evaluate(f"() => {{ ({moved})(); document.querySelector('[data-id=save]').click() }}")
+    expect(status).to_have_text(missed)
+    spot = button.bounding_box()
     for _ in range(8):
         small.mouse.click(spot["x"] + 5, spot["y"] + 5)
         small.wait_for_timeout(500)
-    expect(small.locator("[data-id=status]")).to_have_text("Saved. You can close this page.", timeout=1000)
+    expect(status).to_have_text(missed)
+    assert world.github.commits == commits, "a press in a rhythm saved something"
+    small.wait_for_timeout(1100)
+    expect(status).to_have_text("You can press Save this note now.")
+    small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+    expect(status).to_have_text("Saved. You can close this page.")
+    assert len([r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]) == 1
+    small.close()
+    world.reset()
+    world.seed()
+    commits = world.github.commits
+    # A press that begins while the button is off and ends while it is on.
+    small = opened(code)
+    button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+    expect(button).to_be_enabled()
+    small.evaluate(moved)
+    expect(button).to_be_disabled()
+    small.mouse.move(spot["x"] + 5, spot["y"] + 5)
+    small.mouse.down()
+    expect(button).to_be_enabled()
+    small.mouse.up()
+    small.wait_for_timeout(600)
+    assert world.github.commits == commits, "a press that began too early saved something"
+    # The same with a click that is sent in any case, because a browser may leave it out above.
+    expect(button).to_be_enabled()
+    small.evaluate(moved)
+    expect(button).to_be_disabled()
+    small.evaluate("document.querySelector('[data-id=save]').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    expect(button).to_be_enabled()
+    small.evaluate("document.querySelector('[data-id=save]').click()")
+    expect(status).to_have_text(missed)
+    assert world.github.commits == commits, "a click of a press that began too early saved something"
+    # A screen reader clicks without a pointer or a key, also after an earlier press that did not count.
+    small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+    expect(button).to_be_enabled()
+    small.evaluate("document.querySelector('[data-id=save]').click()")
+    expect(status).to_have_text("Saved. You can close this page.")
     small.close()
     world.reset()
     world.seed()
