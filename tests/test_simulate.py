@@ -71,6 +71,14 @@ class SettingsCompareTest(RepositoryTest):
         self.assertEqual([r["id"] for r in brain.recall("harbor")["results"]],
                          [r["id"] for r in answer["results"] if r["rank"][0]])
 
+    def test_a_held_note_is_in_no_answer(self):
+        self.ready()
+        row = {**store.load().entries[self.near], "tags": ["held:test"]}
+        self.github.files[store.entry_path(self.near)] = store.dump(row)
+        self.github.commits += 1
+        answer = simulate.settings(["harbor"], "search_least_meaning", "10")["queries"][0]
+        self.assertEqual([r["id"] for r in answer["results"]], [self.weak])
+
     def test_the_same_value_moves_nothing(self):
         self.ready()
         found = simulate.settings(["harbor"], "search_least_meaning", "20")
@@ -130,8 +138,13 @@ class ProposalImpactTest(ProposalTest):
         keys = self.notes("first harbor note", "second harbor note")
         number = self.tag(keys, "zebra")["proposal"]["number"]
         store.load()
-        before, commits = [store.load().entries[k] for k in keys], self.github.commits
+        def files():
+            # The copy of the notes is refreshed by every read.
+            return {str(p): p.read_bytes() for folder in (self.home.parent, Path(os.environ["BRAIN_CACHE_DIR"]))
+                    for p in folder.rglob("*") if p.is_file() and p.suffix != ".lock"}
+        before, commits, saved = [store.load().entries[k] for k in keys], self.github.commits, files()
         found = simulate.proposal(number, ["zebra"])
+        self.assertEqual(files(), saved)
         self.assertEqual(sorted(found["queries"][0]["added"]), sorted(keys))
         self.assertEqual((self.github.commits, [store.load().entries[k] for k in keys]), (commits, before))
         self.assertEqual(found["sessions"][0]["omitted"], [])
