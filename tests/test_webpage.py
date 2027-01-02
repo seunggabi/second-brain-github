@@ -1,12 +1,17 @@
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 import brain
 import store
 import webpage
+from scripts import build_firefox
 from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
@@ -173,6 +178,87 @@ class ExtensionTest(unittest.TestCase):
         # It sends nothing itself and keeps only the port.
         self.assertNotRegex(code, r"fetch|XMLHttpRequest|WebSocket|sendBeacon|import|eval|token|https:")
         self.assertEqual(re.findall(r"storage\.\w+\.set\((.*)\)", code), ["{port: port.valueAsNumber}"])
+
+
+# The part of a browser that background.js uses, as Firefox may answer: no document ID, and a thrown error inside the result.
+FAKE_FIREFOX = """
+const [, , script, how] = process.argv
+const said = {targets: [], title: null, taken: null, opened: 0}, on = {}
+const event = name => ({addListener: f => { on[name] = f }})
+const address = 'http://127.0.0.1:9001/clip'
+let shown = address
+globalThis.location = {href: address}
+globalThis.take = page => { said.taken = page }
+globalThis.getSelection = () => how === 'title only' ? '' : 'two coats'
+globalThis.document = {title: 'Paint'}
+globalThis.chrome = {
+  runtime: {onInstalled: event('installed')}, contextMenus: {create() {}, onClicked: event('menu')},
+  action: {onClicked: event('button'), setBadgeText: async () => {}, setTitle: async ({title}) => { said.title = title }},
+  storage: {local: {get: async () => ({port: 9001})}},
+  tabs: {create: async () => { said.opened++; return {id: 2} }, get: async () => ({status: 'complete', url: address})},
+  scripting: {executeScript: async ({target, func, args = []}) => {
+    said.targets.push(Object.keys(target))
+    if (target.tabId === 1) {
+      if (how === 'restricted') throw new Error('Missing host permission for the tab')
+      if (how === 'script error') return [{error: {message: 'no'}}]
+      location.href = 'https://example.org/'
+      const result = func(...args)
+      location.href = shown
+      return [{result}]
+    }
+    // The tab moved after its address was read.
+    if (how === 'moved' && args.length) location.href = 'http://127.0.0.1:9002/'
+    return [{result: func(...args)}]
+  }}}
+require(script)
+on.button({id: 1, windowId: 1})
+setTimeout(() => console.log(JSON.stringify(said)), 50)
+"""
+
+
+class FirefoxTest(unittest.TestCase):
+    def test_only_the_manifest_differs(self):
+        with tempfile.TemporaryDirectory() as target:
+            # A second run over the first gives the same.
+            build_firefox.build(target)
+            folder, package = build_firefox.build(target)
+            source = Path(__file__).resolve().parents[1] / "extension"
+            names = sorted(p.name for p in source.iterdir())
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), names)
+            with zipfile.ZipFile(package) as packed:
+                self.assertEqual(sorted(packed.namelist()), names)
+                for name in names:
+                    self.assertEqual(packed.read(name), folder.joinpath(name).read_bytes())
+                    if name != "manifest.json":
+                        self.assertEqual(packed.read(name), source.joinpath(name).read_bytes())
+            chromium, firefox = (json.loads(f.joinpath("manifest.json").read_text("utf-8")) for f in (source, folder))
+        self.assertEqual({k for k in chromium | firefox if chromium.get(k) != firefox.get(k)},
+                         {"background", "minimum_chrome_version", "browser_specific_settings"})
+        self.assertEqual(firefox["background"], {"scripts": ["background.js"]})
+        self.assertEqual(firefox["browser_specific_settings"]["gecko"]["data_collection_permissions"],
+                         {"required": ["browsingActivity", "websiteContent"]})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_same_script_works_with_the_answers_of_firefox(self):
+        script = Path(__file__).resolve().parents[1] / "extension" / "background.js"
+
+        def run(how):
+            done = subprocess.run([shutil.which("node"), "-", str(script), how], input=FAKE_FIREFOX, capture_output=True,
+                                  text=True, timeout=30, check=True)
+            return json.loads(done.stdout)
+        for how, text in (("selected", "two coats"), ("title only", "")):
+            with self.subTest(how):
+                said = run(how)
+                self.assertEqual((said["title"], said["taken"]), (None, dict(title="Paint", url="https://example.org/", text=text)))
+        self.assertEqual(said["targets"], [["tabId"]] * 3)
+        for how in ("restricted", "script error"):
+            with self.subTest(how):
+                said = run(how)
+                self.assertEqual((said["opened"], said["taken"]), (0, None))
+                self.assertIn("cannot be read", said["title"])
+        said = run("moved")
+        self.assertIsNone(said["taken"])
+        self.assertIn("dashboard was not found at http://127.0.0.1:9001/clip", said["title"])
 
 
 if __name__ == "__main__":

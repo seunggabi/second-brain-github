@@ -778,7 +778,18 @@ Save a thread that you choose as one note, with its address and the date of the 
 .venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
-`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body.
+
+`comments` copies the first 100. For a longer thread, choose by number with `--comments`, at most 500 in one note. Only the pages that hold your choice are read, at most 6 pages of 100, and the preview shows the comments:
+
+```sh
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --comments 101-180
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments --comments 1-20,last:20
+```
+
+When comments are left out, the answer says how many and which were copied, under `left_out`. A page that cannot be read stops the run and nothing is written. Give the same `--comments` again when you update the note; without it the update holds the first 100.
+
+ Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
 ## Web pages
 
@@ -824,7 +835,7 @@ pbpaste | .venv/bin/python src/cli.py save_page - --project reading --apply
 
 ### Browser extension
 
-The extension does the same as the bookmark, also on the pages where the bookmark cannot. It is for Chrome and other browsers built on Chromium, and it is in no store. The npm package does not hold it, so take the folder from a clone of this repository.
+The extension does the same as the bookmark, also on the pages where the bookmark cannot. The folder as it is works in Chrome and other browsers built on Chromium; [Firefox](#firefox) needs one more step. It is in no store. The npm package does not hold it, so take the folder from a clone of this repository.
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Choose **Load unpacked** and pick the folder `extension` of your clone. Keep the folder there.
@@ -838,7 +849,24 @@ Select text on a page. Then click the button of the extension, choose **Save the
 - When the dashboard is off and another program of this computer listens on its port, that program gets the text. The bookmark is the same.
 - A `!` on the button means that it did not work: the browser does not let it read this page, such as its own settings, or the dashboard does not run. Point at the button to read which.
 - Text inside a frame, such as an embedded document, is not read. The entry of the menu shows the `!` there.
-- Firefox cannot use this folder, because it does not support the kind of background script that Chrome asks for (`service_worker`). Safari was not tried.
+- Safari was not tried.
+
+#### Firefox
+
+Firefox does not run the kind of background script that Chrome asks for (`service_worker`). This makes a package from the same files, with another manifest:
+
+```sh
+python3 scripts/build_firefox.py
+```
+
+It writes the folder `dist/firefox` and the file `dist/firefox.zip` (Firefox 140 or newer). To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist/firefox/manifest.json`. It stays until you remove it or restart Firefox. The port is in its preferences at `about:addons`. Firefox lets you grant and take away access to `127.0.0.1` there; without it the extension cannot hand over the text and says that the dashboard was not found.
+
+- Use it as in Chrome: button, menu or Alt+Shift+S, then **Save this note** on the small page.
+- Release and Beta versions of Firefox keep an extension only when Mozilla signed it. Signing needs an account of the owner at addons.mozilla.org and an upload of the zip. Nothing was uploaded.
+- The manifest declares that website content and browsing activity leave the extension: the title, the address and the selected text go to the dashboard on your computer and nowhere else. Check this answer against Mozilla's rules before you sign.
+- **It was not run in Firefox.** Tests check the manifest, that the other files are the same, and the script with a stand-in for the browser: selected text, title only, a page that cannot be read, and a tab that moved.
+
+Mozilla's pages used: [background](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background), [browser_specific_settings](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings), [scripting.executeScript](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript), [data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/), [signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/), [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/), [host_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions), [Chrome incompatibilities](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Chrome_incompatibilities).
 
 ## Notes from a phone
 
