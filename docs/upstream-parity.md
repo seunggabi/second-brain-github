@@ -4,7 +4,7 @@ Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tre
 
 ## Status
 
-Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. At `main` 4219257 upstream 4.2.8 was tried, and `staleness` of the partial rows was run again. The other partial and missing rows were judged from what changed since, and full rows were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
+Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. At `main` 4219257 upstream 4.2.8 was tried, and `staleness` of the partial rows was run again. The other partial and missing rows were judged from what changed since, and full rows were not run again. The rows about push were judged again after [messages of your browser](reminders.md#messages-of-your-browser) came. They are not among the 155 below, so that number stays. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
 
 - **implemented**: the code does what the item names.
 - **partial**: some of it is missing. An item with several parts is partial when one part is missing.
@@ -34,14 +34,14 @@ The number before was 87.7. A later count gave 89.4 and was too high. A review f
 | src/routes/oauth-revoke.ts | 0 | 0 | 0 | 1 | 1 |
 | src/routes/projects.ts | 0 | 1 | 0 | 2 | 3 |
 | src/routes/prompt-capsule.ts | 2 | 1 | 0 | 0 | 3 |
-| src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
+| src/routes/push.ts | 0 | 1 | 0 | 4 | 5 |
 | src/routes/recall.ts | 2 | 1 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
-| public/js | 23 | 12 | 7 | 3 | 45 |
+| public/js | 23 | 13 | 6 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
-| src | 13 | 15 | 3 | 3 | 34 |
+| src | 13 | 16 | 2 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 87 | 61 | 55 | 38 | 241 |
+| **All** | 87 | 64 | 48 | 42 | 241 |
 
 ### How the number is counted
 
@@ -359,11 +359,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/push/run` | missing | - |
-| `/push/subscribe` | missing | - |
-| `/push/test` | missing | - |
-| `/push/unsubscribe` | missing | - |
-| `/push/vapid-public-key` | missing | - |
+| `/push/run` | replaced | `reminders.py`, which your hourly schedule runs, sends the message (`reminders.remind`, `push.send`). One message says that something is due, without the note |
+| `/push/subscribe` | partial | **Turn on in this browser** in Settings (`push.on`), up to ten browsers. Missing: a phone, and the choice to show the note in the message |
+| `/push/test` | replaced | **Send a test** in Settings (`push.test`), to this browser only. The page says when the push service did not take it |
+| `/push/unsubscribe` | replaced | **Turn off** in Settings (`push.off`), for this browser or for all |
+| `/push/vapid-public-key` | replaced | The page asks the dashboard for the key (`push.key`). The first click makes it |
 
 ### src/routes/recall.ts
 
@@ -410,7 +410,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `loops.js` | implemented | Open tasks, each with who owes it to whom. **Today** lists what others owe you and what you owe |
 | `memory-crud.js` | implemented | Add, edit, append, delete, compare after a conflict, held notes |
 | `nav.js` | implemented | Project and tag filters, `tagbook` renames and merges tags |
-| `notifications.js` | missing | - |
+| `notifications.js` | partial | `push-settings` in `index.html` turns the messages on and off and sends a test. Missing: a phone, and the choice to show the note in the message |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
 | `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo. The newest digest comes without a word about a source that changed or was marked wrong ([#287](https://github.com/seunggabi/second-brain-github/issues/287)) |
@@ -472,7 +472,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `oauth` | partial | `sign_in.py`, with the OAuth parts of the MCP SDK. Missing: a trial with the apps of others |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
 | `prompt-capsule` | implemented | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
-| `push` | missing | - |
+| `push` | partial | `push.py`, `push_seal.cjs` and `push_worker.js`. Missing: push to a phone, and the note in the message |
 | `quarantine` | implemented | `digest.hold_reason`, `brain.review_held`, `brain.settle_held`, and **Held for review** in the dashboard |
 | `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`, `dates.asked`. Filters by date and kind. The origin of a note decides only between equal matches |
 | `routes` | partial | `http_api.py` |
