@@ -566,6 +566,46 @@ class LostAccessTest(RemoteTest):
             with self.subTest(name):
                 self.assertTrue((after := self.call(name, given))[0], after)
 
+    def test_no_error_names_a_path_of_this_computer(self):
+        self.note("one")
+        self.call("list_recent", {})
+        copy, ways = str(store.cache_path("user/notes")), ("recall", ("GET", "/recall"))
+        with self.lost(stdout=NOT_FOUND):
+            for name in ways:
+                with self.subTest(name):
+                    worked, text = self.call(name, dict(query="x"))
+                    self.assertFalse(worked)
+                    self.assertNotIn(copy, text)
+                    self.assertIn("is still at (a path on the computer of the owner). Delete that file", text)
+            # Programs on this computer keep the whole text.
+            with self.assertRaisesRegex(store.NotFound, re.escape(f"is still at {copy}. Delete")):
+                brain.recall("x")
+            with TestClient(http_api.create_app("local-token", LOCAL), base_url="http://" + LOCAL) as local:
+                self.assertIn(copy, local.get("/recall", params=dict(query="x"), headers=dict(authorization="Bearer local-token")).json()["error"])
+        for error in (ValueError, RuntimeError):
+            with unittest.mock.patch.object(store, "load", side_effect=error(f"{Path.home() / 'a' / 'b.json'} is damaged.")):
+                for name in ways:
+                    with self.subTest(name, error=error):
+                        text = self.call(name, dict(query="x"))[1]
+                        self.assertNotIn(str(Path.home()), text)
+                        self.assertIn("(a path on the computer of the owner) is damaged.", text)
+
+    def test_which_words_count_as_a_path(self):
+        gone = "(a path on the computer of the owner)"
+        with unittest.mock.patch.object(Path, "home", lambda: Path("/Users/Ann Lee")):
+            for text, left in {
+                    "[Errno 13] Permission denied: '/srv/my notes/a.json'": f"[Errno 13] Permission denied: {gone}",
+                    "See /Users/Ann Lee/.cache/x.json, then retry.": f"See {gone}, then retry.",
+                    "Look in /Users/Ann Lee.": f"Look in {gone}.", "at:/opt/notes/x (old)": f"at:{gone} (old)",
+                    "open file:///srv/notes/x now": f"open {gone} now", r"C:\Users\ann\x.json is damaged": f"{gone} is damaged",
+                    r"denied: 'C:\\Users\\Ann Lee\\x'": f"denied: {gone}", r"on \\server\share\x.": f"on {gone}."}.items():
+                with self.subTest(text):
+                    self.assertEqual(http_api.without_paths(text), left)
+            for text in ("See https://github.com/a/b/blob/main/docs/x.md.", "Skipped entries/ab/c.json and/or ~/.cache/x/y", "POST /mcp, 1/2/2027",
+                         "valid_from must be a date such as 2027-01-31T10:00+09:00."):
+                with self.subTest(text):
+                    self.assertEqual(http_api.without_paths(text), text)
+
     def test_a_repeated_request_gives_no_earlier_answer(self):
         headers = {"authorization": f"Bearer {self.token}", "idempotency-key": "k"}
         send = lambda: self.web.post("/update", json=dict(id=key, content="PLANT new"), headers=headers)
