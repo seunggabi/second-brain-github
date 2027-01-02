@@ -224,7 +224,7 @@ Upstream ran offline with its own evaluation code and open model weights, not on
 What upstream has and this project does not:
 
 - A model of its own answers questions from your notes, writes summaries and weekly insights, and classifies notes by itself. Here no model writes: your AI client writes the summaries, **Ask** only finds notes, and no insight is written.
-- Live connections to Notion, to Google, Outlook and iCloud calendars and to Gmail, and a plugin that keeps an Obsidian vault in step. Here only exported files are imported, and a vault when you run the command.
+- Live connections to Notion, to Google, Outlook and iCloud calendars and to Gmail, and a plugin that keeps an Obsidian vault in step. Here exported files, a vault and an IMAP mailbox are read only when you run the command.
 - Push notifications in the installed web app when something is due. Here only desktop notifications, and GitHub issues while the computer is off, if you turn them on.
 - iOS shortcuts and a browser extension from a store. Here a [bookmark and an extension that you load yourself](docs/cli.md#web-pages) save selected text while the dashboard is open, and a phone writes notes as GitHub issues.
 - AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect, unless you run [an HTTPS proxy of your own](docs/remote.md).

@@ -393,7 +393,9 @@ class Commands:
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
              # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
-             "phone_form", "phone_import"}
+             "phone_form", "phone_import",
+             # test_mailbox.CommandTest.test_orders_to_an_ai_wait_for_review answers its question.
+             "mailbox"}
 
     def __init__(self, case, k):
         file, events = case.home / "out", case.home / "empty.ics"

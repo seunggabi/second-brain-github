@@ -3,10 +3,12 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import getpass
 import json
 import os
 import re
 import sys
+import tempfile
 
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult
@@ -24,6 +26,7 @@ import compare
 import completions
 import feedback
 import github_capture
+import imap_mail
 import links
 import mail
 import notion
@@ -153,6 +156,18 @@ def build_parser(tools):
     sub.add_argument("--limit", type=int, default=20, help=f"threads at most, the newest first, 1 to {mail.MOST}")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown threads")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub = command("mailbox", "Show chosen days of an IMAP mailbox as notes, and save them when you say yes. Only in a terminal, where it asks for the password.")
+    sub.add_argument("host", help="the IMAP server, for example imap.example.org")
+    sub.add_argument("user", help="the name to sign in with")
+    sub.add_argument("--mailbox", dest="folder_name", default="INBOX", metavar="NAME", help="the folder to read; Gmail shows each label as one")
+    sub.add_argument("--from", dest="senders", action="append", metavar="SENDER", help="a part of the name or address; repeat it")
+    sub.add_argument("--subject", dest="subjects", action="append", metavar="WORDS", help="words that the subject holds; repeat it")
+    sub.add_argument("--since", required=True, help="only messages from this date, for example 2026-01-31")
+    sub.add_argument("--until", default="", help="only messages up to this date")
+    sub.add_argument("--limit", type=int, default=mail.MOST, help=f"messages to read at most, the newest first, 1 to {mail.MOST}")
+    sub.add_argument("--port", type=int, default=993)
+    sub.add_argument("--project", default="default")
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
     sub.add_argument("repo", help="OWNER/NAME")
@@ -407,6 +422,8 @@ def run(name, arguments, confirmed):
         return chats.chats(**arguments)
     if name == "mail":
         return mail.save_mail(**arguments)
+    if name == "mailbox":
+        return read_mailbox(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -469,6 +486,32 @@ def run(name, arguments, confirmed):
         return portability.rollback_import(**arguments)
     run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
     return run_import(**arguments, progress=report_progress if watching else None)
+
+
+def read_mailbox(host, user, folder_name, port, **choice):
+    # A person types the password and looks at the mail. No job and no AI client can do either for them.
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError("Run this command yourself in a terminal. It asks for the password and before it saves.")
+    since, until, limit = choice["since"], choice["until"], choice["limit"]
+    mail.chooser(choice["senders"], choice["subjects"], None, since, until)
+    imap_mail.window(since, until)
+    with care.stoppable(), tempfile.TemporaryDirectory() as folder:
+        try:
+            counts = imap_mail.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
+            if not counts["fetched"]:
+                return dict(server=counts, status="There is no message to show.")
+            preview = mail.save_mail([folder], **choice)
+            preview.update(server=counts, status="preview, nothing was written")
+            if not any(n["status"] in ("new", "updated") for n in preview["notes"]):
+                return preview
+            print(render(preview))
+            try:
+                agreed = input("Save these notes? [y/N] ").strip().lower() in ("y", "yes")
+            except EOFError:
+                agreed = False
+            return mail.save_mail([folder], **choice, apply=True) if agreed else dict(status="Nothing was saved.")
+        finally:
+            care.finish()
 
 
 def settings_command(setting, value, reset, apply, add, remove):
@@ -555,9 +598,9 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and (
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
         result.get("refused") or result.get("deleted_before")
-        or name == "mail" and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
+        or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 
 if __name__ == "__main__":

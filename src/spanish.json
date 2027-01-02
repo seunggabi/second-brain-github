@@ -1077,6 +1077,7 @@
   "'The dashboard is not running. Start it, then try again.'": "'El panel no está en marcha. Arráncalo e inténtalo de nuevo.'",
   "'Check the text. What looked like a secret was replaced. Nothing is saved yet.'": "'Revisa el texto. Se reemplazó lo que parecía un secreto. Aún no se ha guardado nada.'",
   "'The window just changed, so this press did not count. Wait a second without pressing, then press Save this note.'": "'La ventana acaba de cambiar, así que esta pulsación no contó. Espera un segundo sin pulsar y luego pulsa Guardar esta nota.'",
+  "'This window is too small to save from. Make it larger, then press Save this note.'": "'Esta ventana es demasiado pequeña para guardar. Hazla más grande y luego pulsa Guardar esta nota.'",
   "'You can press Save this note now.'": "'Ya puedes pulsar Guardar esta nota.'",
   "'Check the text. Nothing is saved yet.'": "'Revisa el texto. Aún no se ha guardado nada.'",
   "'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'": "'Guardado. Se lee como órdenes para una IA, así que espera tu revisión en el panel.'",

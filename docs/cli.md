@@ -583,7 +583,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail` or `calendar_import` left a note out because you deleted it for good. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `mailbox`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail`, `mailbox` or `calendar_import` left a note out because you deleted it for good. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -693,7 +693,7 @@ The first command only shows what the file holds: the senders, the labels and th
 - `--from` is a part of the name or address, `--subject` holds words that must all be there, and `--label` is a label of Gmail. Each can be repeated for alternatives. `--since` and `--until` are days on this computer and count both. A message must fit every kind of filter that you give. Mail with the label Spam or Trash is left out unless you name that label.
 - `--limit` is the highest number of threads, 20 if not given and at most 200. The newest come first, and `threads_over_the_limit` counts the rest.
 - **A thread becomes one note**, because an answer without its question says little. Only the chosen messages are in it, so `--from alice` leaves out what the others wrote. `--subject` finds the whole thread.
-- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, together with its sender, date and subject, so a repeated one changes nothing. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back. Each `--project` has its own notes.
+- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, together with its sender, date and subject, so a repeated one changes nothing. The first message of a thread that is read decides which note it goes to. Some programs name only the message before, so a thread can lie in two notes when a later file holds more or less of it. Each message is in one of them only: one that another note of the project has stays there, also in the trash, and `other_notes` names that note. The status `in other notes` means that nothing was left to save. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back, and nothing is added to it. Each `--project` has its own notes.
 - Quoted history and signatures are removed as far as they have a usual form, so check the preview. A forwarded message keeps its text. Attachments are not read, only counted. HTML becomes text without links, pictures and hidden parts. Times in a note are UTC.
 - **Mail addresses, phone numbers and likely secrets are masked**, also in names and subjects. A sender is shown as `Name (domain)`, because anybody can send mail under any name. Brackets in the name are removed, and without an address it says `address not known`. Names of people and postal addresses stay, and so does a number in an unusual form. Receivers are not saved.
 - **Lines with a sign-in code or a link to sign in or reset a password are left out**, and so is a message that is mainly for that (`sign_in_mail_left_out`). Other web addresses are cut at the query and before a long part that can be a key.
@@ -702,7 +702,28 @@ The first command only shows what the file holds: the senders, the labels and th
 - A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with headers over 256 KB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
 - `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
-A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` does not know about it and saves the thread.
+A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. If the thread had two notes and you deleted one, the other stays as it is, and new replies of this thread also need `--include-deleted`. An import into another `--project` does not know about it and saves the thread. **When only a part of a deleted thread is read again, its mail can come back**, because nothing in that part names the deleted note. Look at the preview before you save.
+
+### From an IMAP mailbox
+
+`mailbox` reads chosen days of a mailbox from its server instead of from a file. The rest is the same as above: the same filters, masks, threads and notes.
+
+```sh
+.venv/bin/python src/cli.py mailbox imap.example.org me@example.org --since 2026-01-01 --until 2026-01-31 --from alice
+```
+
+It asks for the password, shows the notes and saves them only when you answer `y`. It works only in a terminal. The MCP server, the dashboard and the jobs cannot start it.
+
+- **Use an app password**, with the least access that your provider offers, and delete it there when you are done. The password is not shown, not saved and not taken from an option or a variable. The server and your user name are not saved either. Sign-in with OAuth is not supported, so a provider that allows nothing else does not work.
+- **The mailbox stays as it is.** It is opened for reading only, and the messages stay unread. The connection is encrypted, and a certificate that does not fit the server stops it before the password is sent.
+- `--mailbox` is the folder, `INBOX` if not given. Gmail shows each label as a folder. Use the name that the server uses, with its parents, such as `Travel/Busan`. Spam and Trash are read only if you name them here.
+- `--limit` is the highest number of messages to read, the newest first, 200 if not given and at most that. `--from` and `--subject` choose among these. `over_the_limit` counts the rest, so choose fewer days if it is not 0.
+- A message over 10 MB is left out and counted under `too_large`. Attachments count for that, although they are not saved. The command stops reading after about 200 MB and counts the rest under `over_the_limit`. It gives up after 10 minutes.
+- A message that holds the password you typed is left out and counted under `with_the_password`. A password under 8 characters is not searched, because it is also a part of dates and words, and the output says so.
+- The messages are in a private temporary folder while the command runs. It is removed at the end, also after Ctrl+C, a closed terminal or a request to end. After a crash or a power cut it stays until the system clears its temporary files.
+- Run it again to add new messages, also with other days or another `--limit`. A message that a note of the project has already is not saved twice, also after an import from a file and when the server numbers its messages again.
+
+This was tested with a mail server made for the tests, not yet with a real provider.
 
 ## GitHub issues and pull requests
 
