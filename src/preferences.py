@@ -16,6 +16,7 @@ import excluded
 import feedback
 import hook
 import links
+import outbox
 import phone
 import profiles
 import proposals
@@ -174,6 +175,8 @@ TABLE = dict(
                             about="When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back."),
     rank_by_votes=Setting(False, ON_OFF, feedback.enabled, feedback.enable, lambda old, new: False,
                           about="Your votes move a search result a few places for the same query. No result is added or removed."),
+    keep_unsent=Setting(False, ON_OFF, outbox.enabled, outbox.enable, lambda old, new: False,
+                        about="A new note of the command line or an AI client that could not be sent to GitHub is kept on this computer until you send or discard it."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
