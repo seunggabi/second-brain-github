@@ -974,6 +974,7 @@ The first command only shows what would happen. The second one writes.
   - Links that are here already are never changed. Remove one with `unlink` if you want to open the circle there.
   - Every commit checks the circles again with the edits made meanwhile. If the link that you leave out is not in a circle any more, nothing is imported and you look at the preview again.
   - The choice is kept with the import, so the same file changes nothing the next time. Links of other notes to a task that was not written are added when you import it.
+  - A task in the trash closes no circle. When no link of a circle can be left out here, such as one inside a project that is left out, its tasks are imported as they are, and `circle_kept` says so without a name.
   - `some_unavailable` says that a part of the circle may not be shown, such as a held note. In a folder, change the links in the files instead.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.

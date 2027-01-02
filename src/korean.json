@@ -946,6 +946,7 @@
   "'Events'": "'행사'",
   "Some tasks would wait for themselves, so they are not imported. Leave out one link of the circle to import them.": "자기 자신을 기다리게 되는 할 일이 있어 가져오지 않습니다. 가져오려면 순환하는 연결 하나를 빼세요.",
   "A part of the circle cannot be shown here.": "순환의 일부는 여기에 표시할 수 없습니다.",
+  "Some tasks wait for themselves, and no link of that circle can be left out here. They are imported as they are.": "자기 자신을 기다리는 할 일이 있지만, 여기서 뺄 수 있는 연결이 없습니다. 그대로 가져옵니다.",
   "Links in a circle": "순환하는 연결",
   "`“${r.text}” waits for “${r.target_text}”. `": "`“${r.text}” 할 일이 “${r.target_text}” 할 일을 기다립니다. `",
   "`Leave out: “${r.text}” waits for “${r.target_text}”`": "`빼기: “${r.text}” 할 일이 “${r.target_text}” 할 일을 기다림`",

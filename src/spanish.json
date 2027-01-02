@@ -946,6 +946,7 @@
   "'Events'": "'Eventos'",
   "Some tasks would wait for themselves, so they are not imported. Leave out one link of the circle to import them.": "Algunas tareas se esperarían a sí mismas, así que no se importan. Omite un enlace del círculo para importarlas.",
   "A part of the circle cannot be shown here.": "Una parte del círculo no se puede mostrar aquí.",
+  "Some tasks wait for themselves, and no link of that circle can be left out here. They are imported as they are.": "Algunas tareas se esperan a sí mismas y aquí no se puede omitir ningún enlace de ese círculo. Se importan tal como están.",
   "Links in a circle": "Enlaces en un círculo",
   "`“${r.text}” waits for “${r.target_text}”. `": "`«${r.text}» espera a «${r.target_text}». `",
   "`Leave out: “${r.text}” waits for “${r.target_text}”`": "`Omitir: «${r.text}» espera a «${r.target_text}»`",

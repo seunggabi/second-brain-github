@@ -858,6 +858,22 @@ class CircleTest(PortabilityTest):
         rows = store.load().entries
         self.assertEqual((rows[keys["c"]], [e["target"] for e in rows[mine]["links"]]), (there, [keys["c"]]))
 
+    def test_a_restore_keeps_a_task_whose_circle_went_to_the_trash(self):
+        keys = self.tasks("ab", "ba", b=dict(deleted_at=store.now()))
+        report = self.bring()
+        self.assertEqual((report["refused"], len(report["new"]), set(store.load().entries)), ([], 2, set(keys.values())))
+        self.assertFalse({"circular_links", "dependency_cycles", "circle_kept"} & set(report))
+
+    def test_a_circle_that_nobody_can_open_here_is_restored(self):
+        keys = self.tasks("ab", "ba", "cd", "dc", a=dict(project="closed"), b=dict(project="closed"))
+        with patch.object(portability.organize, "left_out", return_value={"closed"}), patch.object(portability, "BATCH_NOTES", 1):
+            report = self.bring()
+        self.assertEqual(self.edges(), {("a", "b"), ("b", "a")})
+        self.assertEqual(report["circle_kept"], portability.CIRCLE_KEPT)
+        # The other circle has links to choose from, so it waits for the person.
+        self.assertEqual(set(report["dependency_cycles"]), {keys["c"], keys["d"]})
+        self.assertNotIn(keys["a"], json.dumps(report["circular_links"]))
+
     def test_a_choice_ends_with_a_rollback(self):
         keys = self.tasks("ab", "ba")
         first, other = f"{keys['a']}:{keys['b']}", f"{keys['b']}:{keys['a']}"
@@ -987,6 +1003,7 @@ class CommandLineTest(PortabilityTest):
         keys = CircleTest.tasks(self, "ab", "ba")
         code, out, _ = self.run_cli("import", str(self.file), "--apply", "--json")
         self.assertEqual((code, len(json.loads(out)["circular_links"]), store.load().entries), (3, 2, {}))
+        self.assertIn("--leave-out ID:TARGET", json.loads(out)["how_to_import_the_circle"])
         code, _, _ = self.run_cli("import", str(self.file), "--leave-out", f"{keys['a']}:{keys['b']}", "--apply")
         self.assertEqual((code, len(store.load().entries)), (0, 2))
         code, _, err = self.run_cli("import", str(self.file), "--leave-out", "a")
