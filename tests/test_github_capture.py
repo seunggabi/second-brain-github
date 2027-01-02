@@ -169,6 +169,9 @@ class CaptureTest(RepositoryTest):
             self.assertEqual(self.requests, [])
         with self.assertRaisesRegex(ValueError, "at most 500"):
             self.copied(comments="1-300,301-501")
+        with self.assertRaisesRegex(ValueError, "on 7 pages of 100. One run reads at most 6"):
+            self.copied(comments="1,101,201,301,401,501,601")
+        self.assertEqual(len(self.requests), 1)
         with self.assertRaisesRegex(ValueError, "has 1000 comments"):
             self.copied(comments="1001-1002")
         self.replies = ["x" * 3000] * 100

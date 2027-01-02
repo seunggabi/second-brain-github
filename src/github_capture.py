@@ -9,8 +9,8 @@ import store
 import sync
 
 LIMIT = 100
-# Comments in one note, and so at most a handful of pages in one run.
-MOST = 500
+# Comments in one note, and pages read in one run. 500 comments in a row can lie on six pages.
+MOST, PAGES = 500, 6
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
 # The lines that end a copy. The user may quote other threads below it.
@@ -63,7 +63,10 @@ def fetch(repo, number, comments, pairs=()):
             # shortcut: a comment deleted between two pages moves the later ones up by one; compare IDs if that happens.
             chosen = numbers(pairs, total) if pairs else None
             path = f"repos/{repo}/issues/{number}/comments?per_page={LIMIT}"
-            for page in sorted({(n - 1) // LIMIT + 1 for n in chosen}) if pairs else (1,):
+            pages = sorted({(n - 1) // LIMIT + 1 for n in chosen}) if pairs else [1]
+            if len(pages) > PAGES:
+                raise ValueError(f"These comments are on {len(pages)} pages of {LIMIT}. One run reads at most {PAGES}.")
+            for page in pages:
                 rows = store.api(path if page == 1 else f"{path}&page={page}")
                 replies.update(enumerate(rows, (page - 1) * LIMIT + 1))
             if pairs:

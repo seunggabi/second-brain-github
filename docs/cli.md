@@ -779,7 +779,7 @@ Save a thread that you choose as one note, with its address and the date of the 
 
 `--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body.
 
-`comments` copies the first 100. For a longer thread, choose by number with `--comments`, at most 500 in one note. Only the pages that hold your choice are read, and the preview shows them:
+`comments` copies the first 100. For a longer thread, choose by number with `--comments`, at most 500 in one note. Only the pages that hold your choice are read, at most 6 pages of 100, and the preview shows the comments:
 
 ```sh
 .venv/bin/python src/cli.py github_capture OWNER/NAME 123 --comments 101-180
@@ -858,14 +858,14 @@ Firefox does not run the kind of background script that Chrome asks for (`servic
 python3 scripts/build_firefox.py
 ```
 
-It writes the folder `dist/firefox` and the file `dist/firefox.zip` (Firefox 140 or newer). To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist/firefox/manifest.json`. It stays until you remove it or restart Firefox. The port is in its preferences at `about:addons`. If you take away its access to `127.0.0.1` there, it cannot hand over the text.
+It writes the folder `dist/firefox` and the file `dist/firefox.zip` (Firefox 140 or newer). To try it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `dist/firefox/manifest.json`. It stays until you remove it or restart Firefox. The port is in its preferences at `about:addons`. Firefox lets you grant and take away access to `127.0.0.1` there; without it the extension cannot hand over the text and says that the dashboard was not found.
 
 - Use it as in Chrome: button, menu or Alt+Shift+S, then **Save this note** on the small page.
 - Release and Beta versions of Firefox keep an extension only when Mozilla signed it. Signing needs an account of the owner at addons.mozilla.org and an upload of the zip. Nothing was uploaded.
 - The manifest declares that website content and browsing activity leave the extension: the title, the address and the selected text go to the dashboard on your computer and nowhere else. Check this answer against Mozilla's rules before you sign.
 - **It was not run in Firefox.** Tests check the manifest, that the other files are the same, and the script with a stand-in for the browser: selected text, title only, a page that cannot be read, and a tab that moved.
 
-Mozilla's pages used: [background](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background), [browser_specific_settings](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings), [scripting.executeScript](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript), [data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/), [signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/), [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/).
+Mozilla's pages used: [background](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background), [browser_specific_settings](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings), [scripting.executeScript](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript), [data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/), [signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/), [temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/), [host_permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/host_permissions), [Chrome incompatibilities](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Chrome_incompatibilities).
 
 ## Notes from a phone
 
