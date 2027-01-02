@@ -3581,7 +3581,11 @@ async function view(id, from = document.activeElement) {
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
     if (stale()) return
-    if (again && dirty()) return say(sentence(error))
+    if (again && dirty()) {
+      // Beside what is typed, because the notice can hold the Undo of what was just saved. The next drawing takes it away.
+      $('sheet').querySelector('[data-unread]')?.remove()
+      return void (changed().closest('form') || $('sheet')).append(el('p', {className:'error', role:'alert', data:{unread:''}}, sentence(error)))
+    }
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
         button('Close', close)))
@@ -3591,7 +3595,7 @@ async function view(id, from = document.activeElement) {
 
 // Browsers normalize line breaks in a field, so stored ones would look like typing.
 const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'textarea' ? '\n' : '')
-const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
+const changed = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].find(f => !same(f)), dirty = () => !!changed()
 const saving = () => $('sheet').querySelector('form[aria-busy]')
 /* True when the note on screen may be left. A running save holds it, because it could still fail. */
 const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || discard()

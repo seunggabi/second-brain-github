@@ -5192,6 +5192,29 @@ def part_late(page):
     assert [n["text"] for n in notes()] == [shown + "\n- The last part"], notes()
 
 
+def unread_window(page):
+    """When a note cannot be read again after a save, the error stands beside what is typed, and the notice keeps its Undo."""
+    toast, error = page.locator("#toast"), page.locator("#sheet [data-unread]")
+    open_note(page, "Morning walks")
+    held, arrive = hold_back(page, "detail")
+    for text in ("first", "second"):
+        page.fill(UPDATE, text)
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Added.")
+        page.fill(UPDATE, "typed meanwhile")
+        happens(page, lambda: held)
+        held.pop().abort()
+        expect(error).to_have_count(1)
+        expect(error).to_contain_text("The dashboard is not running.")
+        expect(toast).to_contain_text("Added.")
+        expect(toast.get_by_role("button", name="Undo")).to_be_visible()
+        expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
+    page.unroute("**/api")
+    page.evaluate("void view(open.note.id)")
+    expect(error).to_have_count(0)
+    expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -7841,7 +7864,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
