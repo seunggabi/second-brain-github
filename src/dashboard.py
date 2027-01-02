@@ -39,6 +39,7 @@ import overview
 import phone
 import portability
 import proposals
+import push
 import search_text
 import store
 import tasks
@@ -115,14 +116,18 @@ def asked(header):
     return best
 
 
+# /clip is the small page that the bookmark opens, and /push.js shows the push messages.
+BESIDE = {"/clip": "clip.html", "/push.js": "push_worker.js"}
+
+
 async def index(request):
-    # /clip is the small page that the bookmark opens.
-    page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
+    name = BESIDE.get(request.url.path, PAGE.name)
+    page = PAGE.with_name(name).read_text("utf-8")
     # A chosen language stays. Without one the browser says which to use.
     chosen = request.cookies.get("brain_lang")
     page = translated(page, chosen if chosen in ("en", *LANGUAGES) else asked(request.headers.get("accept-language", "")))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
-    return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
+    return HTMLResponse(page.replace("__NONCE__", request.state.nonce), media_type="text/javascript" if name.endswith(".js") else None)
 
 
 def known(value, allowed):
@@ -854,6 +859,8 @@ ACTIONS = dict(
     dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
+    push=lambda d: push.page(d["endpoint"]), push_key=lambda d: push.key(), push_test=lambda d: push.test(d["endpoint"]),
+    push_on=lambda d: push.on(d["subscription"], d["key"]), push_off=lambda d: push.off(d["endpoint"], d.get("everywhere") is True),
 )
 
 
@@ -935,7 +942,7 @@ def failure(error):
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/push.js", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):
@@ -948,6 +955,8 @@ async def protect(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+        # Without this line script-src refuses every worker. It allows one file, by its whole address.
+        f"worker-src http://{ADDRESS}/push.js; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"
     )
     return response

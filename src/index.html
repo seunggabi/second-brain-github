@@ -443,6 +443,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
 <p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
+<section aria-labelledby="push-title"><h2 id="push-title">Reminders in this browser</h2>
+<p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. It says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -2746,6 +2748,67 @@ function whatsNew() {
     button('Close', () => { box.replaceChildren(); heading().focus() })))
 }
 
+// ---- reminders in this browser ----
+const WORKER = window.trustedTypes ? trustedTypes.createPolicy('push', {createScriptURL:() => '/push.js'}).createScriptURL('') : '/push.js'
+const subscription = async () => (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription()
+async function pushOn() {
+  // Asked first, while the click still counts.
+  if (await Notification.requestPermission() !== 'granted') throw {error:'This browser does not allow notifications here, so nothing was turned on. Its settings for this site can change that.'}
+  const {key} = await request('push_key')
+  let made
+  try {
+    const worker = await navigator.serviceWorker.register(WORKER, {updateViaCache:'none'})
+    await navigator.serviceWorker.ready
+    // One that was made with an earlier key cannot be used again.
+    await (await worker.pushManager.getSubscription())?.unsubscribe()
+    made = await worker.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key})
+  } catch {
+    // No key stays behind when nothing uses it.
+    await request('push_off', {endpoint:''})
+    throw {error:'The push service of this browser did not answer, so nothing was turned on.'}
+  }
+  try { await request('push_on', {subscription:made.toJSON(), key}) } catch (error) {
+    await made.unsubscribe().catch(() => {})
+    throw error
+  }
+}
+async function pushOff(everywhere) {
+  const made = await subscription()
+  await request('push_off', {endpoint:made?.endpoint || '', everywhere})
+  // Nothing is sent any more, so what the browser does now cannot fail the change.
+  await made?.unsubscribe().catch(() => {})
+  await (await navigator.serviceWorker.getRegistration('/'))?.unregister().catch(() => {})
+}
+async function pushes() {
+  const box = $('push-settings'), turn = box.turn = (box.turn || 0) + 1
+  if (!navigator.serviceWorker || !window.PushManager || !window.Notification) return box.replaceChildren(el('p', {}, 'This browser cannot get push messages here.'))
+  let found, made
+  try {
+    made = await subscription()
+    found = await request('push', {endpoint:made?.endpoint || ''})
+  } catch (error) { return box.turn === turn && unreadable(box, error, pushes) }
+  if (box.turn !== turn) return
+  const change = (run, message) => async event => {
+    const pressed = event.target, all = box.querySelectorAll('button')
+    all.forEach(b => { b.disabled = true })
+    try {
+      await run()
+      say(message)
+    } catch (error) { say(sentence(error)) }
+    await pushes()
+    back(box, pressed)
+  }
+  box.replaceChildren(...[el('p', {}, found.on ? 'On in this browser.' : 'Off in this browser.'),
+    found.others > 0 && el('p', {}, `On in other browsers: ${found.others}`),
+    found.failed && el('p', {}, 'No push service took the last message, so your system showed the notification.'),
+    el('div', {className:'row'}, found.on ? [button('Send a test', change(() => request('push_test', {endpoint:made.endpoint}), 'The push service took the test. The message should show in a moment.')),
+      button('Turn off in this browser', change(() => pushOff(false), 'Off. Your system shows the notifications again, unless another browser is on.'))]
+      : button('Turn on in this browser', change(pushOn, 'On. The next reminder comes as a message of this browser.')),
+    found.others > 0 && button('Turn off everywhere', change(() => pushOff(true), 'Off in every browser. Your system shows the notifications again.')))].filter(Boolean))
+}
+// A click on a message brings this page to the front.
+navigator.serviceWorker?.addEventListener('message', ({data}) => { if (data === 'today') location.hash = '#today' })
+
 // ---- all settings ----
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
@@ -4356,6 +4419,7 @@ function route() {
   form.classList.toggle('folded', name !== 'library' && !$('capture-error').textContent && !begun())
   overview()
   capsule()
+  if (name === 'settings') pushes()
   // The first load asks for these itself. What it could not read is asked for again.
   if (turn && name === 'settings') {
     if (!$('all-settings').querySelector('form')) preferred()
