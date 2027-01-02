@@ -323,6 +323,7 @@ def compose(project, snapshot, budget=None, sent=None):
     why: the reason when there is no text. entries: how many the text holds. skipped: how many more did not fit into it.
     """
     import brain
+    import organize
 
     on, nothing = brain.today(), dict(text="", entries=0, skipped=0)
     rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)
@@ -333,8 +334,10 @@ def compose(project, snapshot, budget=None, sent=None):
     # A note that is also in a project that is left out must not come along.
     if excluded.leaves_out(names=excluded.other_names(project, brain.about_projects(snapshot))):
         return dict(nothing, why=LEFT_OUT)
-    hidden = excluded.hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - {project})
-    rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
+    # Also the projects of what a digest was written from: one of them can have been left out since it was confirmed.
+    quoted = [snapshot.entries[k] for r in rows if digest.is_digest(r) for k in digest.drawn_from(r) if k in snapshot.entries]
+    hidden = excluded.hidden_projects(snapshot, {p for r in [*rows, *quoted] for p in brain.projects_of(r)} - {project})
+    rows = [r for r in rows if not hidden & set(brain.projects_of(r)) and not organize.quotes_hidden(snapshot, r, hidden)]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {brain.tasks.said(r)}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"{'event' if brain.is_event(r) else 'due'} {brain.tasks.said(r)}", r, 300) for r in plan["upcoming"][:10]]

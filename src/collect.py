@@ -187,7 +187,7 @@ def lessons(among=(), dismiss=""):
             draft = re.sub(re.escape(name), "[project]", draft, flags=re.IGNORECASE)
         found.append(dict(key=mark, may_contradict=any(differ(a, b) for a, b in combinations(texts, 2)), draft=draft,
                           examples=[dict(about(r), project=own[r["id"]][1], text=text, numbers=NUMBERS.findall(text),
-                                         tags=sorted(t for t in r["tags"] if not digest.queue_tag(t))) for r, text in zip(group, texts)]))
+                                         tags=sorted(t for t in r["tags"] if not digest.queue_tag(t) and not t.startswith(brain.MEMBER))) for r, text in zip(group, texts)]))
     return dict(projects=names, suggestions=found,
                 next=["Edit a draft yourself, check it for names, and save it where you choose: cli.py save_memory \"TEXT\" --project NAME.",
                       "Not useful: cli.py report lessons --dismiss KEY."])
@@ -290,13 +290,30 @@ def compact(project, days=30, apply=False, seen=""):
         if len((text + part).replace("<", "&lt;")) <= SHORT and len(chosen) < digest.MAX_SOURCES:
             text, chosen = text + part, [*chosen, row]
             before.append(dict(about(row), text=full))
-    saved = sum(hook.estimate(line(b["text"])) for b in before) - hook.estimate(line(text))
+    # Sizes only: these notes were not sent, so nothing says that a session saves the difference.
+    sizes = dict(originals=sum(hook.estimate(line(b["text"])) for b in before), summary=hook.estimate(line(text)))
     report = dict(project=name, usage=f"not returned to an AI client on this computer in the last {days} days",
-                  before=before, tokens_saved_estimate=saved,
+                  before=before, size_in_tokens_estimate=sizes,
                   limits="Other computers and answers lost while two programs wrote are not in this record.")
-    if len(chosen) < FEWEST or saved <= 0:
+    if len(chosen) < FEWEST or sizes["summary"] >= sizes["originals"]:
         return dict(report, applied=False, next=f"Nothing to suggest: fewer than {FEWEST} such notes, or a summary would not be shorter.")
     return propose(name, chosen, text, apply, seen, report)
+
+
+def reviewed(row):
+    """Tell whether the text and the sources are still the ones that the person confirmed, as handoff.reviewed does."""
+    in_use = lambda r: r["status"] in ("active", "canonical") and not r.get("deleted_at")
+    if digest.is_proposal(row) or not in_use(row):
+        return False
+    for entry in reversed(row["history"]):
+        before = entry["before"]
+        if before["status"] == "draft" and not before.get("deleted_at"):
+            return (entry["action"] == "status" and all(before.get(k) == row.get(k) for k in ("text", "source", "project"))
+                    and digest.drawn_from(before) == digest.drawn_from(row))
+        # Taken out of use since then, which ended the confirmation, whoever brought it back.
+        if not in_use(before):
+            return False
+    return False
 
 
 def substitute(notes, rows):
@@ -306,8 +323,6 @@ def substitute(notes, rows):
     """
     allowed = {r["id"] for r in rows}
     compact_ones = [r for r in notes if digest.is_digest(r) and r["text"].startswith(HEAD)]
-    # Only the very words that the person confirmed. A later edit, which an AI client can make, ends it.
-    said_yes = lambda r: [h["before"]["text"] for h in r["history"] if h["action"] == "status" and h["before"]["status"] == "draft"][-1:]
-    stands = [r for r in compact_ones if said_yes(r) == [r["text"]] and allowed.issuperset(digest.drawn_from(r))]
+    stands = [r for r in compact_ones if reviewed(r) and allowed.issuperset(digest.drawn_from(r))]
     covered = {k for r in stands for k in digest.drawn_from(r)}
     return stands + [r for r in notes if r not in compact_ones and (r["id"] not in covered or "standing" in r["tags"])]

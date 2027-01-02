@@ -13,6 +13,8 @@ import cli
 import collect
 import excluded
 import hook
+import organize
+import overview
 import returned
 import store
 from tests.test_brain import RepositoryTest
@@ -100,6 +102,27 @@ class LessonsTest(Case):
         self.assertEqual(self.report("lessons", "--among", "alpha", "--among", "gamma")["suggestions"], [])
 
 
+class LeftOutSourceTest(Case):
+    def test_a_confirmed_digest_goes_once_a_source_is_left_out(self):
+        one = self.note("PLANTsecretive answer", "p", "in-project:hush")
+        today = date.today()
+        saved = brain.save_digest("p", "PLANTsecretive summary", "1970-01-01", (today + timedelta(days=1)).isoformat(),
+                                  [brain.Source(id=one, revision=brain.get(one)["revision"])])["id"]
+        brain.set_status(saved, "active")
+        self.assertIn("PLANTsecretive summary", hook.compose("p", store.load())["text"])
+        with self.leave_out("hush"):
+            self.assertNotIn("PLANTsecretive", hook.compose("p", store.load())["text"])
+            self.assertNotIn(saved, organize.permitted(store.load()))
+            self.assertFalse(overview.may_show(store.load())(store.load().entries[saved]))
+
+    def test_lessons_show_no_tag_of_another_project(self):
+        self.note("Always pin the image digest", "alpha", "in-project:hush")
+        self.note("Always pin the image digest now", "beta")
+        found = self.report("lessons", "--among", "alpha", "--among", "beta")
+        self.assertTrue(found["suggestions"])
+        self.assertNotIn("hush", json.dumps(found))
+
+
 class FaqTest(Case):
     def setUp(self):
         super().setUp()
@@ -156,7 +179,8 @@ class CompactTest(Case):
             returned.add("mcp", "claude", [[self.ids[3], 1, 5]])
             found = self.report("compact", "--project", "PLANTproject")
             self.assertEqual([b["id"] for b in found["before"]], self.ids[:3])
-            self.assertGreater(found["tokens_saved_estimate"], 0)
+            sizes = found["size_in_tokens_estimate"]
+            self.assertLess(sizes["summary"], sizes["originals"])
             saved = self.report("compact", "--project", "PLANTproject", "--apply", "--seen", found["seen"])
         sent = lambda: hook.compose("PLANTproject", store.load())["text"]
         self.assertIn("alpha detail", sent())
@@ -173,6 +197,25 @@ class CompactTest(Case):
         self.assertIn("bravo detail", sent())
         brain.set_status(saved["id"], "deprecated")
         self.assertNotIn(collect.HEAD, sent())
+
+    def test_an_ai_client_cannot_bring_back_a_withdrawn_summary(self):
+        returned.switch("on", 90)
+        with self.later(40):
+            returned.add("mcp", "claude", [])
+            found = self.report("compact", "--project", "PLANTproject")
+            saved = self.report("compact", "--project", "PLANTproject", "--apply", "--seen", found["seen"])
+        sent = lambda: hook.compose("PLANTproject", store.load())["text"]
+        brain.set_status(saved["id"], "active")
+        brain.set_status(saved["id"], "deprecated")
+        token = store.WRITER.set(store.CLIENT)
+        try:
+            brain.set_status(saved["id"], "active")
+        finally:
+            store.WRITER.reset(token)
+        self.assertIn("alpha detail", sent())
+        brain.set_status(saved["id"], "draft")
+        brain.set_status(saved["id"], "active")
+        self.assertNotIn("alpha detail", sent())
 
 
 if __name__ == "__main__":

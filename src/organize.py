@@ -206,10 +206,17 @@ def excluded(names, snapshot=None):
                          "projects to leave out. Fix the file first.") from None
 
 
+def quotes_hidden(snapshot, row, hidden):
+    """Tell whether a digest was written from a note of one of these projects, which its text can repeat."""
+    return digests.is_digest(row) and any(k in snapshot.entries and hidden & set(brain.projects_of(snapshot.entries[k]))
+                                          for k in digests.drawn_from(row))
+
+
 def permitted(snapshot):
     """Return the notes that a bulk change may show."""
     hidden = left_out(snapshot)
-    return {r["id"]: r for r in brain.live(snapshot) if not hidden & set(brain.projects_of(r))}
+    return {r["id"]: r for r in brain.live(snapshot)
+            if not hidden & set(brain.projects_of(r)) and not quotes_hidden(snapshot, r, hidden)}
 
 
 def dependents(snapshot, keys):
