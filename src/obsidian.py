@@ -358,7 +358,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, known_notes, unchanged, changed, queued, waiting, twins = [], {}, {}, {}, [], [], {}, set(), []
+    notes, names, links, known_notes, unchanged, changed, queued, waiting, twins, paths = [], {}, {}, {}, [], [], {}, set(), [], {}
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
@@ -380,7 +380,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                 note["links"] = [dict(target=note_id(n), type="relates_to") for n in near if n != name and project_of(n) == target]
             # A file that an export wrote names its own note, so it is not imported as another one.
             exported, key, target = note["id"] != key, note["id"], note["project"]
-            links[key], note["links"] = note["links"], []
+            links[key], note["links"], paths[key] = note["links"], [], name
             # refusal() limits the source to 200 characters but only says "too large".
             reason = "path too long" if len(note.get("source", "")) > 200 else portability.refusal(note)
         except UnicodeError:
@@ -465,7 +465,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         try:
             # An existing ID, or the same text in this project, was imported from here or elsewhere.
             result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian",
-                                              keep=lost if notion else ())
+                                              keep=lost if notion else (), there=[k for k in paths if k in entries])
         except Exception as error:
             # An unconfirmed write may still arrive, so its rollback file has to stay.
             if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
@@ -502,6 +502,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         report["deleted_before"] = [*map(listed, deleted)]
     if result.get("dependency_cycles"):
         report["dependency_cycles"] = [listed(names[key]) for key in result["dependency_cycles"]]
+    if result.get("remapped_links"):
+        # The note of the other device has no file here, so the report names only the file that should be there.
+        report["links_left_out"] = [dict(path=listed(paths[r["id"]]), to=listed(paths[r["target"]]) if r["target"] in paths else digest.NOT_SHOWN) for r in result["remapped_links"]]
     if result.get("held"):
         report["held"] = [listed(names[key]) for key in result["held"]]
     if undo and result["imported"]:

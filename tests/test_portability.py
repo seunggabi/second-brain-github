@@ -663,6 +663,120 @@ class RollbackTest(PortabilityTest):
         self.assertEqual(self.undo()["removed"], 2)
         self.assertEqual(self.live(), set())
 
+    def stopped(self, apply=None, between=None):
+        """Import one note for each commit, and lose the connection after the first. between: what another device does then."""
+        real, calls = store.mutate, []
+
+        def mutate(change, message, **way):
+            calls.append(message)
+            if len(calls) == 2:
+                raise RuntimeError("Connection lost.")
+            return real(change, message, **way)
+        with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate), self.assertRaisesRegex(RuntimeError, "again to finish"):
+            (apply or self.load)()
+        if between:
+            store.mutate(lambda _: (None, {between["id"]: between}))
+
+    def pair(self, **extra):
+        """A file with two notes, of which the first points to the second, and a target repository."""
+        first, last = (dict(store.new_entry(t, "p"), id=i * 32, **extra) for t, i in (("first", "1"), ("last", "2")))
+        first["links"] = [dict(target="2" * 32, type="follows")]
+        self.write(dict(format=portability.KIND, version=portability.VERSION, notes=[first, last]))
+        self.use(FakeGitHub(), "target")
+        return first, last, dict(store.new_entry("theirs", "p"), id="2" * 32)
+
+    def links(self, key="1" * 32):
+        rows = store.load().entries
+        return [rows[e["target"]]["text"] if e["target"] in rows else None for e in rows[key]["links"]]
+
+    def test_an_id_taken_after_a_stop_never_gets_a_link(self):
+        for resumes in (1, 3):
+            with self.subTest(resumes=resumes):
+                first, last, other = self.pair()
+                self.stopped(between=other)
+                # Also if the import is never finished.
+                self.assertEqual(self.links(), [])
+                self.assertIn(portability.WAITING, self.github.files)
+                preview = self.load(apply=False)
+                copy = preview["conflicting"][0]["new_id"]
+                self.assertEqual(preview["remapped_links"], [dict(id=first["id"], target=last["id"], new_target=copy)])
+                for _ in range(resumes):
+                    with patch.object(portability, "BATCH_NOTES", 1):
+                        self.load()
+                found = store.load().entries
+                self.assertEqual((self.links(), len(found), found[last["id"]]), (["last"], 3, other))
+                self.assertNotIn(portability.WAITING, self.github.files)
+                commits = self.github.commits
+                self.assertNotIn("remapped_links", self.load())
+                self.assertEqual(self.github.commits, commits)
+                self.assertEqual((self.undo()["removed"], self.live()), (2, {last["id"]}))
+
+    def test_a_link_waits_through_a_second_stop_and_a_rollback(self):
+        first, last, other = self.pair()
+        self.stopped(between=other)
+        self.stopped()
+        self.assertEqual(self.links(), [])
+        self.load()
+        self.assertEqual(self.links(), ["last"])
+        first, last, other = self.pair()
+        self.stopped(between=other)
+        self.assertEqual((self.undo()["removed"], self.live()), (1, {last["id"]}))
+        self.load()
+        self.load()
+        live = {k: [store.load().entries[e["target"]]["text"] for e in store.load().entries[k]["links"]] for k in self.live()}
+        self.assertEqual(sorted(live.values()), [[], [], ["last"]])
+        self.assertEqual(live[last["id"]], [])
+
+    def test_a_digest_never_comes_before_its_sources(self):
+        first, last, _ = self.pair()
+        first["links"][0]["type"] = "drawn_from"
+        self.write(dict(format=portability.KIND, version=portability.VERSION, notes=[first, last]))
+        self.stopped()
+        self.assertEqual(list(store.load().entries), [last["id"]])
+        self.load()
+        self.assertEqual(self.links(), ["last"])
+
+    def test_a_damaged_list_of_waiting_links_stops_the_import(self):
+        self.pair()
+        self.stopped()
+        for text in ("[]", "{", '{"a": {}}', '{"a": {"record": "x", "revision": 1, "links": [{"target": "x", "type": "follows"}]}}'):
+            self.github.files[portability.WAITING] = text
+            self.github.commits += 1
+            with self.subTest(text), self.assertRaisesRegex(ValueError, "waiting links"):
+                self.load()
+        self.assertEqual(len(self.live()), 1)
+
+    def test_an_edit_during_the_stop_stays(self):
+        first, last, other = self.pair()
+        self.stopped(between=other)
+        brain.append(first["id"], "my words")
+        # My own link to the note of the other device is no link of the import.
+        brain.link(first["id"], last["id"], "relates_to")
+        self.load()
+        row = store.load().entries[first["id"]]
+        self.assertIn("my words", row["text"])
+        self.assertEqual({(e["type"], store.load().entries[e["target"]]["text"]) for e in row["links"]}, {("follows", "last"), ("relates_to", "theirs")})
+        self.assertNotIn(first["id"], [r["id"] for r in self.undo(apply=False)["remove"]])
+
+    def test_a_link_that_an_older_version_left_is_repaired(self):
+        for edited in (False, True):
+            with self.subTest(edited=edited):
+                first, last, other = self.pair()
+                receipt = portability.receipt_path(portability.read(self.file)[0])
+                store.mutate(lambda _: (None, {first["id"]: first}, {receipt: portability.new_record(None, {first["id"]: portability.fingerprint(first)})}))
+                store.mutate(lambda _: (None, {last["id"]: other}))
+                if edited:
+                    brain.append(first["id"], "my words")
+                self.assertEqual(len(self.load(apply=False)["remapped_links"]), 1)
+                self.load()
+                self.assertEqual(self.links(), ["last"])
+                self.assertNotIn(portability.WAITING, self.github.files)
+                # What I link myself after that stays.
+                brain.unlink(first["id"], portability.states(store.load().entries[first["id"]])[0]["links"][0]["target"])
+                brain.link(first["id"], last["id"], "follows")
+                self.load()
+                self.assertEqual(self.links(), ["theirs"])
+
     def test_copies_and_refused_links(self):
         a, b, c = self.seed()
         document = self.export()

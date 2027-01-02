@@ -268,6 +268,77 @@ def matches(row, note, originals, lost):
     return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
 
 
+# ---- links that wait ----
+
+# Another device can take the ID of a note that a stopped import did not bring yet. So a link is written only when its note is
+# there. Until then it stands here: {ID of the stored note: dict(record, revision, links=[dict(target, type, expected, at)])}.
+# target: the ID in the file. expected: see origin. at: {revision: place} of the states of the note that get the link.
+WAITING = "imports/waiting.json"
+
+
+def origin(note):
+    """Return a checksum of what stays the same in a note through every edit, so that another note under its ID is told apart."""
+    source = note.get("source") or ""
+    # The same file or page can be read again with another date.
+    known = source if source.startswith(("obsidian/", "notion/")) else note["created_at"]
+    return hashlib.sha256(known.encode()).hexdigest()
+
+
+def same_note(row, note):
+    return origin(note) in map(origin, states(row))
+
+
+def read_waiting(snapshot):
+    text = read_file(snapshot, WAITING)
+    try:
+        found = json.loads(text or "{}")
+        for item in found.values():
+            if not (is_text(item["record"]) and type(item["revision"]) is int and all(
+                    is_links([dict(target=e["target"], type=e["type"])]) and is_text(e["expected"])
+                    and all(type(n) is int for n in e["at"].values()) for e in item["links"])):
+                raise ValueError
+        return found
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise ValueError(f"The list of waiting links {WAITING} is broken. Repair or delete it in the repository, then "
+                         "try again. Without it, a few links of an import that stopped stay missing.") from None
+
+
+def without_links(row, later, only=None):
+    """Take the links to notes that come later out of a note. Return the note and these links.
+
+    later: {ID: (ID in the file, origin)}. only: the links to take, as (target, type), instead of all to these notes.
+    """
+    found, goes = {}, lambda e: e["target"] in later and (only is None or (e["target"], e["type"]) in only)
+    for state in states(row):
+        for place, e in enumerate(state["links"]):
+            if goes(e):
+                key, expected = later[e["target"]]
+                found.setdefault((key, e["type"]), dict(target=key, type=e["type"], expected=expected, at={}))["at"][str(state["revision"])] = place
+    cut = lambda state: dict(state, links=[e for e in state["links"] if not goes(e)])
+    return dict(cut(row), history=[dict(h, before=cut(h["before"])) for h in row["history"]]) if found else row, [*found.values()]
+
+
+def with_links(row, item, targets):
+    """Put the links that waited into the states that the file gave them, and into those that somebody made from the last one."""
+    def fix(state):
+        links, have = [*state["links"]], {(e["target"], e["type"]) for e in state["links"]}
+        at = str(min(state["revision"], item["revision"]))
+        for place, target, kind in sorted((e["at"][at], targets[e["target"]], e["type"]) for e in item["links"] if at in e["at"] and targets[e["target"]]):
+            if (target, kind) not in have:
+                links.insert(place, dict(target=target, type=kind))
+        return dict(state, links=links)
+    return dict(fix(row), history=[dict(h, before=fix(h["before"])) for h in row["history"]])
+
+
+def strayed(row, note, foreign):
+    """Return the links to foreign notes that an import by an older version wrote and that nobody changed since, as (target, type)."""
+    later = [s for s in states(row) if s["revision"] >= note["revision"]]
+    if all(s["revision"] != note["revision"] for s in later):
+        return set()
+    return {(e["target"], e["type"]) for e in note["links"] if e["target"] in foreign}.intersection(
+        *({(e["target"], e["type"]) for e in s["links"]} for s in later))
+
+
 def fingerprint(note):
     return hashlib.sha256(canonical([note])).hexdigest()
 
@@ -286,31 +357,38 @@ def read_receipt(snapshot, path):
 RUNS_KEPT = 20
 
 
-def read_record(snapshot, path):
-    """Return dict(added={id: fingerprint}, runs=[dict(run=its key, ids=what only this import added)]), or None if there is no record."""
+def read_file(snapshot, path):
     tree = store.api(f"repos/{snapshot.repo}/git/trees/{snapshot.head}?recursive=1")
     if tree.get("truncated"):
         raise ValueError("The repository has too many files. Nothing was changed.")
     for file in tree["tree"]:
         if file["path"] == path:
-            sha = file["sha"]
-            text = store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha]
-            try:
-                record = json.loads(text)
-                if not isinstance(record["added"], dict):
-                    raise ValueError
-            except (ValueError, KeyError, TypeError, RecursionError):
-                raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
-                                 "try again. Without it, that import cannot be rolled back.") from None
-            # Older versions write the record again without the runs. Then nobody can tell which import added what.
-            runs = record.get("runs")
-            whole = isinstance(runs, list) and all(isinstance(r, dict) and isinstance(r.get("run"), str) and isinstance(r.get("ids"), list)
-                                                   and all(isinstance(i, str) for i in r["ids"]) for r in runs)
-            return dict(added=record["added"], runs=runs if whole else [])
+            return store.fetch_blobs(snapshot.repo, {file["sha"]: file.get("size", 0)})[file["sha"]]
 
 
-def new_record(record, added, gone=(), run=""):
-    """Return a record as a file, with these notes added by this run, and without those that are gone."""
+def read_record(snapshot, path):
+    """Return dict(added={id: fingerprint}, runs=[dict(run=its key, ids=what only this import added)]), or None if there is no record."""
+    if (text := read_file(snapshot, path)) is None:
+        return None
+    try:
+        record = json.loads(text)
+        if not isinstance(record["added"], dict):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
+                         "try again. Without it, that import cannot be rolled back.") from None
+    # Older versions write the record again without the runs. Then nobody can tell which import added what.
+    runs = record.get("runs")
+    whole = isinstance(runs, list) and all(isinstance(r, dict) and isinstance(r.get("run"), str) and isinstance(r.get("ids"), list)
+                                           and all(isinstance(i, str) for i in r["ids"]) for r in runs)
+    return dict(added=record["added"], runs=runs if whole else [])
+
+
+def new_record(record, added, gone=(), run="", marks=None):
+    """Return a record as a file, with these notes added by this run, and without those that are gone.
+
+    marks: fingerprints of notes that an import added before and that have their links now.
+    """
     kept = record or dict(added={}, runs=[])
     # A note that was deleted for good can come again, and then belongs only to the import that brought it last.
     runs = [dict(r, ids=[i for i in r["ids"] if i not in added and i not in gone]) for r in kept["runs"]]
@@ -319,7 +397,7 @@ def new_record(record, added, gone=(), run=""):
         own["ids"] += added
         runs = [*(r for r in runs if r is not own), own]
     runs = [r for r in runs if r["ids"]][-RUNS_KEPT:]
-    return store.dump(dict(added={k: v for k, v in {**kept["added"], **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {})))
+    return store.dump(dict(added={k: v for k, v in {**kept["added"], **(marks or {}), **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {})))
 
 
 def first_batch(rows, most=None):
@@ -337,13 +415,14 @@ def start_of(note, snapshot):
     return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=()):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=(), there=()):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     keep: IDs of notes deleted for good. A link to one stays, as it does after a purge.
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
     Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
     it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
+    there: IDs of notes of the same folder that were imported before. Their waiting links are finished too.
     run: a key under which the record names what this import adds, so that rollback_import can take back only that.
     """
     notes, refusals = read(path)
@@ -354,7 +433,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     originals = {copy: key for key, copy in copies.items()}
     # Such a note may have been deleted for good before the export.
     missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
-    written, receipt, given = {}, receipt_path(notes), sources.rules()
+    written, receipt, given, remapped = {}, receipt_path(notes), sources.rules(), {}
+    linked = bool(there) or any(s["links"] for n in notes.values() for s in states(n))
 
     def screened(note, targets, key, snapshot):
         """Return a note as it is written, so that the preview says which ones will wait."""
@@ -369,6 +449,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         lost = dict.fromkeys([*refusals, *missing])
         targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries and k not in keep}, **{k: r["id"] for k, r in written.items()}}, []
+        waiting = read_waiting(snapshot) if linked else {}
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
@@ -378,8 +459,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             if key in written:
                 continue
             row, item = snapshot.entries.get(key), dict(id=key, project=note["project"], text=start_of(note, known))
-            if row and (matches(row, note, originals, lost) or matches(
-                    brain.digests.unheld(row), brain.digests.unheld(note), originals, lost)):
+            gaps = {*lost, *(e["target"] for e in waiting.get(key, dict(links=()))["links"])}
+            if row and (matches(row, note, originals, gaps) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, gaps)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
@@ -401,6 +483,11 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 targets[key] = copies[key] if row else key
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
                 pending.append(key)
+        foreign = {k for k, n in notes.items() if (row := snapshot.entries.get(k)) and not same_note(row, n)} if linked else set()
+        # A note of a folder gets no copy, so a link to it has nowhere to go.
+        targets.update({k: None for k in foreign if targets[k] == k} | {
+            k: None for k, r in written.items() if (row := snapshot.entries.get(r["id"])) and not same_note(row, notes[k])})
+        fixes, waiting = finish(snapshot, waiting, foreign, targets, {targets[k] for k in pending}, found)
         rows = {key: screened(notes[key], targets, targets[key], snapshot) for key in pending}
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
             found["held"] = held
@@ -409,28 +496,76 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         if circles := [k for k, row in rows.items() if brain.tasks.in_cycle(merged, row["id"])]:
             found["dependency_cycles"] = circles
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
-        for key, row in written.items():
-            # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
-            fixed = screened(notes[key], targets, row["id"], snapshot)
-            if fixed != row and snapshot.entries.get(row["id"]) == row:
-                rows[key] = fixed
-        return found, rows
+        return found, rows, fixes, waiting
+
+    def finish(snapshot, waiting, foreign, targets, coming, found):
+        """Return the stored notes that get links now, and what waits after that. Each link is judged by this snapshot."""
+        fixes, after = {}, dict(waiting)
+        for key in (read_record(snapshot, receipt) or dict(added=()))["added"] if foreign else ():
+            row, note = snapshot.entries.get(key), notes.get(originals.get(key, key))
+            if row and note and same_note(row, note) and (bad := strayed(row, note, foreign)):
+                fixes[key], gone = without_links(row, {t: (t, origin(notes[t])) for t, _ in bad}, bad)
+                after[key] = dict(record=receipt, revision=row["revision"], links=[*after.get(key, dict(links=[]))["links"], *gone])
+        mine = {*there, *targets, *copies.values()} - {None}
+        for key in [k for k in after if k in mine]:
+            row, item, goal = fixes.get(key) or snapshot.entries.get(key), after[key], {}
+            if not row:
+                del after[key]
+                continue
+            if not all(sources.allowed(provider, p, given) for p in brain.projects_of(row)):
+                continue
+            for e in item["links"]:
+                target, now = e["target"], snapshot.entries.get(e["target"])
+                if target in notes and origin(notes[target]) == e["expected"]:
+                    goal[target] = targets[target]
+                elif now and e["expected"] in map(origin, states(now)):
+                    goal[target] = target
+                if now and target not in goal or target in goal and goal[target] != target:
+                    found.setdefault("remapped_links", []).append(dict(id=key, target=target, new_target=goal.get(target)))
+            if all(e["target"] in goal and goal[e["target"]] not in coming for e in item["links"]):
+                fixes[key] = with_links(row, item, goal)
+                del after[key]
+        if fixes:
+            found["completed_notes"] = [*fixes]
+        return fixes, after
 
     def write(snapshot):
-        found, rows = plan(snapshot)
-        batch = first_batch(rows)
-        added = {row["id"]: fingerprint(row) for row in batch.values()}
-        record = {receipt: new_record(read_record(snapshot, receipt), added, run=run)} if batch else {}
-        return (found, batch), {row["id"]: row for row in batch.values()}, record
+        found, rows, fixes, waiting = plan(snapshot)
+        keys = {row["id"]: key for key, row in rows.items()}
+        # A digest is hidden by what its sources are now, so it never comes before them.
+        order = sorted(rows.values(), key=lambda r: max((r["created_at"] for s in states(r) for e in s["links"] if e["type"] == "drawn_from"), default=""))
+        batch = first_batch({**fixes, **{row["id"]: row for row in order}})
+        before = read_waiting(snapshot) if linked else {}
+        # A note that did not fit keeps its entry for the next commit.
+        waiting = {**{k: v for k, v in waiting.items() if k not in fixes or k in batch}, **{k: before[k] for k in fixes if k in before and k not in batch}}
+        later = {i: (k, origin(notes[k])) for i, k in keys.items() if i not in batch}
+        for key in batch.keys() & keys.keys():
+            batch[key], links = without_links(batch[key], later)
+            if links:
+                waiting[key] = dict(record=receipt, revision=batch[key]["revision"], links=links)
+        added = {key: fingerprint(row) for key, row in batch.items() if key in keys}
+        files = {}
+        for name in {receipt} if added else set():
+            files[name] = new_record(read_record(snapshot, name), added, run=run)
+        for key in batch.keys() & fixes.keys():
+            name = (before.get(key) or dict(record=receipt))["record"]
+            record = json.loads(files[name]) if name in files else read_record(snapshot, name)
+            # An edited note stays one that a rollback keeps.
+            if record and record["added"].get(key) == fingerprint(snapshot.entries[key]):
+                files[name] = new_record(dict(runs=[], **record) if "runs" not in record else record, {}, marks={key: fingerprint(batch[key])})
+        if batch and waiting != before:
+            files[WAITING] = store.dump(waiting) if waiting else None
+        return (found, {keys[i]: row for i, row in batch.items() if i in keys}, bool(batch)), batch, files
 
     if not apply:
         found = plan(store.load())[0]
     else:
-        found, batch, added = None, True, []
+        found, more, added = None, True, []
         try:
-            while batch:
-                latest, batch = store.mutate(write, "Import memories", writer=store.OTHERS)
+            while more:
+                latest, batch, more = store.mutate(write, "Import memories", writer=store.OTHERS)
                 found = found or latest
+                remapped.update({(r["id"], r["target"]): r for r in latest.get("remapped_links", ())})
                 written.update(batch)
                 if wrote is not None:
                     wrote.update(row["id"] for row in batch.values())
@@ -446,6 +581,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         # Another computer can write between commits. The last plan lists every note that was not written here.
         first = {k: found[k] for k in ("removed_links", "dependency_cycles", "held") if k in found}
         found = dict(latest, new=added, **first)
+    if remapped:
+        found["remapped_links"] = [*remapped.values()]
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),
                 status="done" if apply else "preview, nothing was written. Pass --apply to import")

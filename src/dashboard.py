@@ -905,6 +905,7 @@ def import_file(data):
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
+                remapped_links=len(found.get("remapped_links", [])), completed_notes=len(found.get("completed_notes", [])),
                 added=len(run["wrote"]), run=key)
 
 

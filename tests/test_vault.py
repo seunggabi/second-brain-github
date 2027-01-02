@@ -4,6 +4,7 @@ import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import brain
 import decisions
@@ -109,6 +110,30 @@ class VaultTest(BulkCase):
         path.write_text(original, "utf-8")
         brain.unlink(a, b)
         self.assertEqual(obsidian.import_vault(self.root / "vault")["changed"], ["p/a.md"])
+
+    def test_links_of_a_stopped_import_wait_for_their_note(self):
+        a, b = self.note("a"), self.note("b")
+        brain.link(a, b)
+        brain.link(b, a)
+        self.export()
+        real = store.mutate
+        for taken in (False, True):
+            with self.subTest(taken=taken):
+                self.empty()
+                with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate") as calls:
+                    calls.side_effect = lambda *given, **way: real(*given, **way) if calls.call_count == 1 else self.fail("Connection lost.")
+                    with self.assertRaises(AssertionError):
+                        obsidian.import_vault(self.root / "vault", apply=True)
+                [first] = store.load().entries.values()
+                self.assertEqual(first["links"], [])
+                other = a if first["id"] == b else b
+                if taken:
+                    store.mutate(lambda _: (None, {other: dict(store.new_entry("theirs", "p"), id=other)}))
+                    self.assertEqual(obsidian.import_vault(self.root / "vault")["links_left_out"], [{"path": f"p/{first['text']}.md", "to": "p/b.md" if other == b else "p/a.md"}])
+                report = obsidian.import_vault(self.root / "vault", apply=True)
+                rows = store.load().entries
+                self.assertEqual([e["target"] for e in rows[first["id"]]["links"]], [] if taken else [other])
+                self.assertEqual(("links_left_out" in report, len(rows)), (taken, 2))
 
     def test_an_import_names_circles(self):
         a, b = self.note("a", task=True), self.note("b", task=True)
