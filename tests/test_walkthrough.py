@@ -6,9 +6,33 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import Implementation
 
 import brain
+import cli
+import store
 import walkthrough
 from tests.test_feedback import waits_for_the_lock
 from tests.test_brain import RepositoryTest
+
+
+class SetupTestNoteTest(RepositoryTest):
+    """The calls of tryNote in lib/cli.js, against the real tools."""
+
+    def test_the_test_note_is_recalled_and_leaves_nothing_also_after_a_stop(self):
+        given = dict(text="Setup test of second-brain-github: the blue kite flies on Sunday.", project="second-brain-setup-test")
+        for stop in ("", "saved", "in the trash"):
+            with self.subTest(stop=stop):
+                key = brain.save_memory(**given)["id"]
+                if stop:
+                    if stop == "in the trash":
+                        brain.forget(key)
+                    key = brain.save_memory(**given)["id"]
+                found = brain.recall("blue kite", project=given["project"])
+                self.assertIn(key, [r["id"] for r in found["results"]])
+                self.assertIn(found["semantic_model"], ("ready", "missing", "downloading", "failed"))
+                gone = brain.forget(key, "setup test", brain.get(key)["revision"])
+                cli.run("purge", dict(items=[f"{key}:{gone['revision']}"], apply=True), False)
+                left = [r for r in store.load().entries.values() if r["project"] == given["project"]]
+                # One that was cut off between the trash and the last step stays in the trash, where the user sees it.
+                self.assertEqual([bool(r.get("deleted_at")) for r in left], [True] if stop == "in the trash" else [])
 
 
 class WalkthroughTest(RepositoryTest):

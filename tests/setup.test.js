@@ -1534,3 +1534,101 @@ test("doctor fails for broken hook settings only when they hold our hook", (t) =
   fs.symlinkSync(box.file("gone.json"), hooks);
   assert.match(box.ok(["doctor"]), /ok +Cursor: connected\. Note: .*is a link to a file that does not exist/);
 });
+
+// Stands in for the server and for cli.py purge. It keeps its notes in a file, and STOP_AT names the tool that fails.
+const NOTE_SERVER = `import json, os, sys
+path, stop = os.environ["NOTES"], os.environ.get("STOP_AT")
+def notes(new=None):
+    if new is not None:
+        open(path, "w").write(json.dumps(new))
+    return json.load(open(path)) if os.path.exists(path) else {}
+def call(name, a):
+    open(path + ".log", "a").write(name + "\\n")
+    if name == stop:
+        raise ValueError(name + " broke")
+    kept = notes()
+    if name == "list_projects":
+        return []
+    if name == "save_memory":
+        notes({**kept, "a1": dict(a, revision=1)})
+        return dict(id="a1")
+    if name == "recall":
+        return dict(semantic_model=os.environ.get("MODEL", "missing"), results=[dict(id=k) for k in kept])
+    if name == "get":
+        return dict(id="a1", revision=kept["a1"]["revision"])
+    assert name == "forget" and a["expected_revision"] == 1
+    notes({"a1": dict(kept["a1"], revision=2, deleted=True)})
+    return dict(id="a1", revision=2)
+if "purge" in sys.argv:
+    assert sys.argv[2:] == ["a1:2", "--apply"] and notes()["a1"]["deleted"]
+    notes({})
+    raise SystemExit
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    result = {}
+    if m["method"] == "tools/call":
+        try:
+            result = dict(isError=False, content=[dict(type="text", text=json.dumps(call(m["params"]["name"], m["params"]["arguments"])))])
+        except ValueError as error:
+            result = dict(isError=True, content=[dict(type="text", text=str(error))])
+    print(json.dumps(dict(jsonrpc="2.0", id=m["id"], result=result)), flush=True)
+`;
+
+function noteBox(t, given) {
+  const box = sandbox(t, { clients: ["cursor"], ...given });
+  for (const name of ["brain.py", "cli.py"]) fs.writeFileSync(path.join(box.app, "src", name), NOTE_SERVER);
+  box.env.NOTES = path.join(box.base, "notes.json");
+  box.calls = () => (fs.existsSync(`${box.env.NOTES}.log`) ? read(`${box.env.NOTES}.log`).split("\n").filter((n) => n && n !== "list_projects") : []);
+  return box;
+}
+
+test("setup ends with one test note that is saved, recalled and deleted for good", (t) => {
+  const box = noteBox(t);
+  const text = box.ok(["--clients", "cursor", "--no-recall", "--no-capture"], "y\ny\n");
+  assert.match(text, /Git history keeps them[^]*Saved, recalled and removed one test note through Cursor[^]*by words: +ready[^]*by meaning: not yet/);
+  assert.deepEqual(box.calls(), ["save_memory", "recall", "get", "forget"]);
+  assert.deepEqual(json(box.env.NOTES), {});
+  box.env.MODEL = "ready";
+  assert.match(box.ok(["--clients", "cursor"], "y\n"), /by meaning: ready/);
+  assert.equal(Object.keys(servers(box)).length, 1);
+});
+
+test("no yes, no note: not with --yes, a no, no answer, a dry run or repair", (t) => {
+  const box = noteBox(t);
+  assert.match(box.ok(["--yes"]), /To test a save and a recall, run setup again without --yes/);
+  assert.match(box.ok(["--clients", "cursor"], "\n"), /Not tested/);
+  assert.match(box.ok(["--clients", "cursor"]), /Not tested/);
+  box.ok(["--dry-run"]);
+  box.ok(["repair"]);
+  assert.deepEqual(box.calls(), []);
+});
+
+test("a recall that fails still removes the test note and says that setup is finished", (t) => {
+  const box = noteBox(t);
+  box.env.STOP_AT = "recall";
+  const result = box.run(["--clients", "cursor", "--no-recall", "--no-capture"], "y\ny\n");
+  assert.equal(result.code, 1);
+  assert.match(result.text, /Setup is finished, but its test failed\.\n  recall: recall broke/);
+  assert.doesNotMatch(result.text, /Stopped at/);
+  assert.deepEqual(json(box.env.NOTES), {});
+});
+
+test("setup that stopped names the step and goes on there with the same account and repository", (t) => {
+  const box = noteBox(t, { accounts: [LOGIN, "second"] });
+  const uv = path.join(box.bin, "uv"), works = read(uv);
+  fs.writeFileSync(uv, "#!/bin/sh\nexit 1\n");
+  const stopped = box.run(["--yes", "--account", "second", "--repo", "second/notes"]);
+  assert.equal(stopped.code, 1);
+  assert.match(stopped.text, /Finished: programs, GitHub sign-in, data repository\nStopped at: memory server\nNext: /);
+  fs.writeFileSync(uv, works);
+  // Enter keeps the account, and the repository is the one from before.
+  const text = box.ok(["--clients", "cursor", "--no-recall", "--no-capture"], "\n");
+  assert.match(text, /Enter for second/);
+  assert.equal(servers(box)["second-brain"].env.BRAIN_REPO, "second/notes");
+  const created = read(path.join(box.bin, "gh.log")).split("\n").filter((line) => line.startsWith('["repo","create"'));
+  assert.equal(created.length, 1);
+  assert(!box.output.join("").includes("gho_SENTINEL"));
+  assert(!read(path.join(box.home, ".second-brain-github", "config.json")).includes("gho_"));
+});

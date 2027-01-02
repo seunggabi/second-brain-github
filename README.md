@@ -71,6 +71,8 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 - A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
+- At the end setup asks whether it may save one made-up note through your client, recall it and delete it for good. The Git history of your repository keeps the text of that note. With `--yes` and `repair` it does not ask and saves nothing.
+- If setup stops, it names the finished steps and the one to repeat. Run the same command again: it checks what is there and goes on.
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
 - Automatic memory keeps its own files in `~/.second-brain-github`: `hooks.json`, `hooks/` and `hooks.log`. The dashboard keeps records of its latest changes in `operations/` there when the cache folder cannot be written. Uninstall keeps all of them unless you agree to remove them.
 - A file with invalid JSON or TOML is never changed.
