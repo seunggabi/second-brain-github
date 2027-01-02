@@ -4355,11 +4355,8 @@ function pathTo(note, mark) {
     found.replaceChildren()
     state.textContent = 'Searching…'
     try {
-      // A memory can be in more than one project, and the other end in any of them.
-      const projects = [note.project, ...(note.tags || []).filter(t => t.startsWith('in-project:')).map(t => t.slice(11))]
-      const answers = await Promise.all(projects.map(project => request('load', {query:words.value, mode:'keyword', project, tag:''})))
+      const {rows:others} = await request('path_ends', {id:note.id, query:words.value})
       if (sought !== now) return
-      const others = [...new Map(answers.flatMap(a => a.rows).map(r => [r.id, r])).values()].filter(r => r.id !== note.id && !r.hidden_from_recall)
       state.textContent = others.length ? '' : 'No other memory has these words.'
       grow(found, others, r => {
         const choose = button('Path to this', () => walk(r.id))

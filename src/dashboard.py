@@ -483,6 +483,23 @@ def graph(data):
 PATH_NOTES = 500
 
 
+def walkable(snapshot):
+    """Return {ID: note} of the notes that a path may pass: those that recall may show, outside excluded projects."""
+    live = brain.live(snapshot)
+    closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
+    return {r["id"]: r for r in live if closed.isdisjoint(brain.projects_of(r))}
+
+
+def path_ends(data):
+    """Return the notes with these words that can be the other end of a path from a note, in any of its projects."""
+    snapshot, start = store.load(), data["id"]
+    brain.pick(snapshot, start)
+    rows = walkable(snapshot)
+    found = dict.fromkeys(r["id"] for project in (brain.projects_of(rows[start]) if start in rows else ())
+                          for r in load(dict(query=data["query"], mode="keyword", project=project, tag=""))["rows"])
+    return dict(rows=[dict(id=k, **brain.glimpse(rows[k])) for k in found if k in rows and k != start])
+
+
 def path(data):
     """Return a shortest path of links between two notes inside a project that both are in. Links are walked in both directions.
 
@@ -493,9 +510,7 @@ def path(data):
     if start == end:
         raise ValueError("Choose two different memories.")
     brain.pick(snapshot, start)
-    live = brain.live(snapshot)
-    closed = excluded.hidden_projects(snapshot, {p for r in live for p in brain.projects_of(r)})
-    rows = {r["id"]: r for r in live if closed.isdisjoint(brain.projects_of(r))}
+    rows = walkable(snapshot)
     shared = set(brain.projects_of(rows[start])) & set(brain.projects_of(rows[end])) if start in rows and end in rows else set()
     if not shared:
         raise ValueError("Both memories must be in the same project and visible to recall.")
@@ -908,6 +923,7 @@ ACTIONS = dict(
     detail=lambda d: detail(d["id"]),
     graph=graph,
     path=path,
+    path_ends=path_ends,
     save=by_hand(save),
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,

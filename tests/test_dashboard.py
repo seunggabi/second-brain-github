@@ -934,6 +934,15 @@ class ActionTest(RepositoryTest):
         excluded.configure(exclude="g")
         self.addCleanup(excluded.configure, include="g")
         self.assertEqual(self.call("path", 400, id=one, to=two), unshared)
+        # The search for the other end names nothing that is only in an excluded project.
+        self.save("shared words", "roads")
+        opened, only = self.save("opened", "roads"), self.save("shared words, only there", "lanes")
+        organize.bulk_edit([opened], add_projects=["lanes"], apply=True)
+        ends = lambda: {n["id"] for n in self.call("path_ends", id=opened, query="shared words")["rows"]}
+        self.assertIn(only, ends())
+        excluded.configure(exclude="lanes")
+        self.addCleanup(excluded.configure, include="lanes")
+        self.assertEqual(ends(), set())
         with patch.object(dashboard, "PATH_NOTES", 2):
             self.assertEqual(path(end), dict(status="limit", limit=2))
             self.assertEqual(ids(path(x)), [start, x])

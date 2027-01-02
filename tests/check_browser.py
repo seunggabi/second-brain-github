@@ -3478,6 +3478,7 @@ def graph(page):
 
 def graph_path(page):
     """Two notes of a project, the path between them as a marked picture and as a list, by the keyboard and at 320 px."""
+    import excluded
     import organize
     brain.remember("Another lane", "lanes")
     keys = [brain.remember(t, "roads")["id"] for t in ("Start <b>x</b>", "Middle", "Finish line", "Lonely island")]
@@ -3519,6 +3520,16 @@ def graph_path(page):
     words.press("Enter")
     page.get_by_role("button", name="Path to this: Start").click()
     expect(steps).to_have_count(3)
+    # Nothing of a project that is excluded now is offered, also not for a note that is in it as well.
+    brain.remember("Start of a secret lane", "lanes")
+    excluded.configure(exclude="lanes")
+    try:
+        words.fill("Start")
+        words.press("Enter")
+        expect(page.get_by_text("No other memory has these words.")).to_be_visible()
+        expect(page.get_by_role("button", name="Path to this")).to_have_count(0)
+    finally:
+        excluded.configure(include="lanes")
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
