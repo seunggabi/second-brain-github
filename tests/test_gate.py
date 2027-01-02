@@ -471,7 +471,7 @@ class OutTest(GateCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)
             self.judge(name, json.loads(out.getvalue()))
-        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"]):
+        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"], ["guide", "--project", "p"]):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main(["report", *argv, "--json"]), 0, argv)
             self.judge("report", json.loads(out.getvalue()))

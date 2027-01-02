@@ -1,4 +1,4 @@
-"""Reports about one project that only read. None changes a note, and none is a tool of an AI client."""
+"""Reports about one project that only read, and the command of collect.py. None is a tool of an AI client."""
 import hashlib
 import json
 import re
@@ -352,7 +352,11 @@ def closeout(project, seen=""):
 
 # ---- the command ----
 
-def run(kind, project="", first="", second="", period=(), seen=""):
+def run(kind, project="", first="", second="", period=(), seen="", sections=(), out="", apply=False):
+    if kind == "guide":
+        import collect
+
+        return collect.guide(project, sections, out, apply, seen)
     if kind == "compare":
         return compare(project, first, second)
     if kind == "quality":

@@ -674,6 +674,7 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 .venv/bin/python src/cli.py report quality --project default
 .venv/bin/python src/cli.py report topics --period 2026-01 --period 2026-02..2026-03
 .venv/bin/python src/cli.py report closeout --project default
+.venv/bin/python src/cli.py report guide --project default
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
@@ -683,6 +684,8 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 `topics` compares months by project and tag: new, imported, revised and confirmed notes, and what is open now. Each answer holds the definitions. Recalls have no dates, so it gives only how many notes were ever recalled, and it says where the record is too short.
 
 `closeout` lists open and done tasks, open decisions, unclear notes, what active projects use and what open tasks wait for outside the project, each with its ID and revision. It gives a summary to edit. It archives and moves nothing: the answer names the commands. With `--seen VALUE` of an earlier report it says whether a cited note changed.
+
+`guide` writes an onboarding guide of one project in Markdown, from its confirmed notes and the standing instructions that are switched on. Notes with the tag `setup`, `verification` or `test`, `decision`, and open tasks have their own sections, and a section without a note says `Missing`. Each note is quoted as it is, with its ID, revision and link; secrets are masked, and text that reads like orders is not shown. Without `--apply` you only see the guide. `--out FILE --apply --seen VALUE`, with the value of that preview, writes a new file; it replaces none. `--section setup`, once for each, keeps only those sections.
 
 ## Most recalled notes
 

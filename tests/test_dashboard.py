@@ -44,7 +44,7 @@ NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client change
 # Fixed errors that the page cannot cause, by module or function, with the reason. Every other one needs its words.
 NO_PAGE_FIXED = {
     # Only the command line, jobs, hooks, imports or the local API come here.
-    **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
+    **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "collect", "compare", "completions", "demo", "feed", "feedback",
                      "github_capture", "http_api", "imap_mail", "jobs", "mail", "notion", "notion_pages", "reports", "obsidian", "outbox.by_user", "outbox.keep", "phone.address", "phone.cleaned", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "share", "sync", "vault",
                      "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
                      "proposals.merge", "proposals.pick", "sign_in", "sources.show", "tasks.export_calendar", "team"), "no action of the page"),
