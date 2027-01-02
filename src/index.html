@@ -2780,6 +2780,7 @@ async function pushOn() {
   }
   try { await request('push_on', {subscription:made.toJSON(), key}) } catch (error) {
     await made.unsubscribe().catch(() => {})
+    await request('push_off', {endpoint:made.endpoint}).catch(() => {})
     throw error
   }
 }

@@ -165,6 +165,15 @@ class ReminderTest(PushCase):
         self.shown.assert_called_once()
         self.assertEqual(reminders.remind(), 0)
 
+    def test_a_test_on_the_page_tells_the_scheduler_where_node_is_now(self):
+        self.turn_on()
+        push.maintenance.save(push.path(), dict(push.read(), node="/gone/node"))
+        push.test(subscription()["endpoint"])
+        self.due()
+        with patch.dict(os.environ, PATH="/usr/bin:/bin"), patch.object(push.shutil, "which", return_value=None):
+            reminders.remind()
+        self.assertEqual(self.service.texts(), ["try", "due"])
+
     def test_the_short_path_of_a_scheduler_is_enough(self):
         self.turn_on()
         self.due()

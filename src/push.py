@@ -127,10 +127,10 @@ def send(word, only=None):
     """
     state = read()
     browsers = [b for b in state["browsers"] if only in (None, b["endpoint"])] if state else []
-    taken, gone = 0, []
+    taken, gone, program = 0, [], ""
     if browsers:
         try:
-            messages = node(state, key=state["key"], public=state["public"], browsers=browsers, text=word)[1]
+            program, messages = node(state, key=state["key"], public=state["public"], browsers=browsers, text=word)
         except ValueError:
             messages = []
         for browser, message in zip(browsers, messages):
@@ -142,7 +142,8 @@ def send(word, only=None):
         with contextlib.suppress(OSError), store.locked(path()):
             # It may have been turned off, or on again with other keys, in the meantime.
             if now := read():
-                keep(dict(now, failed=not taken, browsers=[b for b in now["browsers"] if b not in gone]))
+                # Node may have moved. The hourly run cannot find it by itself, so a test on the page repairs that.
+                keep(dict(now, node=program or now["node"], failed=not taken, browsers=[b for b in now["browsers"] if b not in gone]))
     return taken
 
 
