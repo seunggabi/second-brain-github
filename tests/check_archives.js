@@ -73,7 +73,8 @@ for (const [sum, name] of sums) {
 function unpack(version) {
   const folder = at(`unpacked ${version}`), name = sums.find(([, file]) => file.includes(SYSTEM))[1];
   fs.mkdirSync(folder);
-  if (WINDOWS) console.log(must("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; Expand-Archive -Verbose -LiteralPath $env:ZIP -DestinationPath $env:TO; Get-ChildItem -Recurse -Name -LiteralPath $env:TO | Select-Object -First 12"], { env: { ...process.env, ZIP: at("dist", name), TO: folder } }).slice(0, 3000));
+  // Not Expand-Archive: started from PowerShell 7, Windows PowerShell loads the wrong module for it.
+  if (WINDOWS) must("powershell", ["-NoProfile", "-Command", "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:ZIP, $env:TO)"], { env: { ...process.env, ZIP: at("dist", name), TO: folder } });
   else must("ditto", ["-x", "-k", at("dist", name), folder]);
   const root = path.join(folder, name.replace(/\.zip$/, "")), file = path.join(root, "package", "package.json");
   if (version !== VERSION) fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
