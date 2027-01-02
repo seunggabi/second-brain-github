@@ -306,6 +306,8 @@ def build_parser(tools):
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub.add_argument("--leave-out", action="append", default=[], metavar="ID:TARGET",
+                     help="import the tasks of a circle without this prerequisite, as circular_links names it. Repeat it for several. Without it these tasks are not written")
     sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
     sub.add_argument("path", help="the imported file, or the record that an import of mail names")
     sub.add_argument("--apply", action="store_true", help="move the listed notes")
@@ -717,7 +719,7 @@ def main(argv=None):
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
     return 3 if name in ("export", "check_backup", "check_notes", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or result.get("problems") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
+        result.get("refused") or result.get("problems") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or result.get("dependency_cycles") or result.get("some_unavailable") or name == "notion_pages" and result.get("missing")
         or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 

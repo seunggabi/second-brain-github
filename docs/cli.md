@@ -1024,10 +1024,20 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed, and so are links to notes that are neither in the file nor in the repository, for example after a [permanent delete](#empty-the-trash). `removed_links` counts them, also in the preview, but not those in earlier versions of a note. The notes themselves are imported.
 - Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
-- `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
+- Tasks that would wait for themselves after the import, directly or through others, are not written, and the exit code is 3. `dependency_cycles` names them, and `circular_links` shows each link of the circle with both tasks. To import them, leave out one link that says `can_leave_out`, in the preview and with `--apply`. Repeat the option for several links:
+
+  ```sh
+  .venv/bin/python src/cli.py import notes.json --leave-out ID:TARGET --apply
+  ```
+
+  - Links that are here already are never changed. Remove one with `unlink` if you want to open the circle there.
+  - Every commit checks the circles again with the edits made meanwhile. If the link that you leave out is not in a circle any more, nothing is imported and you look at the preview again.
+  - The choice is kept with the import, so the same file changes nothing the next time. Links of other notes to a task that was not written are added when you import it.
+  - `some_unavailable` says that a part of the circle may not be shown, such as a held note. In a folder, change the links in the files instead.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
-- Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
+- Large imports use several commits. If one stops halfway, run the same command again to finish it. A link is written only when the note it points to is there, so until then some notes lack a link, and `imports/waiting.json` in your repository keeps what is missing. The next run adds these links, and names the notes that it completes under `completed_notes`.
+- If another device made a note with the same ID meanwhile, no link of the import ever points to that note. Your file's note is added as a copy, and `remapped_links` shows in the preview which links go to it: `id` is the note with the link, `target` the ID in the file and `new_target` the ID of the copy. A wrong link that an earlier version left is repaired in the same way, if nobody changed it since. Your own edits and links stay. An import of a folder makes no copies, so there the link is left out and named under `links_left_out`.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
 
   ```sh

@@ -3367,7 +3367,8 @@ function backup() {
     save.focus()
   })
   const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${[r.project, r.reason && r.created_at && show(r.created_at), r.reason && worded(r.reason)].filter(Boolean).join(' · ')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
-  const read = async () => {
+  // left: the links that would close a circle and that the person leaves out, as ID:TARGET.
+  const read = async (left = []) => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
     out.replaceChildren(el('p', {}, 'Checking the file…'))
@@ -3375,7 +3376,7 @@ function backup() {
     // What this run has saved so far, also when it was cut off and continued. The server knows which notes.
     let wrote = 0
     try {
-      const plan = await importing(chosen), run = plan.run
+      const choice = left.length > 0 && {leave_out:left.join()}, plan = await importing(chosen, choice), run = plan.run
       if (!here()) return
       const fresh = plan.counts.new + plan.counts.conflicting
       const apply = button(`Import ${notes(fresh)}`, async () => {
@@ -3390,7 +3391,7 @@ function backup() {
           count.textContent = `${written} of ${notes(total)}`
         }, () => {}), 1000)
         try {
-          const made = await queued(() => importing(chosen, {run, apply:1})), before = wrote
+          const made = await queued(() => importing(chosen, {run, apply:1, ...choice})), before = wrote
           wrote = made.added
           const back = wrote > 0 && button(`Undo this import (${notes(wrote)})`, takeBack)
           say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)
@@ -3436,9 +3437,16 @@ function backup() {
       }
       out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
+        (plan.circular > 0 || plan.some_unavailable) && el('p', {}, 'Some tasks would wait for themselves, so they are not imported. Leave out one link of the circle to import them.'),
+        plan.some_unavailable && el('p', {}, 'A part of the circle cannot be shown here.'),
+        plan.circular_links.length > 0 && el('ul', {className:'old', tabIndex:0, aria:{label:'Links in a circle'}}, plan.circular_links.map(r => el('li', {}, `“${r.text}” waits for “${r.target_text}”. `,
+          r.can_leave_out ? el('button', {type:'button', aria:{label:`Leave out: “${r.text}” waits for “${r.target_text}”`}, onclick:() => again([...left, `${r.id}:${r.target}`])}, 'Leave out') : el('small', {}, 'This link is here already. Remove it in the task itself.')))),
+        left.length > 0 && el('p', {}, `Links of circles that you leave out: ${left.length}. `, button('Keep them again', () => again([]))),
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
         plan.removed_links > 0 && el('p', {}, `Links that will be left out, because their note is refused, or is neither in the file nor here: ${plan.removed_links}.`),
-        fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
+        plan.completed_notes > 0 && el('p', {}, `Notes of an import that stopped, which get their links now: ${plan.completed_notes}.`),
+        plan.remapped_links > 0 && el('p', {}, `Links that will go to the note of the file, because another device took its ID meanwhile: ${plan.remapped_links}.`),
+        fresh > 0 || plan.completed_notes > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
     } catch (error) {
       if (!here()) return
       wrong(error)
@@ -3446,7 +3454,11 @@ function backup() {
       file.value = ''
     }
   }
-  file.onchange = read
+  const again = async left => {
+    await read(left)
+    ;(out.querySelector('button') || file).focus()
+  }
+  file.onchange = () => read()
   box.replaceChildren(el('p', {}, 'The file holds every note with its history, also the trash and notes held for review. It is not encrypted, so keep it in a safe place.'),
     el('div', {className:'row'}, save), el('label', {}, 'Bring back notes from a backup file. You see what it would do first.', file), out)
 }

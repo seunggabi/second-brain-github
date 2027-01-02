@@ -297,6 +297,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - In the window of a note, a search for a memory to link to keeps its results when the note is drawn again, such as after another link was made. They were gone until you pressed **Find** again.
 - `forget` takes `expected_revision`: a note that changed since it was read is not deleted, also on a retry. `delete_memory` still deletes by ID alone, so change to `forget` for this check. (#490)
 - Text that somebody changes on a phone while its issue is closed is no longer lost: the import reads the issue again and opens it again. `phone_import --update NUMBER` shows the newer text and writes it into the note only with the `--seen` value of that preview. (#486)
+- An import that stops halfway leaves no link to a note that another device made under the same ID. The next run adds the missing links, shows in the preview which ones go to a copy, and repairs those that an earlier version left.
+- An import no longer writes tasks that would wait for themselves. The preview names the tasks and links of each circle, also in the dashboard, and `import --leave-out ID:TARGET` brings the tasks without the link that you choose.
 
 ### Security
 
