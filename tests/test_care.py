@@ -212,7 +212,7 @@ class DrillTest(DrillCase):
         self.assertEqual(report["sha256"], report["restored_sha256"])
         named = report["import_would_refuse"]
         self.assertEqual((named["count"], [(n["id"], n["project"], n["created_at"]) for n in named["notes"]]),
-                         (2, [(first["id"], first["project"], first["created_at"]), (second["id"], "[withheld]", second["created_at"])]))
+                         (2, [(first["id"], first["project"], first["created_at"][:19] + "+00:00"), (second["id"], "[withheld]", second["created_at"][:19] + "+00:00")]))
         self.assertNotIn(name, out.getvalue())
         self.assertNotIn("abcd1234", out.getvalue())
 

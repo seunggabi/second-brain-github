@@ -5,7 +5,7 @@ import os
 import re
 import tempfile
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import get_args
 
@@ -219,7 +219,12 @@ def about_refused(key, reason, note=None):
     if not note:
         return dict(id=key, reason=reason)
     project = digest.NOT_SHOWN if store.unsafe(note["project"]) else note["project"]
-    return dict(id=key, project=project, created_at=note["created_at"], reason=reason)
+    try:
+        # Written anew, because a fraction of a second or of a zone in the file can hold any digits.
+        made = dict(created_at=datetime.fromisoformat(note["created_at"]).astimezone(timezone.utc).isoformat(timespec="seconds"))
+    except (TypeError, ValueError, OverflowError):
+        made = {}
+    return dict(id=key, project=project, **made, reason=reason)
 
 
 def unapproved(note):

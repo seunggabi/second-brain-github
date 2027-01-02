@@ -199,7 +199,8 @@ class ImportTest(PortabilityTest):
         for apply in (False, True):
             report = self.load(apply)
             self.assertEqual(self.counts(report), [1, 0, 0, 2])
-            self.assertEqual({r["id"]: (r["project"], r["created_at"]) for r in report["refused"]}, {k: (notes[k]["project"], notes[k]["created_at"]) for k in (b, c)})
+            self.assertEqual({r["id"]: (r["project"], r["created_at"]) for r in report["refused"]},
+                             {k: (notes[k]["project"], notes[k]["created_at"][:19] + "+00:00") for k in (b, c)})
             self.assertEqual(report["removed_links"], 2)
             self.assertNotIn("hunter", json.dumps(report))
         self.assertNotIn("hunter", json.dumps(self.github.files))
@@ -260,6 +261,21 @@ class ImportTest(PortabilityTest):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             portability.export_notes(self.file)
         self.assertFalse(self.file.exists())
+
+    def test_the_day_of_a_refused_note_holds_nothing_else(self):
+        key, *_ = self.seed()
+        document = self.export()
+        [note] = [n for n in document["notes"] if n["id"] == key]
+        note["text"] = SECRET
+        self.use(FakeGitHub(), "target")
+        for at, day in (("2026-01-02T03:04:05.4111111111111111+00:00", "2026-01-02T03:04:05+00:00"),
+                        ("2026-01-02T12:04:05+09:00:00.411111", "2026-01-02T03:04:04+00:00"), ("0001-01-01T00:00:00+09:00", None)):
+            with self.subTest(at):
+                note["created_at"] = at
+                self.write(document)
+                [refused] = self.load(apply=False)["refused"]
+                self.assertEqual(refused.get("created_at"), day)
+                self.assertNotIn("4111", json.dumps(refused))
 
     def test_partly_refused_links_do_not_create_a_copy(self):
         a, b, c = self.seed()
