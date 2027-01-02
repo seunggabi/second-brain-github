@@ -61,7 +61,7 @@ label>input,label>textarea,label>select{margin-top:4px;color:var(--ink);font-siz
 .check input{width:22px;min-height:22px;margin:0;accent-color:var(--green)}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
-.error{color:var(--red);font-weight:600}
+.error,[data-unread]{color:var(--red);font-weight:600}
 .error:empty{display:none}
 
 header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding-top:16px;padding-bottom:12px}
@@ -978,8 +978,10 @@ function back(rules, pressed) {
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
 
+// True while a redraw gives the focus back. The reader stays where they are then.
+let redrawn = false
 /* A browser brings the line with the caret into sight, not the whole field, and WebKit does so a moment later. */
-addEventListener('focusin', ({target}) => target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
+addEventListener('focusin', ({target}) => !redrawn && target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
   // A field that moves under a press would select text.
   while (hold) await hold
   if (target === document.activeElement) uncover()
@@ -1643,7 +1645,8 @@ async function load(message = '') {
       $('problem').replaceChildren()
       render(query, mode, message)
     })
-    uncover()
+    // Nothing moved in the window of a note, so it must not scroll under who reads it.
+    if (!$('detail').open) uncover()
     return true
   } catch (error) {
     if (mine !== turn) return
@@ -2825,7 +2828,7 @@ async function preferred(given) {
     const told = el('p', {className:'error', role:'alert'}, problem ? worded(problem) : '')
     const save = async (fields, event) => {
       const typed = input.value, ticked = input.checked
-      event.target.disabled = true
+      event.target.disabled = form.writing = true
       told.textContent = ''
       box.last = name
       try {
@@ -2838,6 +2841,9 @@ async function preferred(given) {
           done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
         form.key = null
+        form.writing = false
+        // An answer on its way may still hold the value before.
+        box.turn++
         // What was typed since the press is a new change.
         const since = on ? input.checked !== ticked : input.value !== typed
         take(done.value)
@@ -2847,7 +2853,7 @@ async function preferred(given) {
         await load()
         await preferred()
       } catch (error) { told.textContent = sentence(error) } finally {
-        event.target.disabled = false
+        event.target.disabled = form.writing = false
         // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
         if (box.last === name && document.activeElement === document.body && (!told.textContent || form.changed())) $('set-' + name).focus()
       }
@@ -2863,10 +2869,10 @@ async function preferred(given) {
     return form
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
-  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone. One that is being saved is drawn by its own save.
   else found.forEach((setting, i) => {
     const inside = old[i].contains(document.activeElement)
-    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
+    if (old[i].writing || old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
     old[i].replaceWith(draw(setting))
     if (inside) $('set-' + setting.name).focus()
   })
@@ -3537,6 +3543,8 @@ async function retain(days, before, pick) {
 
 // ---- one memory ----
 
+// Off while the note is read again after a change, because they would act on the version before it.
+let behind = []
 async function view(id, from = document.activeElement) {
   const again = open?.note.id === id && $('detail').open, mine = ++views
   if (!$('detail').open) {
@@ -3551,6 +3559,10 @@ async function view(id, from = document.activeElement) {
   // A refresh keeps the added text, so only a replaced window stops it. Another note also must not cover new typing.
   const here = $('sheet').firstElementChild, unchanged = watchSheet()
   const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
+  if (again) for (const b of $('sheet').querySelectorAll('.top ~ * button:enabled:not(form *,.item)')) {
+    b.disabled = true
+    behind.push(b)
+  }
   try {
     const fresh = await request('detail', {id})
     if (again && $('sheet').contains(composed)) await new Promise(done => uncomposed(composed, done))
@@ -3560,11 +3572,13 @@ async function view(id, from = document.activeElement) {
     if (again && saving()) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
-    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd]
+    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top]
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
     sheet()
+    // It is still the same window for who pressed Undo or Delete before this answer came.
+    if (again && here.matches('.top')) $('sheet').firstElementChild.replaceWith(here)
     for (const [name, value, told] of drafts) {
       const field = $('sheet').querySelector(`[data-draft="${name}"]`)
       if (!field) continue
@@ -3574,8 +3588,12 @@ async function view(id, from = document.activeElement) {
     }
     const field = typing && $('sheet').querySelector(`[data-draft="${typing[0]}"]`)
     if (field) {
+      redrawn = true
       field.focus({preventScroll:true})
+      redrawn = false
       field.setSelectionRange(typing[1], typing[2])
+      // The text above it may have grown.
+      $('detail').scrollTop += field.getBoundingClientRect().top - typing[3]
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
@@ -3584,12 +3602,14 @@ async function view(id, from = document.activeElement) {
     if (again && dirty()) {
       // Beside what is typed, because the notice can hold the Undo of what was just saved. The next drawing takes it away.
       $('sheet').querySelector('[data-unread]')?.remove()
-      return void (changed().closest('form') || $('sheet')).append(el('p', {className:'error', role:'alert', data:{unread:''}}, sentence(error)))
+      return void (changed().closest('form') || $('sheet')).append(el('p', {role:'alert', data:{unread:''}}, sentence(error)))
     }
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
         button('Close', close)))
     $('detail-title').focus()
+  } finally {
+    if (mine === views) behind.splice(0).forEach(b => b.disabled = false)
   }
 }
 
@@ -3603,7 +3623,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => put(f, f.defaultValue))
-  $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
+  $('sheet').querySelectorAll('.error,[data-unread]').forEach(n => n.textContent = '')
   dropDraft()
   snoozing.delete('sheet' + open?.note.id)
   return true
@@ -3614,7 +3634,7 @@ function watchSheet() {
   const here = $('sheet').firstElementChild
   const typed = () => JSON.stringify([...$('sheet').querySelectorAll('input:not([type=search]),textarea')].map(f => f.value))
   const before = typed()
-  return () => $('detail').open && here.isConnected && typed() === before
+  return () => $('detail').open && here.isConnected && (!dirty() || typed() === before)
 }
 
 function close(event) {
