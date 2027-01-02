@@ -162,6 +162,8 @@ class NotesTest(RepositoryTest):
     def test_unclear_files_are_only_reported(self):
         for words, change in (("two|Two versions", lambda t: f"<<<<<<< HEAD\n{t}=======\n{t}>>>>>>> other\n"),
                               ("does not know", lambda t: t[:-3] + ',\n  "mood": "calm"\n'),
+                              ("newer version may", lambda t: store.dump({**json.loads(t), "revision": 2, "due": dict(day="2027-01-02")})),
+                              ("no longer says", lambda t: t[:10]), ("no longer says|nobody can tell", lambda t: ""),
                               ("no text", lambda t: store.UNREADABLE)):
             with self.subTest(words):
                 key, path = self.note(f"note {words}")

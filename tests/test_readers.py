@@ -153,6 +153,7 @@ class CheckTest(PortabilityTest):
         # A version is only repeated when it is one, and only when it is newer.
         for given in (f"9 {CANARY}", readers.version(), "0.0.1", 9, None):
             self.assertRegex(checked(version=given, needs=["colour"])["advice"], "^Update second-brain-github. The file needs a newer state")
+        self.assertEqual(checked(needs=[f"a_{'b' * n}" for n in range(30)])["unsupported"][-1], "10 more")
         self.assertEqual(checked(manifest=2)["result"], "needs a newer version")
         self.assertEqual(checked(needs="x")["result"], "needs a newer version")
         document = json.loads(json.dumps(clean))

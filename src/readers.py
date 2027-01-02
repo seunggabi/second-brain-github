@@ -12,6 +12,8 @@ import store
 import tasks
 
 MANIFEST = 1
+# A file made by hand can hold any number of names.
+MOST = 20
 # A name from a file is shown only in this form, because anything else could be text of a note.
 NAME = re.compile(r"[a-z_]{1,40}")
 NEED = re.compile(r"[a-z_]{1,40}([.=][a-z_]{1,40})?")
@@ -186,7 +188,7 @@ def check_backup(path):
         if key in notes:
             filtered.append(dict(place, reason=reason))
         elif unknown and "id" in place and not broken(row):
-            later.append(dict(place, unsupported=sorted({plain(n) for n in unknown})))
+            later.append(dict(place, unsupported=sorted({plain(n) for n in unknown})[:MOST]))
         else:
             wrong.append(dict(place, reason=reason))
     # The header is not under the checksum, so it can only add a need. The notes say by themselves what they use.
@@ -194,6 +196,8 @@ def check_backup(path):
     extra = {n for n in asked if n not in known} if isinstance(asked, list) and all(isinstance(n, str) for n in asked) else set()
     about = header is None or isinstance(header, dict) and header.get("manifest") == MANIFEST and isinstance(asked, list)
     unsupported = sorted({plain(n) for n in extra} | (set() if about else {"the description of the reader in the header"}) | {name for item in later for name in item["unsupported"]})
+    if len(unsupported) > MOST:
+        unsupported = [*unsupported[:MOST], f"{len(unsupported) - MOST} more"]
     found = dict(notes=len(rows), can_restore=len(notes) - len(filtered), **(dict(unsupported=unsupported) if unsupported else {}),
                  **(dict(newer_notes=later) if later else {}), **(dict(damaged_notes=wrong) if wrong else {}),
                  **(dict(refused=filtered) if filtered else {}), **set_aside(rows))

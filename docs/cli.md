@@ -972,7 +972,7 @@ A note file that was cut off or edited by hand can become unreadable. Reading th
 
 For a broken file with a clear history it names the last valid revision and how many lines only the broken file has. `check_notes --restore ID` then shows that revision and those lines, and asks. It works only in a terminal. After your yes the file is written in a new commit, and the broken one stays in the Git history. If anything was saved in the repository after the preview, nothing is written and the command ends with exit code 4.
 
-- **It is only reported, and never restored**, when the note was or may have been deleted after that revision, when the file holds a later change that cannot be read, two versions of a merge or fields of a newer version, when two files have the same ID, and in the original format.
+- **It is only reported, and never restored**, when the note was or may have been deleted after that revision, when the file no longer says its revision or holds a later change that cannot be read, when it holds two versions of a merge, when it is whole but has a field or a form that this version does not know, when two files have the same ID, and in the original format.
 - A note that was in the trash comes back in the trash. A standing instruction comes back switched off until you confirm it again.
 - It looks up the history of 20 broken files at a time, and the last 50 changes of each.
 

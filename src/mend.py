@@ -46,11 +46,16 @@ def unclear(text, valid):
     fields, before = top_level(text), json.loads(valid)
     if fields - KNOWN - set(before):
         return "The file has fields that this version does not know. Update second-brain-github before you change it."
+    if isinstance(parsed(text), dict):
+        # An accident cuts a file or breaks its JSON. A known field with another type is how a newer version would look.
+        return "The file is whole, and a field has a form that this version does not know. A newer version may have written it."
     revision, changes = latest(text)
-    newer = [changes.get(n, "") for n in range(before["revision"] + 1, (revision or 0) + 1)]
+    if not revision:
+        return "The file no longer says its revision, so nobody can tell what it held."
+    newer = [changes.get(n, "") for n in range(before["revision"] + 1, revision + 1)]
     if not before.get("deleted_at") and ("deleted_at" in fields or any(a in GOES for a in newer)):
         return "The note may have been deleted after its last valid revision."
-    if revision and revision < before["revision"]:
+    if revision < before["revision"]:
         return "The file says that it is older than its last valid revision."
     if not all(newer):
         return "The file holds a later change that cannot be read in full. It may have been a deletion."
