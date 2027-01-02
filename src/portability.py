@@ -12,6 +12,7 @@ from typing import get_args
 import brain
 import digest
 import guard
+import organize
 import profiles
 import sources
 import store
@@ -268,6 +269,40 @@ def matches(row, note, originals, lost):
     return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
 
 
+# ---- tasks that would wait for themselves ----
+
+def circles(entries, keys):
+    """Return the circles of prerequisites that these tasks are in, each as the set of its IDs."""
+    ahead = {k: [t for t in brain.tasks.prerequisites(r) if t in entries] for k, r in entries.items()}
+    back, found = {}, []
+    for k, needs in ahead.items():
+        for t in needs:
+            back.setdefault(t, []).append(k)
+
+    def reach(edges, key):
+        seen, edge = set(), [key]
+        while edge:
+            edge = [t for k in edge for t in edges.get(k, ()) if t not in seen and not seen.add(t)]
+        return seen
+    for key in keys:
+        if ahead.get(key) and key in back and not any(key in c for c in found) and key in (down := reach(ahead, key)):
+            found.append(down & reach(back, key))
+    return found
+
+
+def without_prerequisites(note, targets):
+    cut = lambda state: dict(state, links=[e for e in state["links"] if e["type"] != "depends_on" or e["target"] not in targets])
+    return dict(cut(note), history=[dict(h, before=cut(h["before"])) for h in note["history"]]) if targets else note
+
+
+def chosen_links(values):
+    """Read what --leave-out names: ID:TARGET, as the preview lists them under circular_links."""
+    found = {tuple(v.split(":")) if isinstance(v, str) else None for v in values}
+    if any(not v or len(v) != 2 for v in found):
+        raise ValueError("Name a link to leave out as ID:TARGET, as the preview shows it.")
+    return found
+
+
 # ---- links that wait ----
 
 # Another device can take the ID of a note that a stopped import did not bring yet. So a link is written only when its note is
@@ -381,13 +416,16 @@ def read_record(snapshot, path):
     runs = record.get("runs")
     whole = isinstance(runs, list) and all(isinstance(r, dict) and isinstance(r.get("run"), str) and isinstance(r.get("ids"), list)
                                            and all(isinstance(i, str) for i in r["ids"]) for r in runs)
-    return dict(added=record["added"], runs=runs if whole else [])
+    cuts = record.get("left_out")
+    known = isinstance(cuts, list) and all(isinstance(c, list) and len(c) == 2 and all(isinstance(i, str) for i in c) for c in cuts)
+    return dict(added=record["added"], runs=runs if whole else [], left_out=cuts if known else [])
 
 
-def new_record(record, added, gone=(), run="", marks=None):
+def new_record(record, added, gone=(), run="", marks=None, left_out=()):
     """Return a record as a file, with these notes added by this run, and without those that are gone.
 
-    marks: fingerprints of notes that an import added before and that have their links now.
+    marks: fingerprints of notes that an import added before and that have their links now. left_out: (ID, target) of prerequisites
+    that the user left out, so that the next import of the file knows these notes.
     """
     kept = record or dict(added={}, runs=[])
     # A note that was deleted for good can come again, and then belongs only to the import that brought it last.
@@ -397,7 +435,8 @@ def new_record(record, added, gone=(), run="", marks=None):
         own["ids"] += added
         runs = [*(r for r in runs if r is not own), own]
     runs = [r for r in runs if r["ids"]][-RUNS_KEPT:]
-    return store.dump(dict(added={k: v for k, v in {**kept["added"], **(marks or {}), **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {})))
+    cuts = sorted({*map(tuple, kept.get("left_out", ())), *left_out})
+    return store.dump(dict(added={k: v for k, v in {**kept["added"], **(marks or {}), **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {}), **(dict(left_out=cuts) if cuts else {})))
 
 
 def first_batch(rows, most=None):
@@ -415,7 +454,7 @@ def start_of(note, snapshot):
     return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=(), there=()):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=(), there=(), leave_out=()):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     keep: IDs of notes deleted for good. A link to one stays, as it does after a purge.
@@ -423,6 +462,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
     it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
     there: IDs of notes of the same folder that were imported before. Their waiting links are finished too.
+    leave_out: prerequisites in a circle that are not imported, as ID:TARGET. Without them the tasks of a circle are not written.
     run: a key under which the record names what this import adds, so that rollback_import can take back only that.
     """
     notes, refusals = read(path)
@@ -434,6 +474,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     # Such a note may have been deleted for good before the export.
     missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
     written, receipt, given, remapped = {}, receipt_path(notes), sources.rules(), {}
+    chosen, tasked = chosen_links(leave_out), any(brain.tasks.prerequisites(s) for n in notes.values() for s in states(n))
+    if wrong := chosen - {(k, t) for k, n in notes.items() for t in brain.tasks.prerequisites(n)}:
+        raise ValueError(f"The file has no such prerequisite: {':'.join(min(wrong))[:100]}. Nothing was imported.")
     linked = bool(there) or any(s["links"] for n in notes.values() for s in states(n))
 
     def screened(note, targets, key, snapshot):
@@ -450,6 +493,13 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         lost = dict.fromkeys([*refusals, *missing])
         targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries and k not in keep}, **{k: r["id"] for k, r in written.items()}}, []
         waiting = read_waiting(snapshot) if linked else {}
+        before = {(a, b) for a, b in (read_record(snapshot, receipt) or dict(left_out=()))["left_out"]} if tasked else set()
+        cuts = {}
+        for a, b in chosen | before:
+            cuts.setdefault(a, set()).add(b)
+        given_up = lambda key, e: e["type"] == "depends_on" and e["target"] in cuts.get(originals.get(key, key), ())
+        fresh = chosen - before - {(originals.get(k, k), e["target"]) for k, item in waiting.items() for e in item["links"]}
+        waiting = {k: dict(item, links=[e for e in item["links"] if not given_up(k, e)]) for k, item in waiting.items()}
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
@@ -460,8 +510,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(id=key, project=note["project"], text=start_of(note, known))
             gaps = {*lost, *(e["target"] for e in waiting.get(key, dict(links=()))["links"])}
-            if row and (matches(row, note, originals, gaps) or matches(
-                    brain.digests.unheld(row), brain.digests.unheld(note), originals, gaps)):
+            if row and (matches(row, whole := without_prerequisites(note, cuts.get(key)), originals, gaps) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(whole), originals, gaps)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
@@ -487,20 +537,64 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         # A note of a folder gets no copy, so a link to it has nowhere to go.
         targets.update({k: None for k in foreign if targets[k] == k} | {
             k: None for k, r in written.items() if (row := snapshot.entries.get(r["id"])) and not same_note(row, notes[k])})
-        fixes, waiting = finish(snapshot, waiting, foreign, targets, {targets[k] for k in pending}, found)
+        fixes, after, hopes = finish(snapshot, waiting, foreign, targets, {targets[k] for k in pending}, found)
         rows = {key: screened(notes[key], targets, targets[key], snapshot) for key in pending}
+        found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
+        skipped = uncircled(snapshot, rows, fixes, hopes, targets, cuts, fresh, found) if tasked or hopes else {}
+        for key in skipped.values():
+            found["removed_links"] -= len(notes[key]["links"]) - len(rows.pop(key)["links"])
+        for kind in ("new", "conflicting") if skipped else ():
+            found[kind] = [item for item in found[kind] if item["id"] not in skipped.values()]
+        # Such a link stays as it was, and waits if it waited.
+        for key in [k for k in fixes if fixes[k] is None]:
+            del fixes[key]
+            if key in waiting:
+                after[key] = waiting[key]
+        if fixes:
+            found["completed_notes"] = [*fixes]
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
             found["held"] = held
-        # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
-        merged = {**snapshot.entries, **{row["id"]: row for row in rows.values()}}
-        if circles := [k for k, row in rows.items() if brain.tasks.in_cycle(merged, row["id"])]:
-            found["dependency_cycles"] = circles
-        found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
-        return found, rows, fixes, waiting
+        return found, rows, fixes, after, skipped
+
+    def uncircled(snapshot, rows, fixes, hopes, targets, cuts, fresh, found):
+        """Leave out the chosen prerequisites and name what is circular after that. Return {ID: key} of the notes that are not written."""
+        def merged():
+            return {**snapshot.entries, **hopes, **fixes, **{row["id"]: row for row in rows.values()}}
+
+        def edges(entries, rings):
+            return [(k, t) for ring in rings for k in sorted(ring) for t in brain.tasks.prerequisites(entries[k]) if t in ring]
+        entries, own = merged(), {row["id"]: key for key, row in rows.items()} | {k: originals.get(k, k) for k in hopes}
+        name = lambda i: own.get(i) or originals.get(i, i)
+        # An edit meanwhile can have opened the circle. Then the link that the user gave up is no longer in the way.
+        if not written and (stale := fresh - {(name(k), name(t)) for k, t in edges(entries, circles(entries, own)) if k in own}):
+            raise ValueError(f"This link is not in a circle any more: {':'.join(min(stale))}. Nothing was imported. Look at the preview again.")
+        for key, gone in cuts.items():
+            if key in rows:
+                rows[key] = without_prerequisites(rows[key], {targets.get(t, t) for t in gone})
+        entries = merged()
+        rings = circles(entries, [*own, *fixes])
+        inside = set().union(*rings)
+        if not inside:
+            return {}
+        skipped = {row["id"]: key for key, row in rows.items() if row["id"] in inside}
+        whole = replace(snapshot, entries=entries)
+        # A hidden note is never named or counted, so only the links between two that may be shown are.
+        seen, all_edges = organize.permitted(whole), edges(entries, rings)
+        if named := [key for i, key in skipped.items() if i in seen]:
+            found["dependency_cycles"] = named
+        shown = [
+            dict(id=name(k), text=start_of(entries[k], whole), target=name(t), target_text=start_of(entries[t], whole), can_leave_out=k in own)
+            for k, t in all_edges if k in seen and t in seen]
+        if shown:
+            found["circular_links"] = shown
+        if inside - seen.keys():
+            found["some_unavailable"] = True
+        fixes.update({k: None for k in fixes if k in inside})
+        return skipped
 
     def finish(snapshot, waiting, foreign, targets, coming, found):
         """Return the stored notes that get links now, and what waits after that. Each link is judged by this snapshot."""
-        fixes, after = {}, dict(waiting)
+        fixes, after, hopes = {}, dict(waiting), {}
         for key in (read_record(snapshot, receipt) or dict(added=()))["added"] if foreign else ():
             row, note = snapshot.entries.get(key), notes.get(originals.get(key, key))
             if row and note and same_note(row, note) and (bad := strayed(row, note, foreign)):
@@ -525,12 +619,12 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             if all(e["target"] in goal and goal[e["target"]] not in coming for e in item["links"]):
                 fixes[key] = with_links(row, item, goal)
                 del after[key]
-        if fixes:
-            found["completed_notes"] = [*fixes]
-        return fixes, after
+            else:
+                hopes[key] = with_links(row, item, {e["target"]: goal.get(e["target"]) for e in item["links"]})
+        return fixes, after, hopes
 
     def write(snapshot):
-        found, rows, fixes, waiting = plan(snapshot)
+        found, rows, fixes, waiting, skipped = plan(snapshot)
         keys = {row["id"]: key for key, row in rows.items()}
         # A digest is hidden by what its sources are now, so it never comes before them.
         order = sorted(rows.values(), key=lambda r: max((r["created_at"] for s in states(r) for e in s["links"] if e["type"] == "drawn_from"), default=""))
@@ -538,7 +632,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         before = read_waiting(snapshot) if linked else {}
         # A note that did not fit keeps its entry for the next commit.
         waiting = {**{k: v for k, v in waiting.items() if k not in fixes or k in batch}, **{k: before[k] for k in fixes if k in before and k not in batch}}
-        later = {i: (k, origin(notes[k])) for i, k in keys.items() if i not in batch}
+        later = {i: (k, origin(notes[k])) for i, k in {**keys, **skipped}.items() if i not in batch}
         for key in batch.keys() & keys.keys():
             batch[key], links = without_links(batch[key], later)
             if links:
@@ -553,6 +647,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             # An edited note stays one that a rollback keeps.
             if record and record["added"].get(key) == fingerprint(snapshot.entries[key]):
                 files[name] = new_record(dict(runs=[], **record) if "runs" not in record else record, {}, marks={key: fingerprint(batch[key])})
+        if batch and chosen:
+            files[receipt] = new_record(read_record(snapshot, receipt) if receipt not in files else dict(dict(runs=[]), **json.loads(files[receipt])), {}, left_out=chosen)
         if batch and waiting != before:
             files[WAITING] = store.dump(waiting) if waiting else None
         return (found, {keys[i]: row for i, row in batch.items() if i in keys}, bool(batch)), batch, files
@@ -579,8 +675,13 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                                "Run the same import again to finish it, or roll it back.") from error
     if apply and not copy_conflicts:
         # Another computer can write between commits. The last plan lists every note that was not written here.
-        first = {k: found[k] for k in ("removed_links", "dependency_cycles", "held") if k in found}
+        first = {k: found[k] for k in ("removed_links", "held") if k in found}
         found = dict(latest, new=added, **first)
+    elif apply:
+        # An edit during the import can close a circle, and then its tasks were not written either.
+        found.update({k: latest[k] for k in ("dependency_cycles", "circular_links", "some_unavailable") if k in latest})
+        for kind in ("new", "conflicting"):
+            found[kind] = [item for item in found[kind] if item["id"] not in found.get("dependency_cycles", ())]
     if remapped:
         found["remapped_links"] = [*remapped.values()]
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))

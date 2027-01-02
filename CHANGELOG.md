@@ -288,6 +288,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A Notion page whose note you moved to another project stays one note: `notion` and `notion_pages` with that `--project` use the moved note. A moved note that you deleted does not come back, and when a project has several notes of one page, none is changed. (#39)
 - In the window of a note, a search for a memory to link to keeps its results when the note is drawn again, such as after another link was made. They were gone until you pressed **Find** again.
 - An import that stops halfway leaves no link to a note that another device made under the same ID. The next run adds the missing links, shows in the preview which ones go to a copy, and repairs those that an earlier version left.
+- An import no longer writes tasks that would wait for themselves. The preview names the tasks and links of each circle, also in the dashboard, and `import --leave-out ID:TARGET` brings the tasks without the link that you choose.
 
 ### Security
 

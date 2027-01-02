@@ -143,8 +143,11 @@ class VaultTest(BulkCase):
         self.empty()
         for apply in (False, True):
             report = obsidian.import_vault(self.root / "vault", apply=apply)
-            self.assertEqual(report["dependency_cycles"], ["p/a.md", "p/b.md"])
-        self.assertNotIn("dependency_cycles", obsidian.import_vault(self.root / "vault"))
+            self.assertEqual((report["dependency_cycles"], report["new"]), (["p/a.md", "p/b.md"], []))
+        self.assertEqual(store.load().entries, {})
+        path.write_text(path.read_text("utf-8").replace(f'links: ["depends_on {a}"]\n', ""), "utf-8")
+        report = obsidian.import_vault(self.root / "vault", apply=True)
+        self.assertEqual((len(report["new"]), "dependency_cycles" in report), (2, False))
 
     def test_a_missing_folder_is_named(self):
         self.note("a")

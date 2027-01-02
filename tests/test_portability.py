@@ -791,6 +791,101 @@ class RollbackTest(PortabilityTest):
         self.assertEqual(store.load().entries[b], mine)
 
 
+class CircleTest(PortabilityTest):
+    def tasks(self, *edges, here=(), **extra):
+        """Write a file with tasks that wait for each other, such as "ab" for a that waits for b, into an empty repository. here: tasks that are there."""
+        self.use(FakeGitHub(), "target")
+        rows = {n: dict(store.new_entry(f"task {n}", "p"), id=f"{ord(n):032x}", task="todo", **extra.get(n, {})) for n in sorted({*"".join(edges)})}
+        for a, b in edges:
+            rows[a]["links"].append(dict(target=rows[b]["id"], type="depends_on"))
+        if here:
+            store.mutate(lambda _: (None, {rows[n]["id"]: rows[n] for n in here}))
+        self.write(dict(format=portability.KIND, version=portability.VERSION, notes=[r for n, r in rows.items() if n not in here]))
+        return {n: r["id"] for n, r in rows.items()}
+
+    def bring(self, *left, apply=True):
+        return portability.import_notes(self.file, apply, leave_out=left)
+
+    def edges(self):
+        return {(r["text"][-1], store.load().entries[e["target"]]["text"][-1]) for r in store.load().entries.values() for e in r["links"] if not r.get("deleted_at")}
+
+    def test_a_loop_is_named_and_not_written_without_a_choice(self):
+        for loop, rest in ((("ab", "ba"), "c"), (("ab", "bc", "ca"), "d")):
+            with self.subTest(loop):
+                keys = self.tasks(*loop, rest + "a")
+                preview, commits = self.bring(apply=False), self.github.commits
+                self.assertEqual({(r["id"], r["target"], r["can_leave_out"]) for r in preview["circular_links"]}, {(keys[a], keys[b], True) for a, b in loop})
+                self.assertEqual(set(preview["dependency_cycles"]), {keys[a] for a, _ in loop})
+                # Nobody said yes: nothing was written.
+                self.assertEqual(self.github.commits, commits)
+                for _ in range(2):
+                    self.bring()
+                    self.assertEqual({r["text"] for r in store.load().entries.values()}, {"task " + rest})
+                left = f"{keys[loop[0][0]]}:{keys[loop[0][1]]}"
+                self.assertEqual(self.bring(left, apply=False).get("circular_links"), None)
+                self.bring(left)
+                # The link of the task that was there before comes with the tasks.
+                self.assertEqual(self.edges(), {tuple(e) for e in (*loop[1:], rest + "a")})
+                commits = self.github.commits
+                for again in ((), (left,)):
+                    self.assertEqual(self.bring(*again)["new"] + self.bring(*again)["conflicting"], [])
+                self.assertEqual(self.github.commits, commits)
+
+    def test_a_task_that_waits_for_itself_is_refused(self):
+        keys = self.tasks("aa", "ba")
+        report = self.bring()
+        self.assertEqual([(r["id"], r["reason"]) for r in report["refused"]], [(keys["a"], "invalid links, one points to itself")])
+        self.assertEqual((list(store.load().entries), self.edges()), ([keys["b"]], set()))
+
+    def test_a_circle_through_a_task_that_is_here(self):
+        keys = self.tasks("ab", "bc", "ca", "cd", "dc", here="c")
+        there = store.load().entries[keys["c"]]
+        found = {(r["id"], r["target"]): r["can_leave_out"] for r in self.bring(apply=False)["circular_links"]}
+        self.assertEqual(found[keys["c"], keys["a"]], False)
+        with self.assertRaisesRegex(ValueError, "no such prerequisite"):
+            self.bring(f"{keys['c']}:{keys['a']}")
+        self.bring(f"{keys['b']}:{keys['c']}", f"{keys['d']}:{keys['c']}")
+        self.assertEqual((self.edges(), store.load().entries[keys["c"]]), ({("a", "b"), ("c", "a"), ("c", "d")}, there))
+        mine = brain.remember("mine", "p", task=True)["id"]
+        brain.link(mine, keys["c"], "depends_on")
+        portability.rollback_import(self.file, True)
+        rows = store.load().entries
+        self.assertEqual((rows[keys["c"]], [e["target"] for e in rows[mine]["links"]]), (there, [keys["c"]]))
+
+    def test_edits_meanwhile_are_seen(self):
+        keys = self.tasks("ab", "bc", here="c")
+        real, calls = store.mutate, []
+
+        def mutate(change, message, *reason, **way):
+            calls.append(message)
+            if len(calls) == 2:
+                # a is there, b is not. This link closes a circle.
+                brain.link(keys["c"], keys["a"], "depends_on")
+            return real(change, message, *reason, **way)
+        with patch.object(portability, "BATCH_NOTES", 1), patch.object(portability.store, "mutate", mutate):
+            report = self.bring()
+        self.assertEqual((self.edges(), report["dependency_cycles"]), ({("c", "a")}, [keys["b"]]))
+        self.assertEqual([r["id"] for r in report["new"]], [keys["a"]])
+        # The circle that the preview showed was opened by somebody else.
+        keys = self.tasks("ab", "ba", here="b")
+        left = f"{keys['a']}:{keys['b']}"
+        self.assertNotIn("circular_links", self.bring(left, apply=False))
+        store.mutate(lambda s: (None, {keys["b"]: store.revise(s.entries[keys["b"]], "unlink", links=[])}))
+        with self.assertRaisesRegex(ValueError, "not in a circle any more"):
+            self.bring(left)
+        self.assertEqual(len(store.load().entries), 1)
+
+    def test_a_hidden_task_in_a_circle_is_never_named(self):
+        keys = self.tasks("ab", "bc", "ca", here="c", c=dict(project="closed"))
+        with patch.object(portability.organize, "left_out", return_value={"closed"}):
+            report = self.bring()
+        self.assertEqual({(r["id"], r["target"]) for r in report["circular_links"]}, {(keys["a"], keys["b"])})
+        self.assertTrue(report["some_unavailable"])
+        self.assertNotIn(keys["c"], json.dumps(report))
+        self.assertNotIn("task c", json.dumps(report))
+        self.assertEqual(list(store.load().entries), [keys["c"]])
+
+
 class CommandLineTest(PortabilityTest):
     def run_cli(self, *arguments, stdin=""):
         out, err = io.StringIO(), io.StringIO()
@@ -871,6 +966,16 @@ class CommandLineTest(PortabilityTest):
             code, out, err = self.run_cli("import", str(self.file), "--json", *extra)
             self.assertEqual((code, len(json.loads(out)["refused"]), err), (3, 1, ""))
         self.assertEqual(len(store.load().entries), 2)
+
+    def test_tasks_in_a_circle_change_the_exit_code(self):
+        keys = CircleTest.tasks(self, "ab", "ba")
+        code, out, _ = self.run_cli("import", str(self.file), "--apply", "--json")
+        self.assertEqual((code, len(json.loads(out)["circular_links"]), store.load().entries), (3, 2, {}))
+        code, _, _ = self.run_cli("import", str(self.file), "--leave-out", f"{keys['a']}:{keys['b']}", "--apply")
+        self.assertEqual((code, len(store.load().entries)), (0, 2))
+        code, _, err = self.run_cli("import", str(self.file), "--leave-out", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("ID:TARGET", err)
 
     def test_model_download_can_finish(self):
         thread = Mock()
