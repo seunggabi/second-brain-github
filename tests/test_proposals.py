@@ -497,7 +497,7 @@ class TextTest(ProposalTest):
         context = brain.SimpleNamespace(session=brain.SimpleNamespace(client_params=brain.SimpleNamespace(
             clientInfo=brain.SimpleNamespace(name="evil`](http://x) @octocat\n# x"))))
         with patch.object(brain.server, "get_context", return_value=context):
-            self.assertEqual(proposals.client(), "Proposed by the AI client `evil (http x) octocat x`.")
+            self.assertEqual(proposals.client(), "Proposed by the AI client `evil http x octocat x`.")
 
 
 class RetryTest(ProposalTest):

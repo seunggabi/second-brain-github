@@ -591,7 +591,8 @@ def client_name():
         name = name or brain.server.get_context().session.client_params.clientInfo.name
     given = str(name)[:1000]
     shown = store.plain(given)
-    name = re.sub(r"[(\s]*\(\s*remote[\s)]*", " ", re.sub(r"[^\w .()-]", " ", shown), flags=re.IGNORECASE)
+    # No brackets, so that no name can look like the mark, whatever letters it is made of.
+    name = re.sub(r"[^\w .-]", " ", shown)
     mark = "(remote) " if remote else ""
     name = " ".join(name.split())[:store.CLIENT_CHARS - len(mark)].strip()
     # Without its punctuation a secret may no longer look like one.

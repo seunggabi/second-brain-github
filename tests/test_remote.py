@@ -167,7 +167,7 @@ class OriginTest(RemoteTest):
         self.assertFalse(self.call(token, "standing_instructions", project="p")[0])
 
     def test_the_history_names_the_session_as_remote(self):
-        for given, shown in (("Dashboard", "(remote) Dashboard"), ("(remote) You", "(remote) You"), ("((remote)remote) x", "(remote) remote) x"),
+        for given, shown in (("Dashboard", "(remote) Dashboard"), ("(remote) You", "(remote) remote You"), ("[owner] (x", "(remote) owner x"),
                              (ORDER, "(remote)"), ("x" * 200, "(remote) " + "x" * 51)):
             client = self.register(client_name=given)
             token = self.exchange(client, self.code(client, scope="write"))["access_token"]
@@ -182,9 +182,10 @@ class OriginTest(RemoteTest):
                 self.assertEqual([h.get("client") for h in row["history"]], [shown] * len(row["history"]))
                 self.assertTrue(all(store.is_signature(h) for h in row["history"]))
         # A local client cannot take the mark.
-        named = unittest.mock.Mock(**{"session.client_params.clientInfo.name": "((Remote)remote) ( remote ) x"})
-        with unittest.mock.patch.object(brain.server, "get_context", lambda: named):
-            self.assertNotRegex(proposals.client_name(), r"(?i)\(\s*remote")
+        for name in ("((Remote)remote) ( remote ) x", "(r\u0435mote) x", "(re mote) x", "\uff08remote\uff09 x", "\uff3bremote\uff3d x", "\u2768remote\u2769 x"):
+            named = unittest.mock.Mock(**{"session.client_params.clientInfo.name": name})
+            with self.subTest(name), unittest.mock.patch.object(brain.server, "get_context", lambda: named):
+                self.assertRegex(proposals.client_name(), r"^[\w ]*x$")
 
     def test_two_sessions_with_the_same_operation_id(self):
         answers = []
