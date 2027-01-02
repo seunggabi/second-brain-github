@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 from unittest.mock import patch
 
+import outside
 import push
 
 # The browser of the example in RFC 8291, so that the tests can read what it gets.
@@ -56,17 +57,17 @@ class PushService:
         self.server.handle_error = lambda *args: None
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
-    def connect(self, host):
+    def connect(self, host, limit):
         # The real one refuses this computer, so only the tests replace it. The name is checked as before.
-        push.public(host)
-        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=push.LIMIT)
+        outside.public(host)
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=limit)
         connection.connect()
         return connection
 
     def patches(self):
         """What a test has to replace: where a name leads to, and the connection."""
-        real = push.socket.getaddrinfo
-        return [patch.object(push, "connect", self.connect), patch.object(push.socket, "getaddrinfo", side_effect=lambda host, port, *args, **more: (
+        real = outside.socket.getaddrinfo
+        return [patch.object(outside, "connect", self.connect), patch.object(outside.socket, "getaddrinfo", side_effect=lambda host, port, *args, **more: (
             [(2, 1, 6, "", ("93.184.216.34", port))] if host == "push.example.net" else real(host, port, *args, **more)))]
 
     def texts(self):

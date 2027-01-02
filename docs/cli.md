@@ -425,7 +425,7 @@ This writes every task with a due date as an all-day event, or at its time if it
 
 ## Events from a calendar file
 
-Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network.
+Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network. To read a calendar without exporting it each time, use its [private address](#events-from-the-address-of-a-calendar).
 
 ```sh
 .venv/bin/python src/cli.py calendar_import ~/events.ics
@@ -444,6 +444,32 @@ The first command only lists what would happen, the text that would be saved and
 - Events marked private or confidential are left out unless you pass `--include-private`.
 - Capture source rules apply as to any import (`import:PROJECT`).
 - The text was written by others: it is marked so, orders to an AI wait for your review, and text that looks like a secret is refused (exit code 3). The report shows `[withheld]` in place of both, also in the preview, because an AI may read it. The file itself shows the text.
+
+## Events from the address of a calendar
+
+Google Calendar, Outlook and iCloud can each give one calendar a private address that ends in an `.ics` file. With it the same import works without an exported file:
+
+```sh
+.venv/bin/python src/cli.py calendar_import --address
+.venv/bin/python src/cli.py calendar_import --address --project work --days 30 --past 0
+```
+
+The command asks for the address and does not show it. Then it lists what would happen, as for a file, and writes only after you type `yes`. With `--apply` it writes without that question.
+
+**The address is a secret.** Who has it can read the whole calendar until you withdraw it. So it is never an argument, and it is not saved: you paste it again each time. No error, note or file holds it. The command works only when you type at a terminal, not for an AI client, a job or the dashboard.
+
+| Service | Where the address is | How to withdraw it |
+|---|---|---|
+| Google Calendar | **Settings**, your calendar under **Settings for my calendars**, **Integrate calendar**, **Secret address in iCal format** | **Reset** |
+| Outlook on the web | **Settings**, **Shared calendars**, **Publish a calendar**, then the ICS link | **Unpublish** |
+| iCloud.com | **Calendar Information** next to the calendar, **Public Calendar**, **Copy** | Turn off **Public Calendar** |
+
+These names are from the help pages of the three services. The import was tested with invented calendars on a local server, not with the real services.
+
+- One address is one calendar. The program sees no other one, signs in nowhere and cannot change anything there. Everything that the service puts at the address is downloaded; events outside your selection are dropped on this computer.
+- The rules of a file apply: the same window, private events, left out details and review. A calendar that you read once as a file and once by its address gives no second note if the service uses the same event IDs in both.
+- Only `https` is used, and `webcal://` is read as `https://`. The address and up to three redirects must lead to a public server with a valid certificate. A download ends after one minute or at 50 MB. Looking up the name of the server is not part of that minute and can take longer.
+- An answer that is no calendar, such as a page to sign in, changes nothing. An event that is missing from an answer, also from an empty calendar, keeps its note.
 
 ## Tasks that wait for others
 
@@ -583,7 +609,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `mailbox`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail`, `mailbox` or `calendar_import` left a note out because you deleted it for good. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `notion_pages`, `mail`, `mailbox`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail`, `mailbox` or `calendar_import` left a note out because you deleted it for good. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -1013,6 +1039,34 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
 
 A page whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` saves it.
+
+### Pages straight from Notion
+
+`notion_pages` reads pages that you choose from Notion itself, without an export. It was tested only with a made-up server, not with the real service. macOS and Linux only.
+
+Notion needs a connection that may only read:
+
+1. Open [the connections of your workspace](https://app.notion.com/developers/connections) and choose **New connection**. Only an owner of the workspace can do this. Choose **API token** as the authentication method.
+2. Under the capabilities turn on only **Read content**, and choose **No user information**.
+3. Open a page in Notion, then **•••**, **Connections**, **Add connection**, and choose yours. It can then read this page and the pages below it, and nothing else.
+4. Copy the token from the **Configuration** tab when the command asks for it.
+
+```sh
+.venv/bin/python src/cli.py notion_pages --project work
+.venv/bin/python src/cli.py notion_pages --page PAGE_ID --page PAGE_ID --with-children
+```
+
+- It works only at a terminal. It asks for the token each time, does not show it and saves it nowhere. Do not write the token on the command line.
+- Without `--page` it lists the ID, the last edit and the title of up to 1,000 pages, and you type the IDs. Only the chosen pages are read, and with `--with-children` also the pages below them, up to 200 together. Then you see what would be saved, and nothing is saved without a `y`.
+- It only reads, from `https://api.notion.com` with the API version `2026-12-01`, the newest in Notion's reference on 2027-01-02: the list of pages, a page and its blocks.
+- The same page from an export and from Notion is one note, whichever came first, when both go to the same `--project`. This needs the page ID at the end of the file name in the export. Notion does not document that name.
+- A page that changed, also by a new title, brings its new text to the note and is listed under `updated`. A note that you edited or approved is left alone and listed under `changed`, also when you edited it back or used `undo`. So is a note from an export that was imported before this version, because nothing tells whether you edited it. An update changes only the text, not the tags or links. `undo` takes one update back, and `rollback` takes back only new notes.
+- The first run after an export can list pages as `updated` that nobody changed, because Notion writes an export a little differently.
+- A chosen page that is gone or no longer shared is listed under `missing`, and its note stays. A page below another one that disappeared is only noticed when you name it with `--page`.
+- The fields of a page stand below its title, and `Tags` becomes the tags of the note. Of pictures and other files only the name is kept, because their address is a secret for an hour. Any other address that carries a signature or a token, also one that somebody typed, becomes `[address left out]`, or a link without its target. The rows of a database are pages of their own in the list.
+- What cannot be read, such as meeting notes, leaves one line in the text of a new note and is counted under `left_out`. A page with such a part, also a database in it, never changes a note that exists: it is listed under `not_read_whole`.
+- When Notion limits requests, the command waits as long as Notion says. After 15 minutes of reading it stops and saves nothing.
+- Exit code 3 also means that a page is `missing`. The gate for text by others, the rule `import:PROJECT` in `sources` and `--include-deleted` work as for an export.
 
 ## Limits to know
 

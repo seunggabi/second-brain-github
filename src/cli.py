@@ -30,6 +30,7 @@ import imap_mail
 import links
 import mail
 import notion
+import notion_pages
 import obsidian
 import phone
 import portability
@@ -207,8 +208,9 @@ def build_parser(tools):
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
-    sub = command("calendar_import", "Save events of a calendar file (.ics) as notes. Writes only with --apply.")
-    sub.add_argument("path")
+    sub = command("calendar_import", "Save events of a calendar file (.ics), or of a calendar with a private address, as notes. Writes only with --apply or after a yes.")
+    sub.add_argument("path", nargs="?")
+    sub.add_argument("--address", action="store_true", help="ask at this terminal for the private address of a calendar, in place of a file")
     sub.add_argument("--project", default="default")
     sub.add_argument("--days", type=int, default=60, help="how many coming days")
     sub.add_argument("--past", type=int, default=7, help="how many past days")
@@ -288,6 +290,11 @@ def build_parser(tools):
     sub.add_argument("--exclude", action="append", help="skip matching names or paths, for example 'Private*'")
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("notion_pages", "Read chosen pages from Notion itself. Asks for a token and for a yes, so it works only at a terminal.")
+    sub.add_argument("--page", action="append", dest="pages", metavar="ID", help="read this page without the list. Can be repeated")
+    sub.add_argument("--with-children", action="store_true", help="also read the pages below the chosen ones")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -395,6 +402,26 @@ def show_activity(since, operation, result, redact, keep_days):
     return [{k: len(v) if redact and k == "ids" else v for k, v in r.items()} for r in rows]
 
 
+def import_from_address(arguments):
+    """Ask for the address once. What a yes writes is the calendar that the preview showed, not a later one."""
+    data = calendar_import.download(calendar_import.ask_address())
+    print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
+    # One date for both, because midnight can pass before the yes.
+    arguments["today"] = brain.today()
+    result = calendar_import.import_calendar(**arguments, data=data)
+    if arguments["apply"] or not any(result[k] for k in ("new", "updated", "trashed")):
+        return result
+    # The report goes to the standard output once, so the preview and the question go beside it.
+    print(render(result), end="\n\nType yes to write it: ", file=sys.stderr, flush=True)
+    try:
+        answer = input()
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "yes":
+        return dict(applied=False, summary="Nothing was changed.")
+    return calendar_import.import_calendar(**dict(arguments, apply=True), data=data)
+
+
 def run(name, arguments, confirmed):
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
@@ -424,6 +451,8 @@ def run(name, arguments, confirmed):
         return mail.save_mail(**arguments)
     if name == "mailbox":
         return read_mailbox(**arguments)
+    if name == "notion_pages":
+        return notion_pages.notion_pages(**arguments, show=lambda report: print(render(report), file=sys.stderr, flush=True))
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -452,6 +481,13 @@ def run(name, arguments, confirmed):
                                    "Pass --yes to delete the memory.")
     if name not in ("settle_held", "proposed_links", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "calendar_import", "import", "rollback", "obsidian", "notion"):
         return call(name, arguments)
+    if name == "calendar_import":
+        if arguments.pop("address"):
+            if arguments["path"] is not None:
+                raise ValueError("--address takes no value and no file. It asks for the address, which would otherwise stay in the history of your shell.")
+            return import_from_address(arguments)
+        if arguments["path"] is None:
+            raise ValueError("Enter the calendar file, or --address.")
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
@@ -598,8 +634,8 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or result.get("deleted_before")
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
         or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 

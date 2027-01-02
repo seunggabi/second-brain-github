@@ -1,19 +1,27 @@
-"""Save selected events of a calendar file (.ics) that the user exported as notes. No account, no network.
+"""Save selected events of a calendar as notes: of a file (.ics) that the user exported, or from the private address of one calendar. No account.
 
 One event is one note; a repeating event is one note on its next date in the window, never a repeat rule,
 because a note cannot express intervals, an end or exceptions.
 """
 import calendar
+import getpass
 import html
+import http.client
 import os
 import re
+import ssl
+import sys
+import time
+import warnings
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone, tzinfo
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import brain
 import digest
 import guard
+import outside
 import privacy
 import sources
 import store
@@ -24,6 +32,9 @@ SOURCE = "ics"
 SCOPE = "events"
 EVENT_LIMIT = 200
 FILE_LIMIT = 50_000_000
+# Seconds for a whole download with its redirects, and for one connection.
+DOWNLOAD_LIMIT, CONNECT_LIMIT = 60, 10
+REDIRECTS = 3
 VEVENT_LIMIT = 50_000
 DAYS_LIMIT = 366
 # Days that all repeats of one file may be followed together, so that a hostile file still ends.
@@ -63,6 +74,65 @@ CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference
 
 class Unsupported(ValueError):
     pass
+
+
+# ---- the address of a calendar: who has it reads the calendar, so no error, note or file holds it ----
+
+def ask_address():
+    """Ask for the address without showing it. An argument would stay in the history of the shell and in the list of processes."""
+    if not sys.stdin.isatty():
+        raise ValueError("--address works only at a terminal, because the address is a secret that you type or paste yourself.")
+    with warnings.catch_warnings():
+        # Without control of the terminal getpass would show what is typed.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass("Private address of the calendar (not shown): ").strip()
+        except (getpass.GetPassWarning, EOFError):
+            raise ValueError("No address was read, so nothing was changed.") from None
+
+
+def request(address, end):
+    """Ask once and return (status, next address, content). Raise one of few fixed errors, because those of the libraries can quote the address."""
+    try:
+        if not outside.ADDRESS.fullmatch(address):
+            raise outside.NotPublic
+        to, left = urlsplit(address), end - time.monotonic()
+        # Three addresses and the handshake can take this long each.
+        connection = outside.connect(to.hostname, min(CONNECT_LIMIT, max(left, 0.01) / 4))
+        with outside.timed(connection, max(end - time.monotonic(), 0)):
+            connection.request("GET", to.path + f"?{to.query}" * bool(to.query), headers={"User-Agent": "calendar-import", "Accept": "text/calendar"})
+            answer = connection.getresponse()
+            if answer.status in (301, 302, 303, 307, 308):
+                return answer.status, urljoin(address, answer.headers.get("Location", "")).partition("#")[0], b""
+            data = answer.read(FILE_LIMIT + 1) if answer.status == 200 else b""
+        # A connection that was cut can look like the end of the answer.
+        if time.monotonic() >= end or answer.status == 200 and answer.length and len(data) <= FILE_LIMIT:
+            raise TimeoutError
+        return answer.status, "", data
+    except outside.NotPublic:
+        raise ValueError("This address, or one that it leads to, is not a public https address, so nothing was read.") from None
+    except ssl.SSLCertVerificationError:
+        raise ValueError("The server has no valid certificate for this address, so nothing was read.") from None
+    except (OSError, ValueError, http.client.HTTPException):
+        raise ValueError("The calendar could not be read completely in time. Check the address and your connection, then try again.") from None
+
+
+def download(address):
+    """Return the calendar at a private address. Every redirect is checked like the address itself."""
+    end, address = time.monotonic() + DOWNLOAD_LIMIT, re.sub(r"(?i)^webcal://", "https://", address).partition("#")[0]
+    for _ in range(REDIRECTS + 1):
+        status, address, data = request(address, end)
+        if not address:
+            break
+    else:
+        raise ValueError(f"The address leads on more than {REDIRECTS} times, so nothing was read.")
+    if status != 200:
+        raise ValueError(f"The server answered with the status {status} and no calendar. The address may be wrong, or it was reset.")
+    if len(data) > FILE_LIMIT:
+        raise ValueError("The calendar is too large, so nothing was read.")
+    if not data.removeprefix(b"\xef\xbb\xbf").lstrip()[:15].upper() == b"BEGIN:VCALENDAR":
+        raise ValueError("The server answered, but not with a calendar. Copy the private address in iCal format, not the address of a page.")
+    return data
 
 
 # ---- reading the file ----
@@ -608,23 +678,25 @@ def moved_here(row):
     return len(lines) < 2 or lines[1] != f"Date: {row.get('due')}"
 
 
-def import_calendar(path, project="default", days=60, past=7, include_private=False, apply=False, today="", local=None, include_deleted=False):
+def import_calendar(path, project="default", days=60, past=7, include_private=False, apply=False, today="", local=None, include_deleted=False, data=None):
     """Preview the notes that a calendar file would add, change or move to the trash. Write only with apply.
 
     A note that was edited here is left alone. An event that is not in the file or in the window keeps its note.
     An event whose note was deleted for good is only named, unless include_deleted is set.
+    data: what download returned, in place of a file.
     """
     if not (0 <= days <= DAYS_LIMIT and 0 <= past <= DAYS_LIMIT):
         raise ValueError(f"--days and --past go from 0 to {DAYS_LIMIT}.")
     project = store.composed(project.strip())
     if not project:
         raise ValueError("Enter a project.")
-    if not os.path.isfile(path):
-        raise ValueError("The calendar file was not found.")
-    with open(path, "rb") as file:
-        data = file.read(FILE_LIMIT + 1)
-    if len(data) > FILE_LIMIT:
-        raise ValueError("The file is too large. Export one calendar at a time.")
+    if data is None:
+        if not os.path.isfile(path):
+            raise ValueError("The calendar file was not found.")
+        with open(path, "rb") as file:
+            data = file.read(FILE_LIMIT + 1)
+        if len(data) > FILE_LIMIT:
+            raise ValueError("The file is too large. Export one calendar at a time.")
     today = date.fromisoformat(today or brain.today())
     items, gone, present, left, dropped, unsupported = select(parse(data), today, days, past, include_private, local)
     keys = {i["id"]: sync.digest(f"sync:{SOURCE}:{i['id']}")[:32] for i in [*present, *gone]}

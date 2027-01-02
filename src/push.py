@@ -7,19 +7,16 @@ has one address for all of them. An address lets its reader send messages to tha
 import base64
 import contextlib
 import http.client
-import ipaddress
 import json
 import os
 import re
 import shutil
-import socket
-import ssl
 import subprocess
-import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import maintenance
+import outside
 import profiles
 import store
 
@@ -30,8 +27,6 @@ LIMIT = 10
 # After a day a reminder that no browser took is dropped.
 KEEP = 86400
 BROWSERS = 10
-# Only a name, whose last part starts with a letter, so no address of a computer in any spelling, no user name and no other port. What the name leads to is checked too.
-ENDPOINT = re.compile(r"https://(?=[^/]{1,253}(?::443)?/)([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*(:443)?/[\w.~!$&'()*+,;=:@%/?-]{1,2000}", re.ASCII)
 WRONG = "This browser gave no address of a push service that can be used, so nothing was turned on."
 
 
@@ -42,7 +37,7 @@ def path():
 def usable(state):
     try:
         return (isinstance(state["key"], dict) and isinstance(state["public"], str) and isinstance(state["node"], str)
-                and state["failed"] in ("", DUE, TEST) and all(set(b) == {"endpoint", "p256dh", "auth"} and ENDPOINT.fullmatch(b["endpoint"]) for b in state["browsers"]))
+                and state["failed"] in ("", DUE, TEST) and all(set(b) == {"endpoint", "p256dh", "auth"} and outside.ADDRESS.fullmatch(b["endpoint"]) for b in state["browsers"]))
     except (KeyError, TypeError):
         return False
 
@@ -83,53 +78,15 @@ def node(state, **work):
         raise ValueError("Node.js 18.3 or newer did not answer, and push messages need it. Install it, then try again.") from None
 
 
-def public(host):
-    """Return the addresses of a server, or raise when one of them belongs to this computer or to a private network."""
-    found = [ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
-    for ip in found:
-        # The rest of IPv6 and 6to4 can hold an address of a private network inside.
-        inside = ip.version == 6 and (ip not in ipaddress.ip_network("2000::/3") or ip.sixtofour)
-        if inside or not ip.is_global or ip.is_multicast:
-            raise ValueError(WRONG)
-    return [str(ip) for ip in found]
-
-
-def connect(host):
-    """Connect to an address that was checked. The name is not looked up again, because it could lead elsewhere by then."""
-    connection = http.client.HTTPSConnection(host, timeout=LIMIT)
-    connection.auto_open = False
-    addresses = public(host)[:3]
-    for address in addresses:
-        try:
-            raw = socket.create_connection((address, 443), LIMIT)
-            break
-        except OSError:
-            if address == addresses[-1]:
-                raise
-    try:
-        connection.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
-    except BaseException:
-        raw.close()
-        raise
-    return connection
-
-
 def post(endpoint, message):
     """Send one message and return the status of the answer. http.client follows no redirect."""
-    if not ENDPOINT.fullmatch(endpoint):
+    if not outside.ADDRESS.fullmatch(endpoint):
         raise ValueError(WRONG)
     address = urlsplit(endpoint)
-    connection = connect(address.hostname)
-    # The limit of a connection starts again with each byte, so a slow server could hold this for ever.
-    stop = threading.Timer(LIMIT, connection.sock.shutdown, [socket.SHUT_RDWR])
-    stop.start()
-    try:
+    with outside.timed(outside.connect(address.hostname, LIMIT), LIMIT) as connection:
         connection.request("POST", address.path + f"?{address.query}" * bool(address.query), base64.urlsafe_b64decode(message["body"] + "=="), {
             "Authorization": message["authorization"], "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": str(KEEP)})
         return connection.getresponse().status
-    finally:
-        stop.cancel()
-        connection.close()
 
 
 def send(word, only=None):
@@ -191,12 +148,14 @@ def on(given, made_with):
     """Turn on a browser. given: its subscription. made_with: the public key that it was made with."""
     try:
         browser = dict(endpoint=given["endpoint"], **{name: given["keys"][name].rstrip("=") for name in ("p256dh", "auth")})
-        if not (ENDPOINT.fullmatch(browser["endpoint"]) and re.fullmatch(r"B[\w-]{86}", browser["p256dh"], re.ASCII) and re.fullmatch(r"[\w-]{22}", browser["auth"], re.ASCII)):
+        if not (outside.ADDRESS.fullmatch(browser["endpoint"]) and re.fullmatch(r"B[\w-]{86}", browser["p256dh"], re.ASCII) and re.fullmatch(r"[\w-]{22}", browser["auth"], re.ASCII)):
             raise ValueError
     except (KeyError, TypeError, AttributeError, ValueError):
         raise ValueError(WRONG) from None
     try:
-        public(urlsplit(browser["endpoint"]).hostname)
+        outside.public(urlsplit(browser["endpoint"]).hostname)
+    except outside.NotPublic:
+        raise ValueError(WRONG) from None
     except OSError:
         raise ValueError("The push service of this browser was not found, so nothing was turned on. Check your connection, then try again.") from None
     with store.locked(path()):

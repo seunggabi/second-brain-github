@@ -52,7 +52,7 @@ const say = text => { $('status').textContent = worded(text) }
 try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
 
 const LIMIT = 1_000_000, tried = new Set()
-let page = null, origin = '', heard = false, asked = 0, token = '', shown = false, busy = false, saved = false, armed = 0
+let page = null, origin = '', heard = false, asked = 0, token = '', shown = false, busy = false, sent = false, saved = false, armed = 0
 
 async function clip(apply) {
   let response, result
@@ -122,7 +122,8 @@ async function preview() {
     $('text').textContent = found.text
     $('found').hidden = false
     shown = true
-    first = found.redacted.length ? 'Check the text. What looked like a secret was replaced. Nothing is saved yet.' : 'Check the text. Nothing is saved yet.'
+    // The answer to a save that was tried can be lost, so after a new start of the dashboard nobody knows that.
+    first = ['Check the text.', found.redacted.length && 'What looked like a secret was replaced.', !sent && 'Nothing is saved yet.'].filter(Boolean).join(' ')
     say(first)
   } catch (error) {
     say(error.error)
@@ -138,7 +139,7 @@ $('save').onclick = async () => {
     missed()
     return arm()
   }
-  busy = true
+  busy = sent = true
   arm()
   try {
     const found = await clip(true)

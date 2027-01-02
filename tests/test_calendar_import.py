@@ -1,5 +1,8 @@
 import contextlib
 import io
+import json
+import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -14,6 +17,7 @@ import digest
 import sources
 import store
 import tasks
+from tests.calendar_service import ADDRESS, HOST, OTHER, SECRET_PART, WRONG, CalendarService
 from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "a1B2" * 9
@@ -365,6 +369,244 @@ class CalendarImportTest(RepositoryTest):
         self.assertIn(title.strip(), self.notes())
         report = self.bring(event("1@second-brain-github", day("20270105")), apply=False)
         self.assertEqual(report["new"], [])
+
+
+PATH = ADDRESS.removeprefix(f"https://{HOST}")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "needs a certificate of its own")
+class AddressTest(CalendarImportTest):
+    """Every test of a file runs here again with the same calendar at an address."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.service = CalendarService(folder.name)
+        cls.addClassCleanup(cls.service.close)
+
+    def setUp(self):
+        super().setUp()
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.service.answers, self.service.asked, self.service.got = {}, [], []
+        names = patch.dict(self.service.names)
+        for item in (*self.service.patches(), names, patch.dict(os.environ, HOME=self.home.name)):
+            item.start()
+            self.addCleanup(item.stop)
+        self.said = []
+
+    def serve(self, *parts):
+        self.service.answers[PATH] = (200, {"Content-Type": "text/calendar"}, ics(*parts).encode())
+
+    def bring(self, *parts, apply=True, today="2027-01-01", **options):
+        self.serve(*parts)
+        return calendar_import.import_calendar(None, apply=apply, today=today, local=SEOUL, data=calendar_import.download(ADDRESS), **options)
+
+    def typed(self, *options, address=ADDRESS, answer="", terminal=True):
+        """Run the command as somebody at a terminal. Return (exit code, standard output, standard error)."""
+        out, err, keys = io.StringIO(), io.StringIO(), io.StringIO(answer)
+        keys.isatty = lambda: terminal
+        with patch("sys.stdin", keys), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                patch.object(calendar_import.getpass, "getpass", return_value=address) as asked:
+            code = cli.main(["calendar_import", *options])
+        self.asked = asked.called
+        self.said += [out.getvalue(), err.getvalue()]
+        return code, out.getvalue(), err.getvalue()
+
+    def nothing_kept(self):
+        """The secret is in no output, no stored note and no file."""
+        folders = [self.home.name, os.environ["BRAIN_CACHE_DIR"]]
+        files = [f for folder in folders for f in Path(folder).rglob("*") if f.is_file()]
+        everything = "".join([*self.said, json.dumps(self.github.files), *map(str, files)]).encode() + b"".join(f.read_bytes() for f in files)
+        for part in (SECRET_PART, HOST, OTHER, WRONG):
+            self.assertNotIn(part.encode(), everything)
+
+    def soon(self, *more):
+        return event("soon@google.com", day(brain.today().replace("-", "")), "Dentist", *more)
+
+    def test_a_file_and_the_address_of_one_calendar_give_the_same_notes(self):
+        parts = [event("a@google.com", ny("20270105T090000"), "Standup", "RRULE:FREQ=WEEKLY", "ATTENDEE:mailto:sam@example.com"),
+                 event("b", day("20270106"), "Secret plan", "CLASS:PRIVATE"), event("c", day("20270107"), "Gone", "STATUS:CANCELLED")]
+        by_file = CalendarImportTest.bring(self, *parts)
+        notes, commits = self.notes(), self.github.commits
+        self.assertEqual(set(notes), {"Standup"})
+        by_address = self.bring(*parts)
+        self.assertEqual((len(by_address["unchanged"]), by_address["new"], self.github.commits, self.notes()), (1, [], commits, notes))
+        for name in ("fields", "left_out", "dropped", "unsupported", "window"):
+            self.assertEqual(by_address[name], by_file[name])
+        self.nothing_kept()
+
+    def test_a_weekly_event_keeps_its_clock_through_a_change_to_summer_time(self):
+        weekly = event("w", ny("20270105T090000"), "Standup", "RRULE:FREQ=WEEKLY")
+        for today, due, clock in (("2027-03-08", "2027-03-09", "23:00"), ("2027-03-15", "2027-03-16", "22:00")):
+            self.bring(weekly, today=today, past=0)
+            self.assertEqual(len(self.notes()), 1)
+            row = self.notes()["Standup"]
+            self.assertEqual(row["due"], due)
+            self.assertIn(clock, row["text"])
+            self.assertEqual(len(self.bring(weekly, today=today, past=0)["unchanged"]), 1)
+
+    def test_an_empty_calendar_is_not_taken_for_cancelled_events(self):
+        self.bring(event("a", day("20270105")))
+        commits = self.github.commits
+        report = self.bring()
+        self.assertEqual((report["trashed"], len(report["not_in_selection"]), self.github.commits, list(self.notes())), ([], 1, commits, ["Dentist"]))
+
+    def test_the_command_asks_once_shows_what_comes_and_writes_after_a_yes(self):
+        self.serve(self.soon())
+        for answer in ("no\n", "", "y\n"):
+            code, out, err = self.typed("--address", answer=answer)
+            self.assertEqual((code, self.notes()), (0, {}))
+            self.assertIn("Dentist", err)
+            self.assertIn("Nothing was changed", out)
+        # The service changes the event while the user reads. What was shown is written.
+        real = calendar_import.download
+
+        def once(address):
+            data = real(address)
+            self.serve(event("soon@google.com", day(brain.today().replace("-", "")), "Swapped"))
+            return data
+        with patch.object(calendar_import, "download", once):
+            code, out, _ = self.typed("--address", "--json", address=ADDRESS.replace("https", "WebCal"), answer="yes\n")
+        self.assertEqual((code, json.loads(out)["applied"], list(self.notes())), (0, True, ["Dentist"]))
+        self.serve(self.soon())
+        commits = self.github.commits
+        self.assertIn("1 unchanged", self.typed("--address", "--apply")[1])
+        self.assertEqual(self.github.commits, commits)
+        self.nothing_kept()
+        self.assertEqual({h for _, headers in self.service.got for h in headers}, {"Host", "Accept-Encoding", "User-Agent", "Accept"})
+        self.assertEqual({headers["User-Agent"] for _, headers in self.service.got}, {"calendar-import"})
+
+    def test_a_yes_after_midnight_writes_what_the_preview_showed(self):
+        self.serve(event("w", day("20270105"), "Standup", "RRULE:FREQ=DAILY"))
+        days = ["2027-01-05", "2027-01-06"]
+        with patch.object(brain, "today", lambda: days.pop(0) if len(days) > 1 else days[0]):
+            code, out, err = self.typed("--address", "--past", "0", "--json", answer="yes\n")
+        self.assertIn("Date: 2027-01-05", err)
+        self.assertEqual((code, json.loads(out)["window"]["first"], self.notes()["Standup"]["due"]), (0, "2027-01-05", "2027-01-05"))
+
+    def test_the_address_is_asked_for_only_at_a_terminal_and_is_no_argument(self):
+        self.serve(self.soon())
+        for options, more, text in ((["--address"], dict(terminal=False), "only at a terminal"), (["--address", ADDRESS], {}, "takes no value"),
+                                    ([ADDRESS], {}, "was not found"), ([], {}, "--address")):
+            with self.subTest(options):
+                code, _, err = self.typed(*options, **more)
+                self.assertEqual((code, self.asked, self.service.got), (1, False, []))
+                self.assertIn(text, err)
+        # argparse would repeat the value.
+        problems = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(problems):
+            cli.main(["calendar_import", "--address=" + ADDRESS])
+        self.said.append(problems.getvalue())
+        self.nothing_kept()
+
+    def refused(self, text, address=ADDRESS):
+        """The command says so plainly, without the address, and changes nothing."""
+        commits, started = self.github.commits, time.monotonic()
+        code, out, err = self.typed("--address", "--apply", address=address)
+        self.assertEqual((code, out, self.github.commits), (1, "", commits))
+        self.assertIn(text, err)
+        self.assertNotIn("Traceback", err)
+        self.assertLess(time.monotonic() - started, 5)
+        self.nothing_kept()
+
+    def test_an_answer_that_is_no_calendar_says_so_and_changes_nothing(self):
+        self.bring(event("a", day(brain.today().replace("-", ""))))
+        page = b"<!DOCTYPE html><title>Sign in</title>BEGIN:VCALENDAR"
+        for status, body, text in ((200, page, "not with a calendar"), (200, b"", "not with a calendar"), (200, b"BEGIN:VCARD\nEND:VCARD\n", "not with a calendar"),
+                                   (404, page, "status 404"), (401, b"", "status 401"), (503, b"", "status 503"), (204, b"", "status 204"),
+                                   (200, ics(self.soon()).encode()[:-15], "cut off or empty")):
+            with self.subTest(status=status, body=body[:20]):
+                self.service.answers[PATH] = (status, {}, body)
+                self.refused(text)
+        self.service.answers[PATH] = (200, {"Content-Length": "9999"}, ics(self.soon()).encode())
+        self.service.answers[PATH][1]["Connection"] = "close"
+        self.refused("could not be read completely")
+        self.assertEqual(len(self.notes()), 1)
+
+    def test_redirects_are_followed_three_times_and_checked_each_time(self):
+        self.serve(self.soon())
+        good = self.service.answers[PATH]
+        hops = [f"https://{OTHER}/{SECRET_PART}/{n}" for n in range(3)]
+        self.service.answers.update({f"/{SECRET_PART}/0": (302, {"Location": "1", "Set-Cookie": "a=b"}, b""), f"/{SECRET_PART}/1": (307, {"Location": hops[2]}, b""),
+                                     f"/{SECRET_PART}/2": good, PATH: (301, {"Location": hops[0]}, b"")})
+        code, out, _ = self.typed("--address", "--apply")
+        self.assertEqual((code, list(self.notes()), len(self.service.got)), (0, ["Dentist"], 4))
+        self.assertNotIn("Cookie", {h for _, headers in self.service.got for h in headers})
+        self.nothing_kept()
+        self.service.answers[f"/{SECRET_PART}/2"] = (302, {"Location": ADDRESS}, b"")
+        self.service.got = []
+        self.refused("more than 3 times")
+        self.assertEqual(len(self.service.got), 4)
+
+    def test_no_redirect_to_a_private_address_or_without_https(self):
+        self.service.names["inside.example.net"] = ["10.0.0.1"]
+        for to in ("https://inside.example.net/a", "https://127.0.0.1/a", "https://[::1]/a", "https://[broken/a", f"http://{OTHER}/a", f"https://{OTHER}:8443/a",
+                   f"https://user@{OTHER}/a", "file:///etc/hosts", "webcal://localhost/a"):
+            with self.subTest(to):
+                self.service.answers[PATH], self.service.got = (302, {"Location": to}, b""), []
+                self.refused("so nothing was read" if "broken" not in to else "could not be read")
+                self.assertEqual([path for path, _ in self.service.got], [PATH])
+        for address in ("http" + ADDRESS[5:], "https://10.0.0.1/a", "https://localhost/a", "/etc/hosts", "", "https://inside.example.net/a", ADDRESS + "\r\nX: y"):
+            with self.subTest(address):
+                self.service.got, self.service.asked = [], []
+                self.refused("not a public https address", address)
+                self.assertEqual((self.service.got, self.service.asked), ([], []))
+
+    def test_a_name_that_leads_elsewhere_in_between(self):
+        self.serve(self.soon())
+        found = [["93.184.216.34"], ["127.0.0.1"]]
+        self.service.names[HOST] = lambda: found.pop(0)
+        calendar_import.download(ADDRESS)
+        # One look for one connection, which goes to the address of that look.
+        self.assertEqual((self.service.asked, len(found)), (["93.184.216.34"], 1))
+        self.refused("not a public https address")
+        self.assertEqual(self.service.asked, ["93.184.216.34"])
+        # The same between an address and a redirect to the same name.
+        found[:] = [["93.184.216.34"], ["93.184.216.34", "192.168.0.1"]]
+        self.service.answers[PATH] = (302, {"Location": "/other"}, b"")
+        self.refused("not a public https address")
+
+    def test_a_certificate_of_another_name_or_an_unknown_one(self):
+        self.serve(self.soon())
+        self.refused("no valid certificate", ADDRESS.replace(HOST, WRONG))
+        with patch.object(calendar_import.outside.ssl, "create_default_context", return_value=calendar_import.ssl.SSLContext(calendar_import.ssl.PROTOCOL_TLS_CLIENT)):
+            self.refused("no valid certificate")
+        self.assertEqual(self.service.got, [])
+
+    def test_an_answer_that_is_whole_only_after_the_time_is_thrown_away(self):
+        whole = ics(self.soon()).encode()
+
+        def late(handler):
+            handler.wfile.write(b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(whole) + 60) + whole)
+            for _ in range(30):
+                self.service.stop.wait(0.02)
+                handler.wfile.write(b"\r\n")
+        self.service.answers[PATH] = late
+        # Without the cut, only the clock can tell that the answer was late.
+        with patch.object(calendar_import, "DOWNLOAD_LIMIT", 0.4), patch.object(calendar_import.outside, "timed", lambda connection, seconds: contextlib.closing(connection)):
+            self.refused("could not be read completely in time")
+        self.assertEqual(self.notes(), {})
+
+    def test_slow_and_endless_answers_end(self):
+        def dripping(start, piece):
+            def answer(handler):
+                handler.wfile.write(start)
+                while not self.service.stop.wait(0.02):
+                    handler.wfile.write(piece)
+            return answer
+        head = b"HTTP/1.0 200 OK\r\n\r\n"
+        whole = ics(self.soon()).encode()
+        for name, answer in (("silent", lambda handler: self.service.stop.wait(3)), ("slow status", dripping(b"", b"H")), ("slow headers", dripping(head[:-2], b"A: b\r\n")),
+                             # What came so far is a whole calendar, and only the time says that more was to come.
+                             ("slow content", dripping(head + whole, b"\r\n"))):
+            with self.subTest(name), patch.object(calendar_import, "DOWNLOAD_LIMIT", 0.6):
+                self.service.answers[PATH] = answer
+                self.refused("could not be read completely in time")
+        with patch.object(calendar_import, "FILE_LIMIT", 100_000):
+            self.service.answers[PATH] = dripping(head + whole, b"X" * 50_000)
+            self.refused("too large")
 
 
 if __name__ == "__main__":

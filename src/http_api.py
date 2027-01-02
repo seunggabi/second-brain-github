@@ -17,6 +17,7 @@ import socket
 import sys
 import tempfile
 import uuid
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import uvicorn
@@ -234,6 +235,17 @@ class RemoteGate(Gate):
             store.REMOTE.reset(remote)
 
 
+def without_paths(text):
+    """Return an error text for a program on another computer, without the absolute paths of this one."""
+    # These can have a space in them. A path that is neither quoted nor below one of them ends at its first space.
+    known = [Path.home(), Path(os.environ.get("BRAIN_CACHE_DIR") or Path.home()), Path(__file__).resolve().parents[1], Path(tempfile.gettempdir())]
+    folders = "|".join(re.escape(str(p)) for p in sorted(known, key=lambda p: -len(str(p))) if p.is_absolute() and p != Path(p.anchor))
+    rest = r"""(?:[^\s'"]*[^\s'".,;:!?)])?"""
+    return re.sub(rf"""(['"])(?:/[^/'"\n]+/|[A-Za-z]:[\\/]|\\\\).*?\1|(?:{folders or "(?!)"})(?![\w-]){rest}"""
+                  rf"""|file:/{rest}|(?<![\w/.~-])/[^\s/'"]+/{rest}|(?<!\w)[A-Za-z]:[\\/]{rest}|\\\\{rest}""",
+                  "(a path on the computer of the owner)", text)
+
+
 async def call_tool(name, arguments):
     # shortcut: tools run in their own event loop so that a slow GitHub call blocks nobody else. A tool that talks
     # back to its client while running would need the main loop.
@@ -244,7 +256,10 @@ async def remote_tool(name, arguments):
     if sign_in.NEEDS.get(name) not in GRANTED.get():
         raise ToolError("Programs on other computers cannot use this tool." if name in sign_in.CLOSED
                         else "This session was not allowed to use this tool.")
-    return await call_tool(name, arguments)
+    try:
+        return await call_tool(name, arguments)
+    except Exception as error:
+        raise ToolError(without_paths(str(error))) from None
 
 
 async def run_tool(name, arguments):
@@ -345,6 +360,8 @@ async def answer(request, work):
         return await work(), 200
     except Exception as error:
         body, status = await run_in_threadpool(dashboard.failure, error)
+        if store.REMOTE.get():
+            body["error"] = without_paths(body["error"])
         if status == 500:
             print(f"Request {request.state.request_id} failed: {type(error).__name__}", file=sys.stderr)
         return dict(body, request_id=request.state.request_id), status

@@ -73,6 +73,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py mail` saves chosen threads from exported `.eml` and `.mbox` files, without quoted history, addresses and phone numbers. A later export adds only the new messages.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark sends the selected part of a page to a small page of the dashboard, which previews and saves it as text by others. Without the dashboard, `cli.py save_page` does the same from the clipboard. Private fields such as `token` are cut from the address.
+- When the answer to a save from that small page was lost and the dashboard starts again with a new link, the page no longer says that nothing is saved yet, because the note may be saved.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
 - **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts only projects that already have a digest.
@@ -150,12 +151,16 @@ Nothing has been released yet. This is what the first version holds so far.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 - A guide to [erase text from the Git history](docs/erase-history.md) by hand, with what stays anyway and what the program does afterwards. The answer of `purge` and the privacy scan now link it in place of GitHub's guide. (#310)
 - AI apps on other computers can sign in through an HTTPS proxy of your own: `http_api.py --public-url`, and `remote approve`, `remote sessions` and `remote revoke` on the command line. Off by default. See [Access from other computers](docs/remote.md).
+- While your GitHub account cannot read the repository, a program on another computer gets and saves no note, and gets none from the copy on your computer. This was so before. It is now written down and tested for every tool and address that such a program can use.
+- An error that goes to a program on another computer no longer names a folder or file of your computer, such as the place of the local copy. Programs on your computer still get the whole text.
 - When a note is refused only because a long name in it looks like a random token, the dashboard shows that part and lets you save the text as it is, once. Card numbers, labelled passwords and tokens of the formats that the filter knows are not offered when they stand alone or after `_` or `-`. The MCP tools, commands, the local API and imports have no such way. It takes a request with the session token of the dashboard, which another program on your computer could use if it can read it.
 - `drill` passes a backup with notes that only the secret filter would keep out of an import, and names them in `import_would_refuse`. The report of an import also shows the project and the day of a refused note.
 - **Reminders in this browser**, under Settings in the dashboard, shows due notes as push messages in place of the notification of the system. It is off until you click it, a message says only that something is due, and the push service of the browser's maker carries it, encrypted.
 - A browser extension for Chrome opens the selected text in the small page of the dashboard, also on sites where the bookmark does nothing or loses the connection. You load its folder yourself, it reads a page only when you press it, and nothing is saved without your click.
 - `cli.py mailbox` shows chosen days of an IMAP mailbox as notes and saves them when you say yes. It only reads the mailbox and keeps no password. It was not tried with a real provider yet. (#41)
 - `cli.py mail` no longer saves a message in a second note when a later file holds more or less of its thread and the messages name only the one before. It names the note that has the message. (#41)
+- `cli.py calendar_import --address` reads one calendar from the private address that Google, Outlook or iCloud gives for it, without an exported file. It asks for the address at a terminal and does not save it. It was not tried with the real services. (#40)
+- `cli.py notion_pages` reads the pages you choose straight from Notion, read only, and asks for the token each time. A page that you imported from an export before stays the same note. Not tried with the real service yet. (#39)
 
 ### Changed
 

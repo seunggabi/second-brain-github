@@ -18,6 +18,7 @@ import guard
 import organize
 import portability
 import store
+import sync
 import vault as vaults
 
 PREFIX, NOTION = "obsidian/", "notion/"
@@ -288,7 +289,7 @@ def build(vault, path, key, source, project, notion=False):
                 "project": store.composed(exported["project"])}
     changed = datetime.fromtimestamp(found.st_mtime, timezone.utc).isoformat()
     return dict(store.new_entry(text, project), id=key, created_at=changed, source=source,
-                **(dict(tags=page_tags(text), from_others=True) if notion else dict(tags=front_tags(text))))
+                **(dict(tags=page_tags(text), from_others=True, source_checksum=sync.checksum(text)) if notion else dict(tags=front_tags(text))))
 
 
 def recorded(record):
@@ -301,13 +302,14 @@ def recorded(record):
 
 
 def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None,
-                 notion=False, refused_before=(), include_deleted=False):
+                 notion=False, refused_before=(), include_deleted=False, revised=None):
     """Preview the notes a vault would add. Write them only when apply is set.
 
     Files that already have a note are never rewritten, so an import cannot undo edits.
     A file whose note was deleted for good is only named, unless include_deleted is set.
     A file that was both renamed and edited looks new.
     notion: the folder is an unpacked export of Notion. refused_before: what unpacking it refused.
+    revised: a dict that gets {ID: (name in the report, text, source)} of each file whose note has another text.
     """
     if os.open not in os.supports_dir_fd:
         raise ValueError("Obsidian import needs macOS or Linux.")
@@ -381,6 +383,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                 names[key], known_notes[key] = name, note
             else:
                 (unchanged if entries[key]["text"] == note["text"] else changed).append(name)
+                if revised is not None and entries[key]["text"] != note["text"]:
+                    revised[key] = listed(name), note["text"], source
         elif (target, note["text"]) in texts:
             unchanged.append(name)
         elif (target, note["text"]) in queued:
