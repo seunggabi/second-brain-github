@@ -111,12 +111,46 @@ class SessionsTest(unittest.TestCase):
             self.sessions.ask("one", ["read"], **ASKED)
         self.assertRaises(ValueError, self.sessions.ask, "one", ["read"], **ASKED)
 
+    def test_any_sign_of_another_file_is_enough_to_read_it_again(self):
+        _, access, _ = self.connect()
+        facts = dict(st_ino=1, st_mtime_ns=1, st_ctime_ns=1, st_size=1)
+        file = self.sessions.path = Mock()
+        with patch.object(self.sessions, "read", return_value=sign_in.Sessions(self.path, self.sessions.now).read()) as read:
+            file.stat.return_value = Mock(**facts)
+            self.sessions.by_access(access)
+            self.assertIsNotNone(self.sessions.by_access(access))
+            self.assertEqual(read.call_count, 1)
+            for number, name in enumerate(facts, 2):
+                facts[name] += 1
+                file.stat.return_value = Mock(**facts)
+                self.sessions.by_access(access)
+                self.assertEqual(read.call_count, number, name)
+
+    def test_a_revocation_while_the_file_is_read_is_seen_by_the_next_request(self):
+        _, access, _ = self.connect()
+        read = self.sessions.read
+
+        def slow():
+            state = read()
+            sign_in.Sessions(self.path, self.sessions.now).revoke_all()
+            return state
+        with patch.object(self.sessions, "read", slow):
+            self.sessions.by_access(access)
+        self.assertIsNone(self.sessions.by_access(access))
+
+    def test_a_removed_file_ends_every_session(self):
+        _, access, _ = self.connect()
+        self.assertIsNotNone(self.sessions.by_access(access))
+        self.path.unlink()
+        self.assertIsNone(self.sessions.by_access(access))
+        self.assertFalse(self.sessions.knows(access))
+
     def test_a_broken_file_opens_nothing_and_can_be_cleared(self):
         _, access, _ = self.connect()
         whole = json.loads(self.path.read_text())
         half = {k: v for k, v in whole.items() if k != "sessions"}
         row = dict(whole, sessions={k: {n: v for n, v in s.items() if n != "refresh"} for k, s in whole["sessions"].items()})
-        for damaged in ("{", "[]", "null", "{}", json.dumps(half), json.dumps({k: v for k, v in whole.items() if k != "wrong"}), json.dumps(row)):
+        for damaged in ("{", "[" * 200_000, '{"clients":' * 200_000, "[]", "null", "{}", json.dumps(half), json.dumps({k: v for k, v in whole.items() if k != "wrong"}), json.dumps(row)):
             with self.subTest(damaged[:40]):
                 self.path.write_text(damaged)
                 self.assertRaisesRegex(ValueError, "damaged.*revoke --all", self.sessions.by_access, access)

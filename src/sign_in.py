@@ -235,8 +235,9 @@ class Sessions:
         try:
             stat = self.path.stat()
         except FileNotFoundError:
+            self.seen, self.known = None, {}
             return None
-        seen = stat.st_ino, stat.st_mtime_ns, stat.st_size
+        seen = stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
         if seen != self.seen:
             self.known = {s["access"]: (key, s) for key, s in self.read()["sessions"].items()}
             self.seen = seen
