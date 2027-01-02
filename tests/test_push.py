@@ -18,6 +18,7 @@ from starlette.testclient import TestClient
 
 import brain
 import dashboard
+import outside
 import push
 import reminders
 import store
@@ -227,7 +228,7 @@ class AddressTest(PushCase):
                         "https://push.example.net\\@other.example/a", "file:///etc/hosts", "https://push.example.net/" + "a" * 2001, "", None, 7):
             with self.subTest(address), self.assertRaisesRegex(ValueError, "no address of a push service"):
                 push.on(dict(subscription(), endpoint=address), push.key()["key"])
-        with patch.object(push.socket, "getaddrinfo") as looked:
+        with patch.object(outside.socket, "getaddrinfo") as looked:
             for host in ("127.1", "0xa.1", "127.0.0.1", "0x7f.0x1", "93.184.216.34"):
                 with self.subTest(host), self.assertRaises(ValueError):
                     push.on(dict(subscription(), endpoint=f"https://{host}/a"), push.key()["key"])
@@ -242,18 +243,18 @@ class AddressTest(PushCase):
                         "::1", "::", "fe80::1%en0", "fc00::1", "ff0e::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:a00:1::", "2001:db8::1"):
             # One wrong address among good ones is enough.
             found = [(2, 1, 6, "", (a, 443)) for a in ("93.184.216.34", address)]
-            with self.subTest(address), patch.object(push.socket, "getaddrinfo", return_value=found):
+            with self.subTest(address), patch.object(outside.socket, "getaddrinfo", return_value=found):
                 with self.assertRaises(ValueError):
                     push.on(subscription(), push.key()["key"])
                 with self.assertRaises(ValueError):
-                    push.public("push.example.net")
-        with patch.object(push.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (a, 443)) for a in ("93.184.216.34", "2606:4700::1111")]):
-            self.assertEqual(push.public("push.example.net"), ["93.184.216.34", "2606:4700::1111"])
+                    outside.public("push.example.net")
+        with patch.object(outside.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (a, 443)) for a in ("93.184.216.34", "2606:4700::1111")]):
+            self.assertEqual(outside.public("push.example.net"), ["93.184.216.34", "2606:4700::1111"])
 
     def test_a_name_that_leads_elsewhere_later_is_refused_when_sending(self):
         self.turn_on()
         self.due()
-        with patch.object(push.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
+        with patch.object(outside.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
             reminders.remind()
         self.assertEqual(self.service.got, [])
         self.shown.assert_called_once()
@@ -287,10 +288,10 @@ class ConnectTest(unittest.TestCase):
             asked.append(address)
             return real(("127.0.0.1", service.server.server_port), *args, **more)
         message = dict(body="aGk", authorization="vapid t=a, k=b")
-        with patch.object(push.socket, "create_connection", create), patch.object(push, "public", return_value=["93.184.216.34"]):
+        with patch.object(outside.socket, "create_connection", create), patch.object(outside, "public", return_value=["93.184.216.34"]):
             with self.assertRaises(ssl.SSLCertVerificationError):
                 push.post("https://push.example.net/a", message)
-            with patch.object(push.ssl, "create_default_context", return_value=context):
+            with patch.object(outside.ssl, "create_default_context", return_value=context):
                 self.assertEqual(push.post("https://push.example.net/a?b=c", message), 201)
                 with self.assertRaises(ssl.SSLCertVerificationError):
                     push.post("https://other.example.net/a", message)

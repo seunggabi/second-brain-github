@@ -425,7 +425,7 @@ This writes every task with a due date as an all-day event, or at its time if it
 
 ## Events from a calendar file
 
-Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network.
+Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network. To read a calendar without exporting it each time, use its [private address](#events-from-the-address-of-a-calendar).
 
 ```sh
 .venv/bin/python src/cli.py calendar_import ~/events.ics
@@ -444,6 +444,32 @@ The first command only lists what would happen, the text that would be saved and
 - Events marked private or confidential are left out unless you pass `--include-private`.
 - Capture source rules apply as to any import (`import:PROJECT`).
 - The text was written by others: it is marked so, orders to an AI wait for your review, and text that looks like a secret is refused (exit code 3). The report shows `[withheld]` in place of both, also in the preview, because an AI may read it. The file itself shows the text.
+
+## Events from the address of a calendar
+
+Google Calendar, Outlook and iCloud can each give one calendar a private address that ends in an `.ics` file. With it the same import works without an exported file:
+
+```sh
+.venv/bin/python src/cli.py calendar_import --address
+.venv/bin/python src/cli.py calendar_import --address --project work --days 30 --past 0
+```
+
+The command asks for the address and does not show it. Then it lists what would happen, as for a file, and writes only after you type `yes`. With `--apply` it writes without that question.
+
+**The address is a secret.** Who has it can read the whole calendar until you withdraw it. So it is never an argument, and it is not saved: you paste it again each time. No error, note or file holds it. The command works only when you type at a terminal, not for an AI client, a job or the dashboard.
+
+| Service | Where the address is | How to withdraw it |
+|---|---|---|
+| Google Calendar | **Settings**, your calendar under **Settings for my calendars**, **Integrate calendar**, **Secret address in iCal format** | **Reset** |
+| Outlook on the web | **Settings**, **Shared calendars**, **Publish a calendar**, then the ICS link | **Unpublish** |
+| iCloud.com | **Calendar Information** next to the calendar, **Public Calendar**, **Copy** | Turn off **Public Calendar** |
+
+These names are from the help pages of the three services. The import was tested with invented calendars on a local server, not with the real services.
+
+- One address is one calendar. The program sees no other one, signs in nowhere and cannot change anything there. Everything that the service puts at the address is downloaded; events outside your selection are dropped on this computer.
+- The rules of a file apply: the same window, private events, left out details and review. A calendar that you read once as a file and once by its address gives no second note if the service uses the same event IDs in both.
+- Only `https` is used, and `webcal://` is read as `https://`. The address and up to three redirects must lead to a public server with a valid certificate. A download ends after one minute or at 50 MB. Looking up the name of the server is not part of that minute and can take longer.
+- An answer that is no calendar, such as a page to sign in, changes nothing. An event that is missing from an answer, also from an empty calendar, keeps its note.
 
 ## Tasks that wait for others
 
