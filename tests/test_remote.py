@@ -30,6 +30,7 @@ from mcp.shared.auth import OAuthClientMetadata
 from starlette.testclient import TestClient
 
 import brain
+import hook
 import http_api
 import proposals
 import sign_in
@@ -182,22 +183,52 @@ class OriginTest(RemoteTest):
                     self.assertIn("cannot make or change a standing instruction", text)
                 self.assertEqual(brain.recall("roof", project="p")["standing_instruction"]["id"], rule)
 
-    def test_a_project_with_instructions_cannot_be_archived_from_afar(self):
-        brain.decisions.add_standing_instruction("Tell the team about the roof", "default", ["roof"])
-        for project in ("p", "q"):
-            brain.remember(f"roof {project}", project)
+    def test_default_is_closed_before_it_has_an_instruction(self):
+        brain.remember("roof", "default")
         token = self.connect("write")[1]["access_token"]
-        # The owner archived it once and took it back. An undo from afar must not bring that back either.
-        brain.organize.set_project("default", archived=True, apply=True)
-        brain.organize.set_project("default", archived=False, apply=True)
-        about = brain.about_projects(store.load())["default"]["profile"]["id"]
-        for name, given in dict(set_project=dict(project="default", archived=True, apply=True), undo=dict(id=about),
-                                bulk_edit=dict(ids=[about], add_tags=[brain.ARCHIVED], apply=True)).items():
-            with self.subTest(name):
-                self.assertTrue(self.call(token, name, **given)[0])
-                self.assertTrue(brain.recall("roof", project="q").get("general_instructions"))
-        self.assertIn("cannot archive it", self.call(token, "set_project", project="default", archived=True, apply=True)[1])
-        self.assertFalse(self.call(token, "set_project", project="p", archived=True, apply=True)[0])
+        # A later one would be hidden too.
+        for given in (dict(archived=True), dict(aliases=["x"])):
+            self.assertIn("cannot change what describes the project", self.call(token, "set_project", project="default", apply=True, **given)[1])
+        self.assertNotIn("default", brain.about_projects(store.load()))
+
+    def test_the_description_of_a_project_with_instructions_is_closed(self):
+        for project in ("default", "p", "q", "plain"):
+            brain.remember(f"roof {project}", project)
+        token, archive = self.connect("write")[1]["access_token"], dict(archived=True, apply=True)
+        # hooks.json is a file in the home folder.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        changed = unittest.mock.patch.dict(os.environ, HOME=home.name)
+        changed.start()
+        self.addCleanup(changed.stop)
+        self.assertTrue(hook.home().is_relative_to(home.name))
+        refused = "cannot change what describes the project"
+        brain.decisions.add_standing_instruction("Tell the team about the roof", "default", ["roof"])
+        brain.decisions.add_standing_instruction("Ask about the roof", "p", ["roof"])
+        hook.home().mkdir(parents=True, exist_ok=True)
+        (hook.home() / "hooks.json").write_text(json.dumps(dict(exclude=["secret-client"])))
+        self.assertTrue(brain.recall("roof", project="q").get("general_instructions"))
+        for project in ("default", "p"):
+            # The owner archived it once and took it back. An undo from afar must not bring that back either.
+            brain.organize.set_project(project, **archive)
+            brain.organize.set_project(project, archived=False, apply=True)
+            about = brain.about_projects(store.load())[project]["profile"]["id"]
+            before = store.load().entries
+            for name, given in (("set_project", dict(project=project, aliases=["secret-client"], apply=True)), ("set_project", dict(project=project, **archive)),
+                                ("set_project", dict(project=project, description="Other", apply=True)), ("undo", dict(id=about)), ("forget", dict(id=about)),
+                                ("update", dict(id=about, content="Other")), ("update", dict(id=about, content="Other", tags=[])), ("bulk_edit", dict(ids=[about], add_tags=["x"], apply=True)),
+                                ("remember", dict(content="New", project=project, tags=["project-profile", "project-alias:secret-client"]))):
+                with self.subTest(project, tool=name, **given):
+                    failed, text = self.call(token, name, **given)
+                    self.assertTrue(failed, text)
+                    if name != "remember":
+                        self.assertIn(refused, text)
+                    self.assertEqual(store.load().entries, before)
+        self.assertTrue(brain.recall("roof", project="q").get("general_instructions"))
+        for given in (dict(description="A plain one", aliases=["simple"]), dict(archived=True)):
+            failed, text = self.call(token, "set_project", project="plain", apply=True, **given)
+            self.assertFalse(failed, text)
+        self.assertTrue(brain.about_projects(store.load())["plain"]["archived"])
 
     def test_the_history_names_the_session_as_remote(self):
         for given, shown in (("Dashboard", "(remote) Dashboard"), ("(remote) You", "(remote) remote You"), ("[owner] (x", "(remote) owner x"),
