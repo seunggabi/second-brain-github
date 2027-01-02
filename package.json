@@ -65,6 +65,7 @@
     "src/sources.py",
     "src/reminders.py",
     "src/search_text.py",
+    "src/sign_in.py",
     "src/store.py",
     "src/sync.py",
     "src/tasks.py",

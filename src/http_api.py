@@ -1,10 +1,11 @@
-"""Local Streamable HTTP MCP and REST access to the memory tools. Runs only when started by hand.
+"""Streamable HTTP MCP and REST access to the memory tools on this computer. Runs only when started by hand.
 
 The token is new for every run. It is written to a private file, never printed, and removed when the server stops.
 """
 import asyncio
 import base64
 import contextlib
+import contextvars
 import copy
 import hashlib
 import json
@@ -16,6 +17,7 @@ import socket
 import sys
 import tempfile
 import uuid
+from urllib.parse import parse_qs
 
 import uvicorn
 from mcp.server.fastmcp.exceptions import ToolError
@@ -32,6 +34,7 @@ import dashboard
 import operations
 import overview
 import preferences
+import sign_in
 import store
 import trash
 from cli import Parser
@@ -42,6 +45,8 @@ PORT = 8766
 BODY_LIMIT = 2 * 1024 * 1024
 REMEMBERED_KEYS = 200
 STOP_SECONDS = 10
+# What the session of a remote request may do. Nothing, until the gate has found one.
+GRANTED = contextvars.ContextVar("granted", default=())
 
 # Upstream paths where one exists. Fixed arguments come last and cannot be overridden.
 ROUTES = (
@@ -73,9 +78,16 @@ def problem(request_id, status, message, kind, **headers):
 
 class Gate:
     """Check every request before any other code sees it."""
+    remote = None
 
     def __init__(self, app, token, address):
         self.app, self.token, self.address = app, token.encode(), address
+
+    def body_limit(self, scope):
+        return BODY_LIMIT
+
+    def body_refusal(self, scope, body):
+        return None
 
     def refusal(self, scope):
         headers = Headers(scope=scope)
@@ -94,6 +106,8 @@ class Gate:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if self.remote and Headers(scope=scope).getlist("host") == [self.remote.address]:
+            return await self.remote(scope, receive, send)
         request_id = uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = request_id
 
@@ -110,11 +124,12 @@ class Gate:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > BODY_LIMIT:
+            if len(body) > self.body_limit(scope):
                 refused = 413, "The request is too large.", "too_large"
+        refused = refused or self.body_refusal(scope, bytes(body))
         if refused:
-            headers = {"WWW-Authenticate": "Bearer"} if refused[0] == 401 else {}
-            return await problem(request_id, *refused, **headers)(scope, receive, reply)
+            headers = refused[3] if len(refused) > 3 else {"WWW-Authenticate": "Bearer"} if refused[0] == 401 else {}
+            return await problem(request_id, *refused[:3], **headers)(scope, receive, reply)
         waiting = [dict(type="http.request", body=bytes(body), more_body=False)]
 
         async def replay():
@@ -122,10 +137,90 @@ class Gate:
         await self.app(scope, replay, reply)
 
 
+class RemoteGate(Gate):
+    """Check what comes through the public address. The token file does not work here, only a session that the owner allowed."""
+
+    def __init__(self, app, provider):
+        self.app, self.provider, self.limits = app, provider, sign_in.Limits(provider.sessions.now)
+        self.address = provider.address.removeprefix("https://")
+        self.open = {route.path for route in app.routes} - set(sign_in.NEEDS)
+
+    def challenge(self, error, scopes):
+        where = f"{self.provider.address}/.well-known/oauth-protected-resource/mcp"
+        return {"WWW-Authenticate": f'Bearer {error}resource_metadata="{where}", scope="{scopes}"'}
+
+    def too_narrow(self, needed):
+        return None if needed in GRANTED.get() else (
+            403, f"This session was not allowed to {needed}.", "forbidden",
+            self.challenge('error="insufficient_scope", ', "read write" if needed == "write" else "read"))
+
+    def refusal(self, scope):
+        headers, path = Headers(scope=scope), scope["path"]
+        if (scope.get("server") or [None])[0] != HOST or headers.getlist("host") != [self.address]:
+            return 403, "This server answers only on its own address.", "forbidden"
+        if headers.getlist("origin") not in ([], [self.provider.address]):
+            return 403, "Requests from other web pages are not accepted.", "forbidden"
+        busy = 429, "Too many requests. Try again in a minute.", "busy", {"Retry-After": "60"}
+        if path in self.open:
+            name = path if path in sign_in.PER_MINUTE else ""
+            return busy if self.limits.full(name, sign_in.PER_MINUTE.get(name, sign_in.OTHERS_PER_MINUTE)) else None
+        sent = headers.getlist("authorization")
+        scheme, _, token = (sent[0] if len(sent) == 1 else "").partition(" ")
+        try:
+            found = self.provider.session(token) if scheme.lower() == "bearer" else None
+            if not found:
+                return 401, "Sign in first.", "unauthorized", self.challenge('error="invalid_token", ' if token else "", "read")
+            if self.limits.full("session " + found[0], sign_in.SESSION_PER_MINUTE):
+                return busy
+            self.provider.sessions.touch(found[0])
+        except (ValueError, OSError):
+            return 503, "The sessions on the server cannot be read or written. Its owner has to look.", "busy"
+        scope["state"]["session"] = found[0]
+        GRANTED.set(frozenset(found[1]["access_scopes"]))
+        # An address without an entry is unknown or was forgotten in the table. Neither is open.
+        return self.too_narrow(sign_in.NEEDS[path]) if path in sign_in.NEEDS else (404, "Unknown path.", "not_found")
+
+    def body_limit(self, scope):
+        return sign_in.OPEN_BODY_LIMIT if scope["path"] in self.open else BODY_LIMIT
+
+    def body_refusal(self, scope, body):
+        path, form = scope["path"], Headers(scope=scope).get("content-type", "").partition(";")[0].strip().lower()
+        if path in ("/register", "/mcp") and scope["method"] == "POST":
+            try:
+                given = json.loads(body)
+            except (ValueError, RecursionError):
+                return 400, "Send one JSON object.", "invalid"
+            if path == "/mcp" and isinstance(given, dict) and given.get("method") == "tools/call":
+                params = given.get("params")
+                name = params.get("name") if isinstance(params, dict) else None
+                # A client asks its user for more when it gets this answer. remote_tool() is what really keeps it out.
+                return self.too_narrow(sign_in.NEEDS.get(name, "read") if isinstance(name, str) else "read")
+        elif path in self.open and scope["method"] == "POST":
+            if form != "application/x-www-form-urlencoded":
+                return 415, "Send application/x-www-form-urlencoded.", "invalid"
+            # The mcp package reads this field, but does not compare it.
+            if path == "/token" and not all(map(self.provider.ours, parse_qs(body.decode("latin-1")).get("resource", []))):
+                return 400, "invalid_target", "invalid"
+        return None
+
+    async def __call__(self, scope, receive, send):
+        token = GRANTED.set(())
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            GRANTED.reset(token)
+
+
 async def call_tool(name, arguments):
     # shortcut: tools run in their own event loop so that a slow GitHub call blocks nobody else. A tool that talks
     # back to its client while running would need the main loop.
     return await run_in_threadpool(lambda: asyncio.run(brain.server.call_tool(name, arguments)))
+
+
+async def remote_tool(name, arguments):
+    if sign_in.NEEDS.get(name) not in GRANTED.get():
+        raise ToolError("This session was not allowed to use this tool.")
+    return await call_tool(name, arguments)
 
 
 async def run_tool(name, arguments):
@@ -262,6 +357,8 @@ def tool_route(method, path, name, fixed):
             return JSONResponse(*await answer(request, work))
         if not 1 <= len(key) <= 200:
             return problem(request_id, 400, "Idempotency-Key must have 1 to 200 characters.", "invalid")
+        # Two sessions that choose the same key must not see each other's results.
+        key = " ".join(filter(None, (getattr(request.state, "session", None), key)))
         digest = hashlib.sha256(path.encode() + b"\0" + raw).digest()
         if key in keys:
             known, result = keys[key]
@@ -324,23 +421,14 @@ class McpEndpoint:
         await self.manager.handle_request(scope, receive, send)
 
 
-def create_app(token, address, on_stop=lambda: None):
-    """Build a server for one run. address is the exact host:port that clients must use."""
+def build(call, lifespan=None, extra=()):
+    """Return the app and the manager of its MCP address. call runs a tool for an MCP client."""
     # A copy, so that the stdio server keeps its own way of calling tools.
     mcp = copy.copy(brain.server._mcp_server)
     mcp.request_handlers = dict(mcp.request_handlers)
     # FastMCP validates the arguments itself, without repeating rejected values.
-    mcp.call_tool(validate_input=False)(call_tool)
+    mcp.call_tool(validate_input=False)(call)
     manager = StreamableHTTPSessionManager(mcp, json_response=True, stateless=True)
-
-    @contextlib.asynccontextmanager
-    async def lifespan(app):
-        try:
-            async with manager.run():
-                yield
-        finally:
-            on_stop()
-
     paging = "project", "tag", "limit", "cursor", "after", "before"
     app = Starlette(lifespan=lifespan, exception_handlers={HTTPException: http_problem}, routes=[
         Route("/mcp", McpEndpoint(manager), methods=["POST"]),
@@ -352,9 +440,36 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
         plain_route("/trash", trashed, *paging),
-        *(tool_route(*route) for route in ROUTES)])
+        *(tool_route(*route) for route in ROUTES), *extra])
     app.state.keys = {}
-    return Gate(app, token, address)
+    return app, manager
+
+
+def create_app(token, address, on_stop=lambda: None, provider=None):
+    """Build a server for one run. address is the exact host:port that clients must use.
+
+    With a provider of sign_in.py it also answers on the public address of that, for sessions which the owner allowed."""
+    managers = []
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        try:
+            async with contextlib.AsyncExitStack() as stack:
+                for manager in managers:
+                    await stack.enter_async_context(manager.run())
+                yield
+        finally:
+            on_stop()
+
+    app, manager = build(call_tool, lifespan)
+    managers.append(manager)
+    gate = Gate(app, token, address)
+    if provider:
+        # An app of its own, so that neither the token nor a stored answer of one side is ever good for the other.
+        app, manager = build(remote_tool, extra=sign_in.routes(provider))
+        managers.append(manager)
+        gate.remote = RemoteGate(app, provider)
+    return gate
 
 
 def write_token(token, port):
@@ -378,10 +493,17 @@ def remove_token(path, token):
 def main(argv=None):
     parser = Parser(prog="http_api.py", description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", type=int, default=PORT, help=f"local port, {PORT} by default; 0 picks a free one")
-    port = parser.parse_args(argv).port
+    parser.add_argument("--public-url", metavar="https://HOST", help="also answer programs on other computers that sign in, "
+                        "through an HTTPS proxy of yours at this address; see docs/remote.md")
+    args = parser.parse_args(argv)
+    port = args.port
     # Library logs can contain whole messages, and so note text.
     logging.disable(logging.CRITICAL)
     try:
+        provider = None
+        if args.public_url:
+            provider = sign_in.Provider(sign_in.Sessions(sign_in.state_path()), sign_in.public_address(args.public_url))
+            provider.sessions.read()
         # Taking the port first means the token file always belongs to the server that answers on it.
         listener = socket.create_server((HOST, port))
         port, token = listener.getsockname()[1], secrets.token_urlsafe(32)
@@ -390,8 +512,9 @@ def main(argv=None):
         print(f"error: {error}", file=sys.stderr)
         return 1
     address = f"{HOST}:{port}"
-    print(f"MCP: http://{address}/mcp\nREST: http://{address}\nToken file: {path}\nPress Ctrl+C to stop.", flush=True)
-    app = create_app(token, address, on_stop=lambda: remove_token(path, token))
+    print(f"MCP: http://{address}/mcp\nREST: http://{address}\nToken file: {path}\n" + (
+        f"Sign-in for other computers: {provider.address}/mcp\n" if provider else "") + "Press Ctrl+C to stop.", flush=True)
+    app = create_app(token, address, lambda: remove_token(path, token), provider)
     with contextlib.suppress(KeyboardInterrupt):
         uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, server_header=False, ws="none",
                                       proxy_headers=False, timeout_graceful_shutdown=STOP_SECONDS)).run(sockets=[listener])

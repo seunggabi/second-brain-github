@@ -4,14 +4,23 @@ The protocol itself comes from mcp.server.auth. Only hashes of codes and tokens 
 """
 import contextlib
 import hashlib
+import html
 import json
+import re
 import secrets
 import time
+from collections import Counter
 from urllib.parse import urlsplit
 
+from mcp.server.auth.handlers.metadata import MetadataHandler
 from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizeError, RefreshToken, RegistrationError,
-                                      TokenError)
+                                      TokenError, construct_redirect_uri)
+from mcp.server.auth.routes import build_metadata, create_auth_routes, create_protected_resource_routes
+from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from pydantic import AnyHttpUrl
+from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.routing import Route
 
 import excluded
 import store
@@ -33,7 +42,12 @@ WAIT_SECONDS, CODE_SECONDS, ACCESS_SECONDS = 600, 300, 3600
 # A session that is not used for this long ends.
 IDLE_SECONDS = 30 * 24 * 3600
 CLIENT_SECONDS = 24 * 3600
-CLIENTS, WAITING, SESSIONS, WRONG_TRIES = 200, 100, 50, 5
+CLIENTS, WAITING, SESSIONS, WRONG_TRIES = 200, 150, 50, 5
+# Requests in one minute, for everybody together. Each address has its own count, so a flood of one leaves the others open.
+# At 10 a minute neither the clients nor the waiting requests above can be filled before the old ones end.
+PER_MINUTE = {"/register": 10, "/authorize": 10, "/token": 60, "/revoke": 60}
+OTHERS_PER_MINUTE, SESSION_PER_MINUTE = 300, 120
+OPEN_BODY_LIMIT = 64 * 1024
 # Letters that nobody confuses, and no vowels, so that no words appear.
 LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 
@@ -228,6 +242,28 @@ def safe_redirect(address):
         parts.scheme == "https" or parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost", "::1"))
 
 
+def public_address(url):
+    """Return https://host[:port] as clients send it, or fail."""
+    found = re.fullmatch(r"https://([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(:[1-9][0-9]{0,4})?/?", url.lower())
+    if not found:
+        raise ValueError("--public-url needs an address like https://memory.example.org, without a path or a user name.")
+    return f"https://{found[1]}{'' if found[2] in (None, ':443') else found[2]}"
+
+
+class Limits:
+    """Count requests in the current minute. The counts of the last minute are dropped, so they never pile up."""
+
+    def __init__(self, now=time.time):
+        self.now, self.minute, self.counts = now, None, Counter()
+
+    def full(self, name, most):
+        minute = int(self.now() // 60)
+        if minute != self.minute:
+            self.minute, self.counts = minute, Counter()
+        self.counts[name] += 1
+        return self.counts[name] > most
+
+
 class Provider:
     """Answer the questions of mcp.server.auth from the sessions file. address is https://host without a path."""
 
@@ -295,13 +331,56 @@ class Provider:
     def tokens(self, pair, scopes):
         return OAuthToken(access_token=pair[0], expires_in=ACCESS_SECONDS, scope=" ".join(scopes), refresh_token=pair[1])
 
-    async def load_access_token(self, token):
+    def session(self, token):
+        """Return (ID, session) of an access token for this address, or None."""
         found = self.sessions.by_access(token)
+        # The owner can start the server under another address. What was allowed for the old one ends there.
+        return found if found and found[1]["resource"] == self.address else None
+
+    async def load_access_token(self, token):
+        found = self.session(token)
         return AccessToken(token=token, client_id=found[1]["client"], scopes=found[1]["access_scopes"], subject=found[0],
-                           expires_at=found[1]["access_until"], resource=found[1]["resource"]) if (
-            found and found[1]["resource"] == self.address) else None
+                           expires_at=found[1]["access_until"], resource=found[1]["resource"]) if found else None
 
     async def revoke_token(self, token):
         found = self.sessions.by_access(token.token) or self.sessions.by_refresh(token.client_id, token.token)
         if found:
             self.sessions.revoke(found[0])
+
+
+PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}
+<title>Connect to your memory</title><h1>{title}</h1>{body}</html>"""
+ALLOWS = dict(read="read all your notes", write="add, change and delete notes")
+
+
+def page(title, body, refresh=False, status=200):
+    return HTMLResponse(PAGE.format(title=title, body=body, refresh='<meta http-equiv="refresh" content="3">' if refresh else ""), status, {
+        "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"})
+
+
+def routes(provider):
+    """The addresses that are open without a session: what OAuth needs, and the page that waits for the owner."""
+    issuer, options, revocation = AnyHttpUrl(provider.address), ClientRegistrationOptions(
+        enabled=True, valid_scopes=list(SCOPES), default_scopes=["read"]), RevocationOptions(enabled=True)
+    metadata = build_metadata(issuer, None, options, revocation)
+    metadata.token_endpoint_auth_methods_supported = metadata.revocation_endpoint_auth_methods_supported = ["none"]
+
+    async def wait(request):
+        found = provider.sessions.page(request.query_params.get("request", ""))
+        if not found:
+            return page("This request has ended", "<p>Connect again from your program.</p>", status=404)
+        if found["answer"] is not None:
+            given = dict(code=found["secret"]) if found["answer"] else dict(error="access_denied")
+            return RedirectResponse(construct_redirect_uri(found["redirect"], **given, state=found["state"]), 302,
+                                    {"Referrer-Policy": "no-referrer"})
+        allowed = " and ".join(ALLOWS[s] for s in found["scopes"])
+        return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed}. "
+                    "It chose this name itself.</p><p>If you started this, type on the computer that runs the server:</p>"
+                    f"<pre>remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
+                    "<p>Never approve a code that somebody sent you. This page goes on by itself.</p>", refresh=True)
+
+    made = create_auth_routes(provider, issuer, None, options, revocation)
+    return [Route("/.well-known/oauth-authorization-server", MetadataHandler(metadata).handle, methods=["GET"]),
+            *(r for r in made if r.path in PER_MINUTE), Route("/authorize/wait", wait, methods=["GET"]),
+            *create_protected_resource_routes(AnyHttpUrl(provider.address + "/mcp"), [issuer], ["read"])]
