@@ -227,8 +227,9 @@ class ExampleRunTest(RepositoryTest):
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
-        # restic is not installed everywhere. test_care.py covers what it does.
-        with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])):
+        # restic is not installed everywhere. test_care.py covers what it does. test_calendar_import.py does it for the address of a calendar.
+        with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])), \
+                patch("calendar_import.ask_address"), patch("calendar_import.download", return_value=Path(folder.name, "events.ics").read_bytes()):
             for words in examples:
                 # These need a model on disk, a thread or issues on GitHub, a copied page or restic. Their own tests run them.
                 if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_", "phone_", "save_page")):
