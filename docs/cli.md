@@ -824,6 +824,72 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 - To copy a single note to the repository of another profile, see [Share one note with others](share.md).
 - Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
 
+## Notes of one Git branch
+
+Two worktrees of one repository can hold plans that contradict each other. A note can be limited to one branch.
+
+```sh
+.venv/bin/python src/cli.py branch                        # repository, branch and branch notes of this folder
+.venv/bin/python src/cli.py branch . --scope NOTE_ID      # recall it only on this branch
+.venv/bin/python src/cli.py branch . --promote NOTE_ID    # the whole project again, for example after a merge
+```
+
+- Both changes show the repository and the branch first and ask at this terminal.
+- A new session gets the notes of the project and those of the active branch. The note gets the tag `git-branch:OWNER/REPOSITORY:BRANCH`, with `local` as owner without an origin.
+- A detached HEAD, missing Git data or a renamed branch shows no note of a branch. `branch` still lists it, to promote it.
+- `recall` and `search_memories` of an AI client give no note of a branch, because the server does not know the folder of the session. Your own search on the command line finds all.
+- Lists, `get`, `find_memories`, capsules and the dashboard still show such notes.
+- Git is not run. Only its files are read.
+
+## Notes about a version
+
+Advice for an earlier release can mislead after an upgrade.
+
+```sh
+.venv/bin/python src/cli.py versions            # this folder
+```
+
+- It runs only when you call it. It reads `package.json`, `package-lock.json`, `pyproject.toml` and `uv.lock` of the folder, runs nothing of the project, follows no link and changes nothing.
+- `declared` is the range of the manifest, `locked` the version of the lock file. Without a lock file, a range that allows more than one answer is `unknown`.
+- Say for which version a note counts with the tag `version:NAME@NUMBER`, such as `version:react@18`. A note for another version stays and gets a warning.
+- A note that only names a package is suggested for a tag. The tag `version:none` stops that.
+- Folders that your hook settings leave out, and other repositories inside the folder, are not read.
+
+## Share instructions between projects
+
+A family of related projects can share standing instructions. Other projects get nothing.
+
+```sh
+.venv/bin/python src/cli.py subscribe api              # the order in which the project api gets instructions
+```
+
+- `subscribe PROJECT SOURCE` adds the instructions of SOURCE after those of PROJECT, and `--stop` ends it at once. Both show the result and ask at this terminal.
+- Only approved standing instructions are shared: no note, and no access to anything. A project gets only what it subscribes to itself, not what SOURCE subscribes to, and circles are refused.
+- Instructions of the project count where shared ones disagree. `standing_instructions` and `recall` list them apart under `shared_instructions`, each with its source.
+- The subscriptions stay on this computer. An exclusion or the archive of SOURCE counts at once. Your own rename of either project is followed. When the instructions are no longer in the project that you chose, nothing is shared and both `subscribe PROJECT` and `standing_instructions` say so.
+
+## Clean up in plain words
+
+```sh
+.venv/bin/python src/cli.py cleanup "tag unreviewed drafts older than 30 days for review"
+.venv/bin/python src/cli.py cleanup                   # the saved rules
+```
+
+The sentence is read by a fixed grammar, not by a model. The preview shows how it was understood and each note before and after. What is not fully understood is refused.
+
+| Language | Forms |
+| --- | --- |
+| English | `tag NOTES for TAG` (also `as`, `with`), `untag NOTES from TAG`, `mark NOTES as draft, active or deprecated` |
+| 한국어 | `NOTES에 TAG 태그 달아` (`달기`, `붙여`, `붙이기`), `NOTES에서 TAG 태그 떼` (`떼기`, `제거`), `NOTES를 초안, 활성 or 폐기로 표시` |
+| Español | `etiquetar NOTES como TAG` (also `para`), `quitar la etiqueta TAG de NOTES`, `marcar NOTES como borrador, activas or obsoletas` |
+
+- NOTES is one of `drafts`, `unreviewed drafts`, `unreviewed notes`, `active notes`, `canonical notes`, `notes`, then optionally `in project NAME` and `older than N days`, in that order. Age counts from the day the note was made.
+- 한국어: `NAME 프로젝트의`, then `N일 넘은` (`지난`), then `초안`, `검토 안 한 초안`, `검토 안 한 노트`, `활성 노트`, `확정 노트` or `노트`.
+- Español: `borradores`, `borradores sin revisar`, `notas sin revisar`, `notas activas`, `notas canónicas` or `notas`, then `del proyecto NAME` and `de más de N días`.
+- `--apply` changes the notes after a yes at this terminal, and stops if a note changed since the preview. The result has a `group`: `undo --group GROUP --apply` takes the run back.
+- `--save NAME` keeps the sentence as a rule, `--rule NAME` runs it, `--disable NAME` and `--enable NAME` switch it. They ask for a terminal. Rules stay on this computer.
+- Standing instructions, digests, held notes and projects that your hook settings leave out are never changed. The text of a note is never read as a command.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

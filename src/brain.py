@@ -990,6 +990,13 @@ def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written=
     return store.mutate(change, "Save memory", **way or {})
 
 
+def for_this_caller(rows):
+    """Leave notes of one Git branch out of what an AI client asks for. This server does not know the folder of its session."""
+    import scope
+
+    return scope.visible(rows) if store.WRITER.get() == store.CLIENT else rows
+
+
 @server.tool()
 def search_memories(query: str = "", project: str = "", limit: int = 10,
                     mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
@@ -1004,7 +1011,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
         raise ValueError("Limit must be between 1 and 100.")
     snapshot = store.load()
     project = named_project(snapshot, project)
-    rows = [r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)]
+    rows = for_this_caller([r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)])
     if not project:
         rows = unarchived(snapshot, rows)
     found, used = search(rows, query, project, mode)
@@ -1398,7 +1405,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
     project = known_project(snapshot, project)
-    usable = live(snapshot)
+    usable = for_this_caller(live(snapshot))
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
     replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
     rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
@@ -1467,6 +1474,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
+    import subscriptions
+
+    if shared := [dict(rule, source=source) for source, theirs in subscriptions.shared(snapshot, project)
+                  for rule in decisions.fitting(theirs, source, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers)]:
+        found["shared_instructions"] = shared
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
         used = used if any(in_project(r, project) for r in rows) else "keyword"
@@ -1544,7 +1556,7 @@ def list_recent(n: int = 10, project: str = "", tag: str = "", in_trash: bool = 
         raise ValueError("n must be between 1 and 100.")
     snapshot = store.load()
     project = known_project(snapshot, project, also=[r for r in snapshot.entries.values() if in_trash and r.get("deleted_at")])
-    return listed(snapshot, project, tag, in_trash, after, before, kind)[:n]
+    return for_this_caller(listed(snapshot, project, tag, in_trash, after, before, kind))[:n]
 
 
 @server.tool()
@@ -1894,6 +1906,10 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
         # Sessions that wait on this computer follow, see hook.followed.
         hook.record_rename(source, target)
+    if "proposal" not in step:
+        import subscriptions
+
+        subscriptions.renamed(found["source"], found["target"])
     return dict(step if "proposal" in step else found, applied="proposal" not in step, notes=count)
 
 

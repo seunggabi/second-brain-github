@@ -23,6 +23,7 @@ import bundle
 import calendar_import
 import care
 import chats
+import cleanup
 import compare
 import completions
 import derived
@@ -32,6 +33,7 @@ import github_capture
 import imap_mail
 import links
 import mail
+import manifests
 import mend
 import notion
 import notion_pages
@@ -49,12 +51,14 @@ import profiles
 import proposals
 import readers
 import returned
+import scope
 import share
 import simulate
 import sources
 import storage
 import store
 import tasks
+import subscriptions
 import team
 import trash
 import vault
@@ -297,6 +301,26 @@ def build_parser(tools):
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
     sub.add_argument("--team", action="store_true", help="other people use this repository too, see docs/team.md")
+    sub = command("branch", "Limit a note to one Git branch, or give it back to the whole project. Without --scope or --promote, "
+                  "show the branch of the folder and the branch notes. Changing asks at this terminal.")
+    sub.add_argument("folder", nargs="?", default=".")
+    sub.add_argument("--scope", default="", metavar="ID", help="recall this note only on the current branch")
+    sub.add_argument("--promote", default="", metavar="ID", help="recall it in the whole project again, for example after a merge")
+    command("versions", "Show which notes fit the versions that the manifests of this folder declare. Reads package.json, pyproject.toml "
+            "and their lock files, runs nothing and changes nothing.").add_argument("folder", nargs="?", default=".")
+    sub = command("subscribe", "Share the standing instructions of one project with another. Without SOURCE, show the order in which "
+                  "a project gets them. Changing asks at this terminal.")
+    sub.add_argument("project")
+    sub.add_argument("source", nargs="?", default="", help="the project whose instructions it gets too")
+    sub.add_argument("--stop", action="store_true", help="end this subscription")
+    sub = command("cleanup", "Say a cleanup in plain words and see which notes would change, for example \"tag unreviewed drafts older "
+                  "than 30 days for review\". Without --apply or --save nothing is written. Both ask at this terminal.")
+    sub.add_argument("sentence", nargs="?", default="")
+    sub.add_argument("--rule", default="", metavar="NAME", help="run a saved rule")
+    sub.add_argument("--save", default="", metavar="NAME", help="keep the sentence as a rule, after the preview")
+    sub.add_argument("--apply", action="store_true", help="change the notes, after the preview")
+    sub.add_argument("--disable", default="", metavar="NAME")
+    sub.add_argument("--enable", default="", metavar="NAME")
     sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
                   "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
@@ -593,6 +617,20 @@ def run(name, arguments, confirmed, seen=None):
         return read_mailbox(**arguments)
     if name == "notion_pages":
         return notion_pages.notion_pages(**arguments, show=lambda report: print(render(report), file=sys.stderr, flush=True))
+    if name == "branch":
+        if arguments["scope"] or arguments["promote"]:
+            at_terminal("It asks before it changes a note.")
+        return scope.command(**arguments, agree=agreed)
+    if name == "versions":
+        return manifests.command(**arguments)
+    if name == "subscribe":
+        if arguments["source"]:
+            at_terminal("It asks before it changes what a project gets.")
+        return subscriptions.command(**arguments, agree=agreed)
+    if name == "cleanup":
+        if any(arguments[k] for k in ("save", "apply", "disable", "enable")):
+            at_terminal("It asks before it writes.")
+        return cleanup.command(**arguments, agree=agreed)
     if name == "team":
         if arguments["action"] != "list":
             at_terminal("It asks before it changes who has access.")

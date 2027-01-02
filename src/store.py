@@ -813,6 +813,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
             r["project"] for r in snapshot.entries.values() if "standing" in r.get("tags", ()) and not r.get("deleted_at"))} & {r["project"] for r in (row, before or row)}:
         raise ValueError("A program on another computer cannot change what describes the project default, or a project with standing "
                          "instructions. Do it on the computer of the owner.")
+    # Without its branch a note would reach every branch, so no client takes that away, also not by an undo.
+    if writer == CLIENT and before:
+        import scope
+
+        if lost := [t for t in before["tags"] if scope.is_mark(t) and t not in row["tags"]]:
+            row = dict(row, tags=[*row["tags"], *lost])
     strict = checked or writer == CLIENT
     if writer == CLIENT:
         fields = lambda r: [t for _, t in digest.screened_fields(r)] if r else []

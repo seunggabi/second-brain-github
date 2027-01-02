@@ -14,6 +14,10 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py cleanup` turns a sentence in English, Korean or Spanish into a previewed cleanup that can be saved as a rule and undone. (#443)
+- `cli.py subscribe` shares the standing instructions of one project with chosen other projects. (#481)
+- `cli.py versions` shows which notes of a project fit the versions in its manifests and lock files, and warns for another version. (#466)
+- `cli.py branch` limits a note to one Git branch and gives it back to the project. Automatic recall sends it only on that branch. (#436)
 - `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
 - `cli.py report quality` lists each note to review once, with its reasons, and shows how the counts changed on the days on which it ran. (#442)
 - `cli.py report topics` compares months by project and tag, with new, imported, revised and confirmed notes. (#483)
