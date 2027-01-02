@@ -162,6 +162,9 @@ class RemoteGate(Gate):
             return 403, "This server answers only on its own address.", "forbidden"
         if headers.getlist("origin") not in ([], [self.provider.address]):
             return 403, "Requests from other web pages are not accepted.", "forbidden"
+        if scope["method"] == "OPTIONS":
+            # Only the page of another website asks this first.
+            return 405, "Wrong method.", "invalid", {"Allow": "GET, POST"}
         busy = 429, "Too many requests. Try again in a minute.", "busy", {"Retry-After": "60"}
         damaged = 503, "The sessions on the server cannot be read or written. Its owner has to look: remote sessions says what to do.", "busy"
         if path in self.open:

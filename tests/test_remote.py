@@ -231,6 +231,11 @@ class AttackTest(RemoteTest):
                 self.assertLess(max(map(len, re.search("<b>([^<]*(?:<wbr>[^<]*)*)</b></p><p>", text)[1].split("<wbr>"))), 21)
                 self.assertEqual("where the browser runs" in text, seen.startswith("127"))
 
+    def test_options_is_no_method_here(self):
+        for path in (*sign_in.OPEN, "/mcp", "/list"):
+            for headers in ({}, dict(origin=f"https://{HOST}")):
+                self.assertEqual(self.web.options(path, headers=headers).status_code, 405, path)
+
     def test_only_named_addresses_are_open(self):
         gate = self.web.app.remote
         self.assertEqual({r.path for r in gate.app.routes}, {*sign_in.OPEN, *(p for p in sign_in.NEEDS if p.startswith("/"))})
