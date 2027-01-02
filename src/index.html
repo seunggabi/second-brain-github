@@ -445,6 +445,10 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
 <section aria-labelledby="push-title"><h2 id="push-title">Reminders in this browser</h2>
 <p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
+<section aria-labelledby="recall-title"><h2 id="recall-title">Automatic recall</h2>
+<p class="hint">See the exact text that an AI client would get at the start of a new session. This only reads your notes. It sends nothing and works while recall is off.</p>
+<form id="recall-preview"><div class="fields"><label>AI client<select name="client"></select></label><label>Full path of the folder of the session<input name="folder" required placeholder="~/work/client"></label></div>
+<div class="row"><button>Show the text</button></div><p class="error" role="alert"></p></form><div id="recall-text"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -1453,6 +1457,36 @@ async function otherNames({exclude, waiting}) {
     return now && now.toLowerCase() !== name.toLowerCase() && data.projects.some(p => p.toLowerCase() === name.toLowerCase()) && [name, now].every(n => hidden.includes(n.toLowerCase()))
       && el('p', {}, `The excluded folder ${folder} has the name ${name}, which is also an earlier name of ${now}, so both projects are left out while the folder is excluded.`)
   }).filter(Boolean))
+}
+
+// The same as hook.CLIENTS.
+const RECALL_IN = {claude:'Claude Code', codex:'Codex', cursor:'Cursor', gemini:'Gemini CLI', copilot:'VS Code Copilot', devin:'Devin', opencode:'OpenCode'}
+$('recall-preview').elements.client.append(...Object.entries(RECALL_IN).map(([key, name]) => new Option(name, key)))
+$('recall-preview').onsubmit = async event => {
+  event.preventDefault()
+  const form = event.target, told = form.querySelector('.error'), box = $('recall-text'), client = form.elements.client.value, name = RECALL_IN[client]
+  // Of two requests only the last one is shown.
+  const mine = form.mine = {}
+  told.textContent = ''
+  box.replaceChildren(el('p', {role:'status'}, 'Loading…'))
+  let found
+  try { found = await request('recall_preview', {client, folder:form.elements.folder.value}) } catch (error) {
+    if (form.mine !== mine) return
+    box.replaceChildren()
+    return void (told.textContent = sentence(error))
+  }
+  if (form.mine !== mine) return
+  const {text, why, on, entries, skipped, tokens, budget} = found
+  box.replaceChildren(...[
+    el('p', {role:'status'}, text ? `${entries === 1 ? 'One entry' : entries + ' entries'}, ${[...text].length} characters, about ${tokens} tokens.` : 'This folder gives nothing.', ' ', why && worded(why)),
+    skipped > 0 && el('p', {}, `${skipped === 1 ? 'One more entry does' : skipped + ' more entries do'} not fit.`),
+    budget && el('p', {}, `The token budget of ${name} is ${budget}.`),
+    text && el('p', {className:'hint'}, 'The number of tokens is an estimate that counts rather too many.'),
+    el('p', {}, on === 'on' ? `Recall is on in ${name}.` : on === 'off' ? `Recall is off in ${name}, so it gets nothing now.` : `Nobody can tell whether recall is on in ${name}. Its settings file cannot be read.`),
+    on === 'on' && client === 'codex' && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
+    on === 'off' && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ',
+      el('code', {}, 'node bin/second-brain-github.js ' + (['claude', 'codex', 'cursor'].includes(client) ? '--recall' : 'setup --recall-in ' + client))),
+    text && oldText(text, 'Text of automatic recall')].filter(Boolean))
 }
 
 /* Large changes by AI clients that wait on GitHub as pull requests, and the switch for them. */
@@ -2877,7 +2911,7 @@ const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this
   trigger_least_meaning:'Least closeness in meaning that brings up a standing instruction, in percent (30 to 100)', burst_notes:'Notes within 10 minutes after which the next ones of AI clients wait for you (10 to 60)',
   set_clear_dates:'Set the one later day in the text of a new note as its due date',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
-  include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
+  recall_budgets:'Most tokens that automatic recall sends to a client, as CLIENT:TOKENS (200 to 12000)', include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
   source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')

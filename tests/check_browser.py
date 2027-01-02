@@ -594,7 +594,9 @@ def card_focus(page):
 
 
 def automatic_recall(page):
-    """One note can be kept out of automatic recall, and the page says so at the note."""
+    """One note can be kept out of automatic recall, and Settings show the exact text that a client would get, within its token budget."""
+    import excluded
+    import hook
     key = note_with("회의록")["id"]
     open_note(page, "회의록")
     sheet, toast = page.locator("#sheet"), page.locator("#toast")
@@ -621,6 +623,47 @@ def automatic_recall(page):
     expect(switch).to_be_visible()
     assert "manual_only" not in note_with("회의록")
     sheet.get_by_role("button", name="Close").click()
+    brain.set_manual_only(key, True, note_with("회의록")["revision"])
+    folder = Path(tempfile.mkdtemp(dir=hook.home())) / note_with("회의록")["project"]
+    (folder / ".git").mkdir(parents=True)
+    brain.remember("Recall this <b>one</b>", folder.name, task=True)
+    brain.remember("And this note " + "한글 메모 " * 40, folder.name)
+    page.click("nav a[href='#settings']")
+    form, box = page.locator("#recall-preview"), page.locator("#recall-text")
+    form.get_by_label("AI client").select_option("codex")
+    form.get_by_label("Full path").fill(str(folder))
+    page.keyboard.press("Enter")
+    shown = box.get_by_role("group", name="Text of automatic recall")
+    text = hook.preview("codex", str(folder))["text"]
+    expect(shown).to_be_visible()
+    # The very characters, and no markup of a note as markup.
+    assert shown.text_content() == text and "Recall this &lt;b>one" in text and "And this note" in text and "회의록" not in text, text
+    expect(box).to_contain_text(f"{len(text)} characters, about {hook.estimate(text)} tokens.")
+    expect(box).to_contain_text("Recall is off in Codex, so it gets nothing now.")
+    expect(box.locator("code")).to_have_text("node bin/second-brain-github.js --recall")
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    budget = page.get_by_label("Most tokens that automatic recall sends")
+    budget.fill("codex:5")
+    budget.press("Enter")
+    expect(page.locator("#all-settings")).to_contain_text("recall_budgets takes CLIENT:TOKENS")
+    assert not hook.budgets()
+    whole = hook.estimate(text)
+    budget.fill(f"codex:{whole - 1}")
+    budget.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    form.get_by_role("button", name="Show the text").click()
+    expect(box).to_contain_text(f"The token budget of Codex is {whole - 1}.")
+    expect(box).to_contain_text("not fit.")
+    assert shown.text_content() == hook.preview("codex", str(folder))["text"] != text
+    # A folder that is left out says so and names nothing.
+    excluded.configure(exclude=str(folder))
+    form.get_by_role("button", name="Show the text").click()
+    expect(box).to_contain_text("This folder gives nothing. Your hook settings leave out this folder")
+    expect(shown).to_have_count(0)
+    expect(box).not_to_contain_text("Recall this")
 
 
 def snoozed_card(page):

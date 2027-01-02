@@ -8,6 +8,7 @@ import hook
 import obsidian
 import organize
 import portability
+import preferences
 import projects
 import proposals
 import store
@@ -223,7 +224,7 @@ class PreviewTest(RecallCase):
         for exclude in (["acme"], [str(self.project)], [str(self.home / "work")]):
             self.config(json.dumps(dict(exclude=exclude)))
             found = self.previewed()
-            self.assertEqual(found, dict(text="", why=hook.LEFT_OUT, entries=0, skipped=0))
+            self.assertEqual(found, dict(text="", why=hook.LEFT_OUT, entries=0, skipped=0, tokens=0, budget=None))
             self.assertEqual(self.context(), "")
         self.config(json.dumps(dict(exclude=["client"])))
         found = self.previewed()
@@ -260,3 +261,63 @@ class PreviewTest(RecallCase):
         self.ordinary()
         with patch.object(store, "load", side_effect=store.Offline("No answer.")), self.assertRaises(store.Offline):
             hook.preview("claude", str(self.project))
+
+
+class BudgetTest(RecallCase):
+    def budget(self, most, client="claude"):
+        preferences.change("recall_budgets", [f"{client}:{most}"])
+        found = hook.preview(client, str(self.project))
+        self.assertEqual(found["text"].encode(), self.context(client).encode())
+        self.assertLessEqual(found["tokens"], most)
+        self.assertEqual(found["budget"], most)
+        return found
+
+    def test_the_estimate_counts_rather_too_many(self):
+        # A syllable, an emoji, a word, signs, digits and line breaks each count, and one space does not.
+        for text, count in (("", 0), ("인증서", 6), ("🙂", 3), ("the cat", 2), ("getUserById", 4), ("x == 10\n", 6), ("    return", 3), ("é", 1)):
+            self.assertEqual(hook.estimate(text), count, text)
+
+    def test_only_whole_entries_in_their_order_for_one_client(self):
+        self.ordinary()
+        brain.remember("```python\n" + "def f(x):\n    return {'a': [1, 2, 3]}\n" * 40 + "```", "acme", task=True)
+        whole = self.context()
+        entries = whole.removeprefix(HEAD).removesuffix(END).splitlines(keepends=True)
+        self.assertEqual(len(entries), 6)
+        seen = set()
+        for most in range(hook.BUDGETS[0], hook.estimate(whole) + 1, 4):
+            found = self.budget(most)
+            seen.add(found["entries"])
+            self.assertEqual(found["entries"] + found["skipped"], 6)
+            self.assertEqual(found["text"], HEAD + "".join(entries[:found["entries"]]) + END)
+            # The next entry would be too much, with its line break.
+            self.assertGreater(hook.estimate(found["text"] + "".join(entries[found["entries"]:][:1])), most if found["skipped"] else 0)
+        self.assertEqual(seen, {2, 3, 4, 5})
+        self.assertEqual(self.budget(hook.estimate(whole))["text"], whole)
+        self.assertEqual(self.context("codex"), whole)
+
+    def test_a_tiny_budget_sends_nothing_rather_than_a_part(self):
+        brain.remember("가" * 900, "acme", when=DAY)
+        brain.remember("Short", "acme")
+        found = self.budget(200)
+        self.assertEqual({k: found[k] for k in ("text", "why", "entries", "skipped", "tokens")}, dict(text="", why=hook.TOO_SMALL, entries=0, skipped=2, tokens=0))
+
+    def test_the_characters_still_count(self):
+        self.oversized()
+        whole = self.context()
+        found = self.budget(hook.BUDGETS[1])
+        self.assertEqual((found["text"], found["skipped"]), (whole, 2))
+
+    def test_what_is_no_budget_is_refused_and_a_damaged_file_recalls_nothing(self):
+        self.ordinary()
+        whole = self.context()
+        for value in (["claude"], ["claude:199"], ["claude:12001"], ["vim:500"], ["claude:500", "claude:600"], ["claude:-500"]):
+            with self.subTest(value), self.assertRaisesRegex(ValueError, "recall_budgets takes CLIENT:TOKENS"):
+                preferences.change("recall_budgets", value)
+        self.assertFalse(hook.budgets_file().exists())
+        for text in ("{", "[]", '{"claude": "500"}', '{"claude": 5}', '{"claude": true}'):
+            hook.replace(hook.budgets_file(), text)
+            self.assertEqual(self.context(), "")
+            self.assertIn("recall-budgets.json is not valid", hook.preview("claude", str(self.project))["why"])
+        self.assertIn("recall-budgets.json is not valid", self.log())
+        preferences.change("recall_budgets", reset=True)
+        self.assertEqual(self.context(), whole)
