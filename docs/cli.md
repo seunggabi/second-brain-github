@@ -584,7 +584,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 .venv/bin/python src/cli.py disk --clear --apply
 ```
 
-The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet and the search model.
+The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet, notes that were never sent and the search model.
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written. The records in `~/.second-brain-github/operations`, which the dashboard keeps when the cache folder cannot be written, go too, also without a copy here. When that folder itself or the cache folder is a link, nothing is cleared. A file that cannot be removed is listed under `refused`, the others are cleared, and the exit code is 3.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.

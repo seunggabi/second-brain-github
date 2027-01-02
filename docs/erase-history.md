@@ -35,6 +35,8 @@ On **every** computer:
    find ~/.second-brain-github -name '*.unsent' -o -name '*.review' -o -name '*.saving'
    ```
 
+   `outbox.json` there holds new notes that were never sent, if you turned `keep_unsent` on. Send or discard them: `cli.py outbox` must list nothing, for each profile and repository.
+
 3. Close the dashboard and all AI clients, and turn off scheduled jobs.
 
 On GitHub, merge or close all open proposals and delete their branches. A branch that stays keeps the old history.

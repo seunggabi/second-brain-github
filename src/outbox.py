@@ -109,11 +109,14 @@ def save(text, project, way, **given):
         if (type(error) not in hook.REFUSED or getattr(error, "denied", False) or not enabled() or store.REMOTE.get()
                 or activity.program() == "http_api" or left_out(project)):
             raise
+        note = dict(given, text=text, project=project, way=way)
+        admissible(note)
         try:
-            key = keep(dict(given, text=text, project=project, way=way))
+            key = keep(note)
         except Full as full:
             raise RuntimeError(f"{error} The note is not saved. {full}") from error
-        except OSError:
+        except (OSError, ValueError):
+            # Without the reason, which can name the folder of the user.
             raise RuntimeError(f"{error} The note is not saved, and it could not be kept on this computer either.") from error
         if not key:
             raise
@@ -135,8 +138,7 @@ def admissible(note):
 
 
 def keep(note):
-    """Write a note to this computer and return its pending ID, or None when nobody can tell which account it is for."""
-    admissible(note)
+    """Write a note that is admissible to this computer and return its pending ID, or None when nobody can tell which account it is for."""
     if not (place := destination()):
         return None
     # As it comes back from the file, so that the same note is known again.
