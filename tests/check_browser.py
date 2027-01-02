@@ -4941,6 +4941,10 @@ def dragged_cards(page):
     drag("회의록", "done")
     drag("Pick a paint color", "blocked")
     page.wait_for_timeout(300)
+    if SLOW:
+        # Both are still on their way then, so the page asks before it is left. Who stays keeps both.
+        assert page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable: true}))"), "nothing asked"
+        answered(page)
     page.reload()
     expect(page.locator("#status")).to_have_text("42 memories")
     assert world.github.commits == commits + 2, world.github.commits - commits
@@ -5195,10 +5199,12 @@ def part_late(page):
         expect(error).to_have_text("This session has a new part. It is being read…")
         happens(page, lambda: len(held) == 2)
         shown += f"\n- Said before {name}"
+        # Each of the two presses reads the list and then says so.
         while held:
+            error.evaluate("n => n.textContent = ''")
             arrive()
-        expect(error).to_contain_text("This session went on, and its new part was added here.")
-        expect(box).to_have_value(shown)
+            expect(error).to_contain_text("This session went on, and its new part was added here.")
+            expect(box).to_have_value(shown)
         expect(press(name)).to_be_enabled()
         page.unroute("**/api")
     # Without an answer nothing was added, and the next press reads it again.
