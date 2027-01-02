@@ -29,6 +29,7 @@ import traceback
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import access
 import contacts
 import digest
 import excluded
@@ -261,12 +262,21 @@ hidden_projects = excluded.hidden_projects
 
 # ---- start ----
 
+def load_for(client):
+    """Return the notes that a client may read, by the name that its hook has."""
+    token = access.HOOK.set(client)
+    try:
+        return store.load()
+    finally:
+        access.HOOK.reset(token)
+
+
 def start(client, payload, folders):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
     sent = []
-    text = compose(project_for(folders[0]), store.load(), budgets().get(client), sent)["text"]
+    text = compose(project_for(folders[0]), load_for(client), budgets().get(client), sent)["text"]
     if not text:
         return None
     import returned
@@ -398,7 +408,7 @@ def preview(client, folder):
     why, known = judged(project)
     if not why:
         # Outside of judged, because a failed connection is no answer about the folder.
-        snapshot = store.load()
+        snapshot = load_for(client)
         why, found = judged(compose, known[0], snapshot, known[1])
     found = dict(text="", why=why, entries=0, skipped=0) if why else found
     return dict(found, tokens=estimate(found["text"]), budget=known and known[1])

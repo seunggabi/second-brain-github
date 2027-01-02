@@ -8,6 +8,7 @@ import os
 import re
 from typing import NamedTuple
 
+import access
 import brain
 import choices
 import contacts
@@ -125,6 +126,11 @@ def check_budgets(value):
     return {}
 
 
+def check_rights(value):
+    access.parsed(value)
+    return {}
+
+
 def check_logins(value):
     phone.logins(value)
     return {}
@@ -211,6 +217,8 @@ TABLE = dict(
                                   lambda value: phone.command(on=value, off=not value), TURNED_ON),
     phone_allowed_logins=Setting([], "GitHub logins", lambda: phone.settings()["allow"], lambda value: phone.change(False, False, value),
                                  ALWAYS, check_logins, lambda: phone.settings_path().with_name("phone-settings"), private=True),
+    client_rights=Setting([], access.TAKES, access.read, access.write, ALWAYS, check_rights, access.file, private=True,
+                          about="With an entry here each AI client sees and changes only what its registration allows, and one without a known registration gets no notes."),
     excluded=Setting([], "project names, or full paths of folders", lambda: excluded.raw_settings().get("exclude", []), leave_out,
                      ALWAYS, check_excluded, lambda: hook.home() / "hooks.json", private=True),
     source_rules=Setting(None, f"SOURCE:PROJECT rules, where the sources are {', '.join(sources.PROVIDERS)} and * means every project",

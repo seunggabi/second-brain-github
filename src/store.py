@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import access
 import activity
 import contacts
 import digest
@@ -76,6 +77,8 @@ class Snapshot:
     files: dict
     entries: dict
     skipped: tuple = ()
+    # All notes, when entries has only those that an AI client may read. See access.py.
+    whole: dict | None = None
 
 
 def now():
@@ -484,7 +487,7 @@ def load():
     """Read the current notes. Access and visibility are checked with GitHub on every call."""
     repo = repository()
     try:
-        return read_notes(repo)
+        return access.allowed(read_notes(repo))
     except (Offline, limits.RateLimited) as error:
         # Nothing is read from the copy without a check of the access, but its age says what may be missing elsewhere.
         if not (copy := read_cache(repo)) or not copy["head"]:
@@ -1015,6 +1018,8 @@ def same_request(one, other):
 
 def prepared(snapshot, changed, **way):
     """Return the files that a change writes and its notes as they are saved, or refuse it. way: see admit."""
+    access.check(snapshot, changed)
+    snapshot = access.whole(snapshot)
     rows = admitted(snapshot, changed, **way)
     # A note that waits already is not written again.
     changed = {key: row for key, row in rows.items() if not row or row["id"] == key}
@@ -1051,7 +1056,8 @@ def mutate(change, message="Update memories", reason="", **way):
             result, changed, *extra = change(snapshot)
             if not changed:
                 return result
-            changed = {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()}
+            changed = access.rejoined(snapshot, {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()})
+            access.check(snapshot, changed, message)
             entry["ids"] = list(changed)
             files, rows = prepared(snapshot, changed, **way)
             if callable(result):
@@ -1068,11 +1074,11 @@ def mutate(change, message="Update memories", reason="", **way):
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
                 return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
             if snapshot.format == 2:
-                files |= serialize(snapshot, brain.ended(snapshot, rows))
+                files |= serialize(snapshot, brain.ended(access.whole(snapshot), rows))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True
-                memo.keep(row for row in {**snapshot.entries, **rows}.values() if row)
+                memo.keep(row for row in {**access.whole(snapshot).entries, **rows}.values() if row)
                 return result
             except Conflict:
                 if refused:

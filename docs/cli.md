@@ -316,9 +316,39 @@ The first command shows every setting of this computer with its range and defaul
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - `rank_by_votes` is off. When it is on, your [votes](#search-feedback) change the order of search results.
 - `keep_unsent` is off. When it is on, a [new note that could not be sent](#notes-that-could-not-be-sent) is kept on this computer.
+- `client_rights` is empty. With an entry, each AI client reads and changes only [what its registration allows](#rights-of-ai-clients).
 - `mask_contacts` is off. When it is on, AI clients get [placeholders for contact details](#contact-details).
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes`, `review_captures` and `mask_contacts`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
+
+## Rights of AI clients
+
+```bash
+.venv/bin/python src/cli.py settings client_rights --add "codex:Garden:edit" --apply
+.venv/bin/python src/cli.py settings client_rights --add "codex:*:read" --apply
+.venv/bin/python src/cli.py settings client_rights --add "claude:*:edit" --apply
+.venv/bin/python src/cli.py settings client_rights --remove "codex:*:read" --apply
+.venv/bin/python src/cli.py settings client_rights --reset --apply
+```
+
+An entry is `REGISTRATION:PROJECT:RIGHT`. The right is `deny`, `read` or `edit`, and `*` stands for every project without an entry. Without any entry nothing is limited. With the first one, **every client without an entry gets no notes**, so add one for each client that you use.
+
+A client is known by its registration, never by the name that it gives itself:
+
+- A local MCP client: add `"BRAIN_REGISTRATION": "codex"` to the `env` of `second-brain` in its MCP settings, then restart it. `setup` keeps that line. Without it the client is unknown.
+- Its session hook: the name that setup gave the hook, such as `claude`, `codex` or `cursor`. Use the same name for both.
+- The [local HTTP server](http.md): `http`, or the `BRAIN_REGISTRATION` that it was started with.
+- A program on [another computer](remote.md): `remote-` and the ID that `remote sessions` shows. A program that asks for more rights there gets a new session, and that one needs its own entry.
+
+How it works:
+
+- A note of a closed project does not exist for the client: not by its ID, in a search, as a link, in a count or as a source of a digest. Text that a note had while it was in a closed project is not in its history either.
+- A note in several projects follows the strictest of their rights. A project that was renamed or merged follows the rules for its other names too.
+- A change to several notes is refused as a whole when one of them may not be changed. A client with limited rights cannot rename or merge projects.
+- The setting is read for each call, so a right that you take away counts at once.
+- The tool `identity` tells a client its registration and its rights. To see them yourself: `BRAIN_REGISTRATION=codex .venv/bin/python src/cli.py identity`.
+
+What it does not protect: a client on your computer runs with your rights. If it can run commands, it can read the local copy of the notes, start this server under another registration or ask GitHub with `gh`. So this limits the tools of this program, and is no wall. The command line and the dashboard are yours and have no limit. Capturing a session saves into the project of its folder, whatever the client may do. What a client read before stays with its provider.
 
 ## Contact details
 

@@ -120,8 +120,8 @@ def cleaned(value):
         return masked(value)
 
 
-def block(text):
-    """Mask the text of a content block, which mostly holds JSON."""
+def block(text, change):
+    """Change the text of a content block, which mostly holds JSON."""
     import pydantic_core
 
     try:
@@ -129,22 +129,20 @@ def block(text):
     except (ValueError, RecursionError):
         data = None
     if not isinstance(data, (dict, list)):
-        return mask(text)
-    new = masked(data)
+        return change(text)
+    new = change(data)
     # An escaped line break before a number would hide it in the JSON itself.
     return text if new == data else pydantic_core.to_json(new, indent=2).decode()
 
 
-def result(given):
-    """Mask the answer of a tool in each shape that it can have."""
-    if TABLE.get() is None:
-        return given
+def result(given, change=masked):
+    """Return the answer of a tool, in each shape that it can have, with change made to its text and its data."""
     if hasattr(given, "structuredContent"):
-        return given.model_copy(update=dict(content=result(given.content), structuredContent=masked(given.structuredContent)))
+        return given.model_copy(update=dict(content=result(given.content, change), structuredContent=change(given.structuredContent)))
     if isinstance(given, tuple):
-        return result(given[0]), masked(given[1])
+        return result(given[0], change), change(given[1])
     # Anything but text has no mask, so it fails here instead of passing.
-    return [c.model_copy(update=dict(text=block(c.text))) for c in given]
+    return [c.model_copy(update=dict(text=block(c.text, change))) for c in given]
 
 
 def refuse_back(new, old, written):

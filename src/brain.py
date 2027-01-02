@@ -25,6 +25,7 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import access
 import activity
 import choices
 import contacts
@@ -57,11 +58,15 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            with contextlib.nullcontext() if by_user else contacts.answer():
+            with access.answer(), contextlib.nullcontext() if by_user else contacts.answer():
                 try:
-                    result = contacts.result(await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments)))
+                    result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+                    if access.HIDDEN.get():
+                        result = contacts.result(result, access.scrubbed)
+                    if contacts.TABLE.get() is not None:
+                        result = contacts.result(result)
                 except ToolError as error:
-                    if (said := contacts.mask(str(error))) != str(error):
+                    if (said := contacts.mask(access.scrubbed(str(error)))) != str(error):
                         raise ToolError(said) from None
                     raise
             returned.answered(name, arguments, result)
@@ -75,6 +80,7 @@ class Server(FastMCP):
             operation = operations.Operation(key, name, arguments)
             operation.resumes = name == "move_project"
             if known := operation.earlier():
+                known = access.repeated(known)
                 texts = [TextContent(type="text", text=t) for t in known["texts"]]
                 return texts if known["data"] is None else (texts, known["data"])
         except (RuntimeError, ValueError) as error:
@@ -2410,7 +2416,8 @@ def identity() -> dict:
         account = os.environ.get("BRAIN_GH_USER") or store.api("user")["login"]
     except RuntimeError:
         account = "the account gh uses"
-    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none")
+    limited = access.effective(store.load()) if access.rules() is not None else None
+    return dict(repository=repo, account=account, profile=store.profiles.chosen() or "none", **(dict(rights=limited) if limited else {}))
 
 
 explorer.register(sys.modules[__name__])
