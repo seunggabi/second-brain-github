@@ -13,13 +13,18 @@ import activity
 import profiles
 import store
 
-OPTIONS = ("show", "record", "keep_days", "note", "client", "price")
+OPTIONS = ("show", "record", "keep_days", "note", "client", "price", "cite", "quote", "problem", "correction", "apply")
 WAYS = dict(hook="session hook output", mcp="MCP result", http="HTTP answer")
 DAYS, KEEP, SIZE = (1, 90), 14, 300_000
 ID = re.compile(r"[0-9a-f]{32}")
 # An empty answer of these still was a recall.
 SEARCHES = ("recall", "search_memories")
 NOTE = "This is what was handed to the client, by the name it gave itself. Whether its provider received it is unknown."
+
+PROBLEMS = dict(
+    inaccurate="The note stays as it is, because the quotation is what is wrong. Tell the AI client to read it again.",
+    outdated="Nothing was changed. Add --correction with the right text to see a draft for your review.",
+    wrong_match="The note stays as it is. To move it down for the same question: vote ID irrelevant --query QUESTION.")
 
 
 def options(sub):
@@ -30,6 +35,11 @@ def options(sub):
     group.add_argument("--note", help="only this note ID")
     group.add_argument("--client", help="only this client, or unknown")
     group.add_argument("--price", type=float, help="with usage: your price for a million input tokens, for an estimated cost")
+    group.add_argument("--cite", metavar="ID:REVISION", help="with --quote: the note and revision that the AI client quoted, as history shows them")
+    group.add_argument("--quote", help="the words that the AI client said are in that note. They are not saved")
+    group.add_argument("--problem", choices=tuple(PROBLEMS), help="what is wrong: the quotation, the note itself, or the choice of the note")
+    group.add_argument("--correction", help="with --problem outdated: the text of a draft beside the note, which itself stays as it is")
+    group.add_argument("--apply", action="store_const", const=True, help="save the draft. Without it you only see it")
 
 
 # ---- the file ----
@@ -167,7 +177,7 @@ def history(rows, limit):
     found = []
     for row, client, notes in reversed(rows):
         about = dict(day=row["day"], client=client, way=WAYS[row["way"]], session=row["session"])
-        found += [dict(about, id=n["id"], revision=revision or None, title=organize.title(n), project=n["project"], tokens=tokens, **store.mark(n))
+        found += [dict(about, id=n["id"], revision=revision or None, **(dict(cite=f"{n['id']}:{revision}") if revision else {}), title=organize.title(n), project=n["project"], tokens=tokens, **store.mark(n))
                   for n, revision, tokens in notes] or [dict(about, found="nothing")]
     return dict(returned=found[:limit], more=max(0, len(found) - limit), note=NOTE)
 
@@ -197,6 +207,84 @@ def usage(rows, limit, price=None):
                 note="This is context that was returned, not what a provider billed. A client can send it again, shorten it or leave it out.")
 
 
+def matched(quote, text):
+    """Say how a quotation stands in a text, with the nearest sentence when it is not there."""
+    import difflib
+
+    import brain
+
+    flat = lambda value: " ".join(value.split())
+    if quote in text:
+        return dict(quotation="word for word")
+    if brain.fold(flat(quote)) in brain.fold(flat(text)):
+        return dict(quotation="only case or spacing differs")
+    parts = [flat(p) for p in re.split(r"(?<=[.!?。])\s+|\n", text) if p.strip()]
+    near = difflib.get_close_matches(flat(quote), parts, 1, 0.4)
+    return dict(quotation="not in this text", **(dict(nearest=near[0]) if near else {}))
+
+
+def compare(snapshot, cite, quote, problem=None, correction=None, apply=False):
+    """Compare a quotation with the cited revision and with the note as it is now. Only a correction with apply writes, a new draft."""
+    import brain
+    import organize
+
+    if not quote.strip() or len(quote) > 10_000:
+        raise ValueError("Enter the quotation, with at most 10,000 characters.")
+    if (correction is not None or apply) and (problem != "outdated" or not (correction or "").strip()):
+        raise ValueError("Use --correction with --problem outdated, and --apply only with both.")
+    key, _, revision = cite.partition(":")
+    allowed = organize.permitted(snapshot)
+    if not re.fullmatch("[1-9][0-9]{0,8}", revision):
+        raise ValueError("Cite a note as ID:REVISION, as recalled --show history lists it.")
+    if key not in allowed:
+        raise ValueError("This note cannot be shown now. It may be in the trash, deleted, held for review or left out.")
+    note, revision = allowed[key], int(revision)
+    cited = brain.get(key, revision)["text"] if revision != note["revision"] else note["text"]
+    wanted = brain.fold(" ".join(quote.split()))
+    others = [r for r in allowed.values() if r["id"] != key and wanted in brain.fold(" ".join(r["text"].split()))]
+    record = state(activity.stored(store.recalls_path())) or dict(rows=[])
+    went = [dict(day=row["day"], client=named(row), way=WAYS[row["way"]], session=row["session"])
+            for row in reversed(record["rows"]) if any(n[:2] == [key, revision] for n in row["notes"])]
+    out = dict(cite=cite, title=organize.title(note), project=note["project"], **store.mark(note),
+               cited=dict(revision=revision, text=cited, **matched(quote, cited)),
+               now=dict(revision=note["revision"], text=note["text"], **matched(quote, note["text"])),
+               also_in=[dict(id=r["id"], revision=r["revision"], title=organize.title(r), project=r["project"], **store.mark(r)) for r in others[:5]],
+               returned_to=went[:5],
+               note="The quotation is what you entered. " + (NOTE if went else "The record does not show that this revision was returned to an AI client."))
+    if problem:
+        out["next"] = PROBLEMS[problem].replace("ID", key)
+    if correction is not None:
+        out.update(correct(snapshot, note, correction.strip(), apply))
+    return out
+
+
+def correct(snapshot, note, text, apply):
+    """Show or save a draft that links to the note. The user decides on it with set_status or with an edit of the note."""
+    import brain
+
+    if snapshot.format == 1:
+        raise ValueError(f"The original format has no drafts. {store.MIGRATE_HINT}")
+    if note.get("manual_only"):
+        raise ValueError("This note is kept out of automatic recall, and a draft beside it would not be. Edit the note itself.")
+
+    def check(now, rows):
+        if now.entries.get(note["id"], {}).get("revision") != note["revision"]:
+            raise store.Conflict("This memory changed elsewhere.")
+        # Saving a text that exists already would change that note.
+        if any(k in now.entries for k in rows):
+            raise ValueError("A memory with this text exists already. Nothing was changed.")
+    draft = dict(text=text, project=note["project"], status="draft", links=[dict(target=note["id"], type="relates_to")])
+    if not apply:
+        return dict(draft=draft, applied=False, next="Nothing was saved. Add --apply to save this draft. The note itself stays as it is.")
+    with store.checked(check):
+        made = brain._save(**draft)
+    if not made["created"]:
+        raise ValueError("A memory with this text exists already. Nothing was changed.")
+    return dict(draft=dict(draft, id=made["id"]), applied=True,
+                next=f"The draft is saved and the note stays as it is. After your review confirm the draft with set_status {made['id']} active, "
+                     f"and replace the note with link {made['id']} {note['id']} --type supersedes.")
+
+
 def command(given, limit, project):
     import brain
 
@@ -205,6 +293,11 @@ def command(given, limit, project):
         if given.keys() - {"record", "keep_days"}:
             raise ValueError("Use --record and --keep_days alone.")
         return switch(**given)
+    quoting = ("cite", "quote", "problem", "correction", "apply")
+    if any(k in given for k in quoting):
+        if not {"cite", "quote"} <= given.keys() <= set(quoting):
+            raise ValueError("Give --cite and --quote together, and only --problem, --correction and --apply with them.")
+        return compare(store.load(), **given)
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
     record = state(activity.stored(store.recalls_path()))

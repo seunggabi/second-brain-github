@@ -703,6 +703,18 @@ See how much space the returned notes took, by client, note and day:
 
 The tokens are an estimate from the text as it was returned, after every cut and mask, and count rather too many. `--price` is your own price for a million input tokens. The sum is returned context and not what a provider billed: a client can send the same text again with each message, or leave it out.
 
+When an AI client misquotes a note, compare its words with the revision that it got. `--show history` lists the `cite` of each one: the note ID and the revision.
+
+```sh
+.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June"
+.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June" --problem wrong_match
+.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June" --problem outdated --correction "The lease ends in July."
+```
+
+- The answer shows the cited revision and the note as it is now, whether the words are in each, the nearest sentence, other notes that hold the words, and which clients got this revision.
+- `--problem inaccurate` and `wrong_match` change nothing and say what you can do. `--problem outdated` with `--correction` shows a draft, and saves it beside the note only with `--apply`. The note itself never changes here.
+- The quotation is not saved. This program does not see what the client or its provider answered, so it compares only the words that you enter.
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.

@@ -193,6 +193,67 @@ class UsageTest(Reads, RepositoryTest):
         self.assertLess(masked[0][1], masked[1][1])
 
 
+class QuoteTest(Reads, RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.key = brain.remember("The lease ends in May. The rent is 900.", "home")["id"]
+        self.run_command("--record", "on")
+        self.ask("get", "codex", id=self.key)
+        self.cite = self.run_command("--show", "history")["returned"][0]["cite"]
+
+    def quote(self, text, *argv, code=0, cite=""):
+        return self.run_command("--cite", cite or self.cite, "--quote", text, *argv, code=code)
+
+    def test_an_edited_source_is_compared_in_both_versions(self):
+        brain.update(self.key, "The lease ends in June. The rent is 900.")
+        self.assertEqual(self.cite, f"{self.key}:1")
+        found = self.quote("the lease  ends in May.")
+        self.assertEqual((found["cited"]["quotation"], found["now"]["quotation"]), ("only case or spacing differs", "not in this text"))
+        self.assertEqual((found["now"]["nearest"], found["now"]["revision"]), ("The lease ends in June.", 2))
+        self.assertEqual([(r["client"], r["way"]) for r in found["returned_to"]], [("codex", "HTTP answer")])
+        later = self.quote("The rent is 900.", cite=f"{self.key}:2")
+        self.assertEqual((later["cited"]["quotation"], later["returned_to"]), ("word for word", []))
+        self.assertIn("does not show", later["note"])
+        self.assertIn("not available", self.quote("x", cite=f"{self.key}:7", code=1))
+        self.assertNotIn("lease", store.recalls_path().read_text())
+
+    def test_a_deleted_held_or_left_out_source_shows_nothing(self):
+        said = self.quote("May", cite="0" * 32 + ":1", code=1)
+        with patch("excluded.project_exclusion", side_effect=lambda name: {name == "home"}):
+            self.assertEqual(self.quote("May", code=1), said)
+        brain.forget(self.key)
+        self.assertEqual(self.quote("May", code=1), said)
+        self.assertNotIn("lease", said)
+
+    def test_two_similar_notes(self):
+        other = brain.remember("The lease ends in July. The rent is 900.", "office")["id"]
+        found = self.quote("The lease ends in July.", "--problem", "wrong_match")
+        self.assertEqual((found["cited"]["quotation"], [n["id"] for n in found["also_in"]]), ("not in this text", [other]))
+        self.assertIn(f"vote {self.key} irrelevant", found["next"])
+
+    def test_only_a_confirmed_correction_writes_and_only_a_draft(self):
+        before, commits = store.load().entries[self.key], self.github.commits
+        for argv in ((), ("--problem", "inaccurate"), ("--problem", "outdated"), ("--problem", "outdated", "--correction", "The lease ends in June.")):
+            self.quote("The lease ends in June.", *argv)
+        for argv in (("--correction", "x"), ("--problem", "inaccurate", "--correction", "x"), ("--problem", "outdated", "--apply"), ("--show", "history")):
+            self.quote("x", *argv, code=1)
+        self.assertEqual(self.github.commits, commits)
+        made = self.quote("x", "--problem", "outdated", "--correction", "The lease ends in June.", "--apply")["draft"]
+        entries = store.load().entries
+        self.assertEqual(entries[self.key], before)
+        self.assertEqual({k: entries[made["id"]][k] for k in ("text", "project", "status", "links")},
+                         dict(text="The lease ends in June.", project="home", status="draft", links=[dict(target=self.key, type="relates_to")]))
+        # A text that is saved already would change that note.
+        brain.set_status(made["id"], "active")
+        self.assertIn("exists already", self.quote("x", "--problem", "outdated", "--correction", "The lease ends in June.", "--apply", code=1))
+        self.assertEqual(store.load().entries[made["id"]]["status"], "active")
+
+    def test_a_correction_follows_the_rules_of_every_save(self):
+        self.quote("x", "--problem", "outdated", "--correction", "token ghp_" + "a1B2" * 9, "--apply", code=1)
+        brain.set_manual_only(self.key, True, 1)
+        self.assertIn("automatic recall", self.quote("x", "--problem", "outdated", "--correction", "new", "--apply", code=1))
+
+
 class ListTest(Reads, ServerTest):
     def test_the_lists_over_http_count_too(self):
         key = brain.remember("green tea")["id"]

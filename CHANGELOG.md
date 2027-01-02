@@ -179,6 +179,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
 - `recalled --record on` records on this computer which revision of a note went to which AI client, without any text or query, and `--show history` lists it. Off by default. (#477)
 - `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
+- `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
 
 ### Changed
 
