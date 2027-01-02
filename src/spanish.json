@@ -1377,6 +1377,7 @@
   "Broken note file: {}. It will not be overwritten. Fix it first.": "Archivo de nota dañado: {1}. No se sobrescribirá. Arréglalo antes.",
   "{} in {} is broken: {}. Repair it on GitHub. Its history there holds earlier versions.": "{1} en {2} está dañado: {3}. Arréglalo en GitHub. Su historial allí tiene versiones anteriores.",
   "The tag {} is reserved. Only the tool that it belongs to sets it.": "La etiqueta {1} está reservada. Solo la pone la herramienta a la que pertenece.",
+  "GitHub does not let this account read the repository of the team profile {} any more. Access ended, or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again.": "GitHub ya no deja que esta cuenta lea el repositorio del perfil de equipo {1}. El acceso terminó o hay que volver a iniciar sesión. No se muestra ninguna nota de este perfil hasta que GitHub lo permita de nuevo.",
   "{} A local copy of your notes is still at {}. Delete that file if you no longer need it.": "{1*} Sigue habiendo una copia local de tus notas en {2}. Borra ese archivo si ya no la necesitas.",
   "The original format is full (950 KB). {}": "El formato original está lleno (950 KB). {1*}",
   "The original format has no tasks. {}": "El formato original no tiene tareas. {1*}",

@@ -379,6 +379,23 @@ def gone(snapshot, keys):
     return found
 
 
+def changed_by(snapshot, rows, node):
+    """Return those of these notes that a commit of this account changed. None when GitHub does not say."""
+    owner, name = snapshot.repo.split("/")
+    found = []
+    for start in range(0, len(rows), 50):
+        batch = rows[start:start + 50]
+        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(r['id']))},author:{{id:{json.dumps(node)}}}){{nodes{{oid}}}}"
+                          for i, r in enumerate(batch))
+        try:
+            commit = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                                   f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
+            found += [r for i, r in enumerate(batch) if commit[f"h{i}"]["nodes"]]
+        except (RuntimeError, KeyError, TypeError):
+            return None
+    return found
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
@@ -402,15 +419,6 @@ def fetch_blobs(repo, sizes, found=None):
     return found
 
 
-def access_ended(repo):
-    """Stop every use of the copy of a team repository until GitHub shows the repository again. Return the error."""
-    write_file(ended_path(repo), b"")
-    copy = cache_path(repo)
-    return NotFound(f"GitHub does not let this account read the repository of the team profile {profiles.chosen()} any more. "
-                    "Access ended, or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again."
-                    + (f" A local copy is still at {copy}." if copy.exists() else ""))
-
-
 def repository_info(repo):
     """Check access and visibility with GitHub."""
     owner, name = repo.split("/")
@@ -418,16 +426,17 @@ def repository_info(repo):
         info = graphql(STATE, owner=owner, name=name)["repository"]
         if not info:
             raise NotFound("Repository not found, or this account cannot read it.")
-    except RuntimeError as error:
-        if not (profiles.team() and getattr(error, "denied", False)):
+    except (NotFound, RuntimeError) as error:
+        if profiles.team() and (isinstance(error, NotFound) or getattr(error, "denied", False)):
+            # No program uses the copy from now on, until GitHub shows the repository again.
+            write_file(ended_path(repo), b"")
+            error = NotFound(f"GitHub does not let this account read the repository of the team profile {profiles.chosen()} any more. Access ended, "
+                             "or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again.")
+        elif not isinstance(error, NotFound):
             raise
-        raise access_ended(repo) from None
-    except NotFound as error:
-        if profiles.team():
-            raise access_ended(repo) from None
         copy = cache_path(repo)
         if not copy.exists():
-            raise
+            raise error from None
         # It may be the last copy of a deleted repository, so it stays, but nothing is read from it.
         raise NotFound(f"{error} A local copy of your notes is still at {copy}. "
                        "Delete that file if you no longer need it.") from None

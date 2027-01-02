@@ -171,30 +171,13 @@ def assigned(snapshot, user):
             and any(same(person.strip().removeprefix("@"), user) for person in brain.tagged(r, brain.OWED_BY))]
 
 
-def changed_by(snapshot, rows, node):
-    """Return those of these notes that a commit of this account changed. None when GitHub does not say."""
-    owner, name = snapshot.repo.split("/")
-    found = []
-    for start in range(0, len(rows), 50):
-        batch = rows[start:start + 50]
-        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(store.entry_path(r['id']))},author:{{id:{json.dumps(node)}}}){{nodes{{oid}}}}"
-                          for i, r in enumerate(batch))
-        try:
-            commit = store.graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
-                                   f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
-            found += [r for i, r in enumerate(batch) if commit[f"h{i}"]["nodes"]]
-        except (RuntimeError, KeyError, TypeError):
-            return None
-    return found
-
-
 def left_behind(snapshot, user, node, to):
     """Show what this person has to do with in this repository, and in no other."""
     todo = assigned(snapshot, user)
     held = {r["id"] for r in digest.waiting(snapshot)}
     waiting = [r for r in snapshot.entries.values() if r["id"] in held or not r.get("deleted_at") and digest.is_proposal(r)]
     # The original format has one file for all notes, so no commit names the writer of one.
-    theirs = None if snapshot.format == 1 else changed_by(snapshot, waiting, node)
+    theirs = None if snapshot.format == 1 else store.changed_by(snapshot, waiting, node)
     return dict(
         open_tasks=dict(count=len(todo), first=[dict(id=r["id"], project=r["project"], title=organize.title(r), **store.mark(r)) for r in todo[:SHOWN]],
                         then=f"They go to {to}." if to and todo else "They stay with this name. To hand them over, stop here and add --tasks-to USER."
@@ -243,7 +226,6 @@ def command(action, user, new_role, role, tasks_to, agree):
     store.repository_info(repo)
     before = allowed(found := look(repo, me), action, user, role, me)
     member, invitation = before
-    place = f"repos/{repo}/collaborators/{user}"
     preview = dict(profile=profile, repo=repo, action=action, account=user, now=member["role"] if member else
                    f"invited as {invitation['role']}" if invitation else "no access")
     if action == "remove":
@@ -259,7 +241,7 @@ def command(action, user, new_role, role, tasks_to, agree):
         return dict(status="Nothing was changed.")
     if allowed(look(repo, me), action, user, role, me) != before:
         raise ValueError("The members changed meanwhile. Start again. Nothing was changed.")
-    confirmed = sent(place, dict(permission=ROLES[role]) if found["organization"] else {}, "PUT")
+    confirmed = sent(f"repos/{repo}/collaborators/{user}", dict(permission=ROLES[role]) if found["organization"] else {}, "PUT")
     member, invitation = state_of(repo, me, user)
     if not any(i and i["role"] == role for i in (member, invitation)):
         raise RuntimeError(unlike(user, member, invitation, confirmed))
@@ -307,7 +289,7 @@ def removed(found, before, preview, user, to, repo, me, agree):
     done = dict(profile=preview["profile"], account=name, tasks_handed_over=count)
     if member or invitation:
         try:
-            confirmed = sent(f"repos/{repo}/collaborators/{user}" if member else f"repos/{repo}/invitations/{invitation['id']}", None, "DELETE")
+            confirmed = sent(f"repos/{repo}/collaborators/{name}" if member else f"repos/{repo}/invitations/{invitation['id']}", None, "DELETE")
             member, invitation = state_of(repo, me, user)
             if member or invitation:
                 raise RuntimeError(unlike(user, member, invitation, confirmed))
