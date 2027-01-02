@@ -683,6 +683,13 @@ def broken_lines(row):
             and any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)}
 
 
+def archives(row):
+    """Tell whether this description of a project archives it."""
+    import brain
+
+    return brain.ARCHIVED in row.get("tags", ()) and not row.get("deleted_at")
+
+
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
     """Return a note as it may be saved, or refuse it. before: the stored note, if there is one.
 
@@ -697,6 +704,10 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
     if REMOTE.get() and any("standing" in r.get("tags", ()) for r in (row, before or {})):
         raise ValueError("A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.")
+    if REMOTE.get() and archives(row) and not (before and archives(before) and before["project"] == row["project"]) and any(
+            "standing" in r.get("tags", ()) and r["project"] == row["project"] and not r.get("deleted_at") for r in snapshot.entries.values()):
+        # Recall leaves out the general instructions while the project default is archived.
+        raise ValueError("This project has standing instructions, so a program on another computer cannot archive it. Do it on the computer of the owner.")
     strict = checked or writer == CLIENT
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.

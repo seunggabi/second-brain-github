@@ -166,6 +166,39 @@ class OriginTest(RemoteTest):
         self.assertEqual([k for k, r in store.load().entries.items() if "standing" in r["tags"]], [rule])
         self.assertFalse(self.call(token, "standing_instructions", project="p")[0])
 
+    def test_the_tag_of_an_instruction_stays(self):
+        rule = brain.decisions.add_standing_instruction("Tell the team about the roof", "p", ["roof"])["id"]
+        token = self.connect("write")[1]["access_token"]
+        for name, given in dict(update=dict(id=rule, content="Tell the team about the roof", tags=[]),
+                                save_digest=dict(project="p", text="Roof", start="2020-01-01", end="2030-01-01", sources=[dict(id=rule, revision=1)]),
+                                set_repeat=dict(id=rule, every="weekly", timezone="Asia/Seoul"), resolve=dict(id=rule, action="done"),
+                                finish_occurrence=dict(id=rule, occurrence="2030-01-01", action="done"),
+                                record_decision=dict(prediction="The roof holds", confidence=60, review_on="2030-01-01", project="p")).items():
+            before = store.load().entries[rule]
+            failed, text = self.call(token, name, **given)
+            with self.subTest(name):
+                self.assertEqual(store.load().entries[rule], before)
+                if name in ("update", "resolve"):
+                    self.assertIn("cannot make or change a standing instruction", text)
+                self.assertEqual(brain.recall("roof", project="p")["standing_instruction"]["id"], rule)
+
+    def test_a_project_with_instructions_cannot_be_archived_from_afar(self):
+        brain.decisions.add_standing_instruction("Tell the team about the roof", "default", ["roof"])
+        for project in ("p", "q"):
+            brain.remember(f"roof {project}", project)
+        token = self.connect("write")[1]["access_token"]
+        # The owner archived it once and took it back. An undo from afar must not bring that back either.
+        brain.organize.set_project("default", archived=True, apply=True)
+        brain.organize.set_project("default", archived=False, apply=True)
+        about = brain.about_projects(store.load())["default"]["profile"]["id"]
+        for name, given in dict(set_project=dict(project="default", archived=True, apply=True), undo=dict(id=about),
+                                bulk_edit=dict(ids=[about], add_tags=[brain.ARCHIVED], apply=True)).items():
+            with self.subTest(name):
+                self.assertTrue(self.call(token, name, **given)[0])
+                self.assertTrue(brain.recall("roof", project="q").get("general_instructions"))
+        self.assertIn("cannot archive it", self.call(token, "set_project", project="default", archived=True, apply=True)[1])
+        self.assertFalse(self.call(token, "set_project", project="p", archived=True, apply=True)[0])
+
     def test_the_history_names_the_session_as_remote(self):
         for given, shown in (("Dashboard", "(remote) Dashboard"), ("(remote) You", "(remote) remote You"), ("[owner] (x", "(remote) owner x"),
                              (ORDER, "(remote)"), ("x" * 200, "(remote) " + "x" * 51)):
