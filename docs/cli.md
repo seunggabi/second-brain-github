@@ -665,6 +665,16 @@ The history does not know everything:
 
 `undo --group latest` and the undo of an AI client still take back only what this computer changed.
 
+## Reports about a project
+
+These only read. No note changes, and no tool of an AI client has them. Notes that are held, in the trash, deleted for good or of a project that `hooks.json` leaves out are neither shown nor counted, also where an older commit holds them.
+
+```sh
+.venv/bin/python src/cli.py report compare --project default --from 2026-01-01 --to 2026-02-01
+```
+
+`compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
+
 ## Most recalled notes
 
 ```sh

@@ -14,6 +14,8 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py report compare` lists the notes of a project that were added, edited, moved or removed between two commits or times. It only reads. (#441)
+
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
 - **Path to another memory** in the graph of a note shows a shortest path of links to another memory of its project, in the picture and as a list with the type and direction of each link.

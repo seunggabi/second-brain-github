@@ -520,7 +520,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]], proposed_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
+            activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], report=[["compare", "--project", "a", "--from", "2026-01-01", "--to", "2027-01-01"]], vote_preview=[["zebra"]],
             suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]], outbox=[[]], calendar_import=[[str(events)]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
