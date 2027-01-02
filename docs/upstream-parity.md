@@ -126,7 +126,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py`, with [sign-in](remote.md) behind an HTTPS proxy of the owner. Missing: a hosted gateway, a trial at a real public address |
 | Teams | missing | - |
-| Sharing | missing | - |
+| Sharing | partial | `share.share` and `share.unshare` copy one note to the repository of another profile and take it back, on the command line only |
 | Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `mailbox` reads chosen days of an IMAP mailbox, tested only with a local server. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
 | Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html`, `webpage.py` and the folder `extension` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: an extension in a store or for Firefox and Safari, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |

@@ -54,6 +54,8 @@ WRITERS = {
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
+    "share.py": {"put", "trash", "set_mark", "to_trash"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.

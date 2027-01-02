@@ -230,7 +230,7 @@ What upstream has and this project does not:
 - AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect, unless you run [an HTTPS proxy of your own](docs/remote.md).
 - A desktop app for Windows and macOS. This project runs on macOS and Linux.
 - Search by meaning runs in Cloudflare. Here a model of about 530 MB is downloaded first.
-- Sharing in a team, with a private and a shared layer.
+- Sharing in a team, with a private and a shared layer. Here you can [share one note](docs/share.md) with the private repository of another profile.
 
 What this project has and upstream does not:
 

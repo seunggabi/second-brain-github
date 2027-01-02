@@ -9,8 +9,11 @@ import threading
 import unittest
 from pathlib import Path
 
+import brain
+import portability
+import share
 import store
-from tests.test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub, RepositoryTest
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTE, OTHER = "a" * 32, "b" * 32
@@ -112,12 +115,12 @@ class ShareCase(unittest.TestCase):
             self.messages.append((repo, values["input"]["message"]))
         return self.after(repo, what, payload) or [0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(found), ""]
 
-    def start(self, name, answers="y\ny\n", **arguments):
+    def start(self, name, answers="y\ny\n", env=None, **arguments):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_", "GITHUB_"))}
         process = subprocess.Popen([sys.executable, "-c", RUN, json.dumps([name, arguments])], cwd=ROOT / "src", text=True, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(
                                        kept, HOME=str(self.home), USERPROFILE=str(self.home), BRAIN_REPO="me/private-diary", BRAIN_GH_USER="me",
-                                       PATH=f"{self.home / 'bin'}{os.pathsep}{os.environ['PATH']}"))
+                                       PATH=f"{self.home / 'bin'}{os.pathsep}{os.environ['PATH']}", **env or {}))
         process.stdin.write(answers)
         process.stdin.close()
         process.stdin = None
@@ -125,9 +128,9 @@ class ShareCase(unittest.TestCase):
         self.addCleanup(process.kill)
         return process
 
-    def run_share(self, name="share", answers="y\ny\n", **arguments):
+    def run_share(self, name="share", answers="y\ny\n", env=None, **arguments):
         arguments = {"id": NOTE, **(dict(to="team") if name == "share" else {}), **arguments}
-        out, err = self.start(name, answers, **arguments).communicate(timeout=50)
+        out, err = self.start(name, answers, env, **arguments).communicate(timeout=50)
         self.shown, said = out, out.rsplit("RESULT", 1)
         if len(said) == 2:
             return json.loads(said[1])
@@ -161,6 +164,16 @@ class SharingTest(ShareCase):
         self.assertEqual({(r, t) for r, _, t in self.calls}, {("me/private-diary", "token-of-me"), ("club/notes", "token-of-me-at-club")})
         self.assertIn("shared there already", self.run_share()["status"])
         self.one_copy()
+
+    def test_from_one_profile_to_another(self):
+        own = self.home / ".second-brain-github/profiles/own"
+        own.mkdir()
+        (own / "profile.json").write_text(json.dumps(dict(repo="me/private-diary", account="me")))
+        self.assertEqual(self.run_share(env=dict(BRAIN_PROFILE="own"))["status"], "shared")
+        self.assertEqual({(r, t) for r, _, t in self.calls}, {("me/private-diary", "token-of-me"), ("club/notes", "token-of-me-at-club")})
+        cache = self.home / ".cache/second-brain-github"
+        self.assertEqual({str(p.relative_to(cache)) for p in cache.rglob("*__*.json")}, {"profiles/own/me__private-diary.json", "profiles/team/club__notes.json"})
+        self.assertIn("Name the profile of another one", self.run_share(to="own", env=dict(BRAIN_PROFILE="own")))
 
     def test_no_answer_sends_nothing(self):
         for answers in ("", "y\nn\n"):
@@ -380,6 +393,35 @@ class UnshareTest(ShareCase):
         self.assertNotIn("ended", self.mark()[0])
         self.assertIn("has ended", self.run_share("unshare")["status"])
         self.assertTrue(self.mark()[0]["ended"])
+
+
+class MarkTest(RepositoryTest):
+    def test_the_mark_survives_an_undo_and_stays_out_of_what_an_ai_reads(self):
+        key = brain.remember("one", "p")["id"]
+        mark = dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content="")
+        brain.update(key, "two")
+        self.assertTrue(share.set_mark(key, mark))
+        brain.update(key, "three")
+        brain.undo(key)
+        brain.undo(key, to_revision=1)
+        row = store.load().entries[key]
+        self.assertEqual((row["text"], row["shared"]), ("one", [mark]))
+        self.assertNotIn("club/notes", json.dumps(row["history"]))
+        self.assertEqual(brain.get(key)["shared"], [mark])
+        token = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.reset, token)
+        for found in (brain.get(key), brain.recall("one"), brain.list_recent(), brain.history(key)):
+            self.assertNotIn("club/notes", json.dumps(found))
+
+    def test_a_backup_with_a_mark_can_be_read_again(self):
+        key = brain.remember("one", "p")["id"]
+        share.set_mark(key, dict(id="c" * 32, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content=""))
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "notes.json"
+            portability.export_notes(file)
+            self.github.forget_entries()
+            self.assertEqual(portability.import_notes(file, apply=True)["refused"], [])
+        self.assertEqual(store.load().entries[key]["text"], "one")
 
 
 if __name__ == "__main__":

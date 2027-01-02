@@ -251,7 +251,6 @@ def finish(id, mark, copy, move):
     return dict(done, moved=True, note="Your note is in the trash. undo brings it back.")
 
 
-
 def share(id, to, project="", move=False):
     """Copy one note to the repository of another profile after a preview."""
     import brain
