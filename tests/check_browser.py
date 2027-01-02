@@ -5052,6 +5052,62 @@ def notice_stays(page):
     expect(toast).to_contain_text("Newer.")
 
 
+def kept_while_saving(page):
+    """What is kept in this browser is not also on its way to GitHub, and the page says what it did not keep."""
+    later, text, toast = page.get_by_role("button", name="Keep in this browser and send later"), page.locator("#text"), page.locator("#toast")
+    drafts = lambda: page.evaluate("keptQueue().map(d => d.text)")
+    open_note(page, "Morning walks")
+    world.offline = True
+    for place, press in ((page.locator(UPDATE), page.get_by_role("button", name="Add update")), (text, page.locator("#capture .primary"))):
+        if place is text:
+            page.once("dialog", lambda d: d.accept())
+            page.keyboard.press("Escape")
+            expect(page.locator("#detail")).to_be_hidden()
+        place.fill("First thought")
+        press.click()
+        expect(later).to_be_visible()
+        # A second save is on its way.
+        held, arrive = hold_back(page, "save", "append")
+        place.fill("Second thought")
+        press.click()
+        happens(page, lambda: held)
+        expect(later).to_have_count(0)
+        arrive()
+        expect(later).to_be_visible()
+        # The save is pressed while the page still looks for a secret in the text that it is to keep.
+        held, arrive = hold_back(page, "check", "save", "append")
+        later.click()
+        happens(page, lambda: held)
+        press.click()
+        happens(page, lambda: len(held) == 2)
+        arrive()
+        assert drafts() == [], drafts()
+        expect(place).to_have_value("Second thought")
+        arrive()
+        page.unroute("**/api")
+        expect(later).to_be_visible()
+    # Pressed twice it is kept once.
+    held, arrive = hold_back(page, "check")
+    later.click()
+    later.click()
+    happens(page, lambda: len(held) == 2)
+    arrive()
+    arrive()
+    assert drafts() == ["Second thought"], drafts()
+    expect(text).to_have_value("")
+    # The text was changed after the save that failed.
+    save(page, "Third thought")
+    expect(later).to_be_visible()
+    text.fill("Another thought")
+    later.click()
+    arrive()
+    expect(toast).to_contain_text("Kept in this browser only.")
+    expect(toast).to_contain_text("What you changed in the text meanwhile is still there and is not saved.")
+    expect(text).to_have_value("Another thought")
+    assert drafts() == ["Second thought", "Third thought"], drafts()
+    world.offline = False
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -7701,7 +7757,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

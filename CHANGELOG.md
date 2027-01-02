@@ -263,6 +263,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - In the Korean dashboard a particle is joined to the English word, number or value before it, such as "GitHub에". (#381)
 - A backup file that you choose in **Settings** before the first list of notes has come is read, and after an error the same file can be chosen again. (#397)
 - The notice of something that was saved keeps its **Undo** when the answer of an older refresh, saved search or question comes. (#400)
+- **Keep in this browser and send later** goes away while the text is saved again, so that an older text is not kept beside it, and it says when you changed the text meanwhile. (#401)
 
 ### Security
 

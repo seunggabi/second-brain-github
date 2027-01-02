@@ -1062,22 +1062,25 @@ const writtenAt = draft => { try { return new Date(draft.at).toISOString() } cat
 // Another tab may have changed the list, so each change starts from what is stored now.
 const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
 
-/* A button for a save that surely did not reach GitHub. */
+/* A button for a save that surely did not reach GitHub. The next save takes it away, because its text could end up in both places.
+   done: empty the form, and tell whether all of the text was still there. */
 function offerQueue(place, error, fields, done) {
-  place.replaceChildren()
   if (!profile() || !UNREAD.includes(error.kind) || lost(error) || error.hint) return
   const {text, project, tags, due, due_time} = fields
-  place.append(button('Keep in this browser and send later', async () => {
+  const keep = button('Keep in this browser and send later', async () => {
     try {
       await request('check', {text, project, tags})
-    } catch (problem) { return say(sentence(problem)) }
+    } catch (problem) { return place.contains(keep) && say(sentence(problem)) }
+    // The text was kept by an earlier press, or is on its way to GitHub again.
+    if (!place.contains(keep)) return
     if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, due_time, task:!!fields.task, target:fields.target ?? null}]))
       return say('Not kept. This browser does not let the page store anything more.')
     place.replaceChildren()
-    done()
+    const rest = done()
     queue()
-    say('Kept in this browser only. It is not in GitHub yet.')
-  }))
+    say('Kept in this browser only. It is not in GitHub yet.' + (rest ? '' : CHANGED))
+  })
+  place.append(keep)
 }
 
 /* A kept draft that turned out to hold a secret is stored nowhere any more. Its text is only in this form. */
@@ -3926,6 +3929,7 @@ function addition(note) {
       operation = crypto.randomUUID()
     }
     const saved = await submit(form, async () => {
+      later.replaceChildren()
       tried ||= await triedBefore(note.id, sent)
       const before = tried?.stored
       operation = tried?.operation || crypto.randomUUID()
@@ -3952,8 +3956,8 @@ function addition(note) {
         error.unsure = !!tried
         if (!lost(error)) {
           if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
-            take(text, raw)
             form.querySelector('.error').textContent = ''
+            return take(text, raw)
           })
           if ([...UNREAD, 'failed', 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
           throw error
@@ -3974,7 +3978,6 @@ function addition(note) {
     setTried(triedList().filter(t => t.operation !== operation))
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || tried.latest
-    later.replaceChildren()
     open?.added.clear()
     say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
       : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.' + rest, upgraded() && latest && (() => undo(result)))
@@ -4390,7 +4393,6 @@ function emptied(sent) {
   const all = !sent || take($('text'), sent.text)
   if (!sent) put($('text'), '')
   $('capture-error').textContent = ''
-  $('capture-later').replaceChildren()
   offerTags()
   return all
 }
@@ -4418,6 +4420,7 @@ $('capture').onsubmit = async event => {
   let result
   const saved = await submit($('capture'), async () => {
     anew.clear()
+    $('capture-later').replaceChildren()
     const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
       tags:split($('tags').value), due:$('due').value, due_time:clock($('due-time').value), task:$('task').checked}
     try { result = await write('save', sent) } catch (error) {
