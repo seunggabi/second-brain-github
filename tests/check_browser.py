@@ -5414,6 +5414,22 @@ def clip(page):
     small.wait_for_timeout(1300)
     expect(small.locator("[data-id=save]")).to_be_disabled()
     small.close()
+    # A press that does not count says so, and slow presses do not put off the moment from which one counts.
+    missed = "The window just changed, so this press did not count. Press Save this note again in a second."
+    small = opened(code)
+    expect(small.locator("[data-id=save]")).to_be_enabled()
+    small.evaluate("Object.defineProperty(window, 'screenX', {value: screenX + 9}); document.querySelector('[data-id=save]').click()")
+    expect(small.locator("[data-id=status]")).to_have_text(missed)
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    spot = small.locator("[data-id=save]").bounding_box()
+    for _ in range(8):
+        small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+        small.wait_for_timeout(500)
+    expect(small.locator("[data-id=status]")).to_have_text("Saved. You can close this page.", timeout=1000)
+    small.close()
+    world.reset()
+    world.seed()
+    commits = world.github.commits
     # The page that opened the window cannot move the focus to the button by the address, for a key that is pressed next.
     for name in ("save", "project"):
         small = opened(code.replace("/clip", "/clip#" + name))
