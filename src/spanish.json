@@ -1,5 +1,12 @@
 {
  "page": {
+  "'Manual only'": "'Solo manual'",
+  "'Manual only: automatic recall never sends this note. Searches and reads that you or an AI client ask for still find it.'": "'Solo manual: la recuperación automática nunca envía esta nota. Las búsquedas y lecturas que pidas tú o un cliente de IA la siguen encontrando.'",
+  "'Automatic recall can send this note to an AI client at the start of a session. With manual only, just the searches and reads that you or an AI client ask for find it.'": "'La recuperación automática puede enviar esta nota a un cliente de IA al empezar una sesión. Con solo manual, únicamente la encuentran las búsquedas y lecturas que pidas tú o un cliente de IA.'",
+  "'Turn manual only off'": "'Desactivar solo manual'",
+  "'Make manual only'": "'Poner en solo manual'",
+  "'Automatic recall can send this note again.'": "'La recuperación automática puede volver a enviar esta nota.'",
+  "'Automatic recall leaves this note out.'": "'La recuperación automática deja fuera esta nota.'",
   "'The push service did not take the last test.'": "'El servicio push no aceptó la última prueba.'",
   "The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.": "Los recordatorios que programas pueden llegar como un mensaje de este navegador, en lugar de la notificación de tu sistema. Entonces solo se ven mientras el navegador está abierto, o si se abre en menos de un día. Un mensaje solo dice que algo vence. Lo lleva, cifrado, el servicio push del fabricante del navegador.",
   ">Reminders in this browser<": ">Recordatorios en este navegador<",

@@ -1,5 +1,12 @@
 {
  "page": {
+  "'Manual only'": "'직접 찾을 때만'",
+  "'Manual only: automatic recall never sends this note. Searches and reads that you or an AI client ask for still find it.'": "'직접 찾을 때만: 자동 회상이 이 기억을 보내지 않습니다. 나나 AI 클라이언트가 직접 검색하거나 읽을 때는 그대로 나옵니다.'",
+  "'Automatic recall can send this note to an AI client at the start of a session. With manual only, just the searches and reads that you or an AI client ask for find it.'": "'세션을 시작할 때 자동 회상이 이 기억을 AI 클라이언트에 보낼 수 있습니다. 직접 찾을 때만으로 바꾸면 나나 AI 클라이언트가 직접 검색하거나 읽을 때만 나옵니다.'",
+  "'Turn manual only off'": "'직접 찾을 때만 끄기'",
+  "'Make manual only'": "'직접 찾을 때만으로 바꾸기'",
+  "'Automatic recall can send this note again.'": "'이제 자동 회상이 이 기억을 다시 보낼 수 있습니다.'",
+  "'Automatic recall leaves this note out.'": "'이제 자동 회상에서 이 기억을 뺍니다.'",
   "'The push service did not take the last test.'": "'푸시 서비스가 마지막 시험 메시지를 받지 않았습니다.'",
   "The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.": "예약해 둔 알림을 시스템 알림 대신 이 브라우저의 메시지로 받을 수 있습니다. 그러면 브라우저가 실행 중이거나 하루 안에 시작될 때만 표시됩니다. 메시지에는 기한이 된 것이 있다는 말만 담깁니다. 브라우저 제조사의 푸시 서비스가 암호화된 메시지를 전달합니다.",
   ">Reminders in this browser<": ">이 브라우저로 알림 받기<",

@@ -497,6 +497,8 @@ def view(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    if row.get("manual_only") and store.WRITER.get() == store.USER:
+        out["manual_only"] = True
     return out
 
 
@@ -1145,11 +1147,9 @@ def set_manual_only(id, on, expected_revision):
     It is no edit: the revision and the history stay, so no undo meets it.
     """
     if store.WRITER.get() != store.USER:
-        raise ValueError("Only the user can set this, in the dashboard.")
+        raise ValueError("Only the user can change settings, in the dashboard or on the command line.")
 
     def change(snapshot):
-        if snapshot.format == 1:
-            raise ValueError(f"The original format cannot hold this. {store.MIGRATE_HINT}")
         row = pick(snapshot, id)
         if row["revision"] != expected_revision:
             raise store.Conflict("This memory changed elsewhere.")

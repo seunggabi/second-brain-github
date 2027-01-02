@@ -620,6 +620,7 @@ function labels(note, project = true, on = data.today) {
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall.split(', ').map(worded).join(', ')),
+    note.manual_only && el('span', {className:'state'}, 'Manual only'),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
     (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
@@ -735,7 +736,7 @@ function reasons({words, meaning, letters, weak}) {
 
 // These change or read one note. With no answer for so long the server hangs, and a form may not wait for ever. Others,
 // such as a move of a whole project, can take longer.
-const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolve', 'review', 'reopen', 'annotate', 'accept', 'keep', 'set_due', 'settle', 'move', 'finish', 'link', 'unlink', 'forget', 'delete', 'undo'], PATIENCE = 120000
+const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolve', 'review', 'reopen', 'annotate', 'accept', 'keep', 'set_due', 'settle', 'manual_only', 'move', 'finish', 'link', 'unlink', 'forget', 'delete', 'undo'], PATIENCE = 120000
 const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}), ONE_NOTE.includes(action))
 // The server keeps no copy of a backup, so each step of an import sends the file.
 const importing = async (file, fields) => {
@@ -3830,6 +3831,13 @@ function oldText(text, label) {
   return box
 }
 
+/* Whether the session hooks may send this note unasked. The state is among the labels of the note. */
+const manualOnly = note => el('div', {className:'upkeep'},
+  el('p', {className:'hint', id:'sheet-manual'}, note.manual_only ? 'Manual only: automatic recall never sends this note. Searches and reads that you or an AI client ask for still find it.'
+    : 'Automatic recall can send this note to an AI client at the start of a session. With manual only, just the searches and reads that you or an AI client ask for find it.'),
+  el('button', {type:'button', aria:{describedby:'sheet-manual'}, onclick:event => settled() && act(note, 'manual_only', {on:!note.manual_only},
+    note.manual_only ? 'Automatic recall can send this note again.' : 'Automatic recall leaves this note out.', event.target)}, note.manual_only ? 'Turn manual only off' : 'Make manual only'))
+
 function sheet() {
   const {note, history, links} = open, v2 = upgraded()
   const facts = [`Saved ${show(note.created_at)}`, note.updated_at && `changed ${show(note.updated_at)}`,
@@ -3853,7 +3861,7 @@ function sheet() {
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
-    ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
+    ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet'), v2 && manualOnly(note)].filter(Boolean),
     ...[open.dates?.length > 0 && proposedDates(note, open.dates), open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
       v2 && past(note, history, open.created_by)].filter(Boolean))
 }

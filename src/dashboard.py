@@ -865,6 +865,8 @@ ACTIONS = dict(
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=by_hand(annotate),
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
+    # It is no edit, so the page offers no undo.
+    manual_only=lambda d: dict(brain.set_manual_only(d["id"], d["on"] is True, d["seen"]), changed=False),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=as_seen(lambda d: brain.forget(d["id"])),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),

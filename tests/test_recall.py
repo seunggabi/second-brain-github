@@ -137,6 +137,11 @@ class ManualOnlyTest(RecallCase):
             brain.set_manual_only(key, True, 1)
         self.assertNotIn("manual_only", store.load().entries[key])
 
+    def test_the_original_format_refuses_it(self):
+        self.legacy("A note")
+        with self.assertRaisesRegex(ValueError, "original format"):
+            brain.set_manual_only(f"{0:032x}", True, 1)
+
     def test_an_export_and_a_vault_keep_it(self):
         key = self.kept_out()
         brain.remember("An ordinary note", "acme")

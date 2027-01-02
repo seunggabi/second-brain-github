@@ -593,6 +593,36 @@ def card_focus(page):
     expect(page.locator("#tasks h1")).to_be_focused()
 
 
+def automatic_recall(page):
+    """One note can be kept out of automatic recall, and the page says so at the note."""
+    key = note_with("회의록")["id"]
+    open_note(page, "회의록")
+    sheet, toast = page.locator("#sheet"), page.locator("#toast")
+    switch = sheet.get_by_role("button", name="Make manual only")
+    expect(switch).to_have_accessible_description(re.compile("^Automatic recall can send this note"))
+    switch.focus()
+    page.keyboard.press("Enter")
+    expect(toast).to_contain_text("Automatic recall leaves this note out.")
+    off = sheet.get_by_role("button", name="Turn manual only off")
+    expect(off).to_be_visible()
+    expect(sheet.locator(".meta").first).to_contain_text("Manual only")
+    assert note_with("회의록")["manual_only"] is True
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    # Another device changed the note, so nothing is written over a version that nobody saw here.
+    brain.append(key, "from the phone")
+    off.click()
+    expect(toast).to_contain_text("This try changed nothing.")
+    assert note_with("회의록")["manual_only"] is True
+    expect(sheet).to_contain_text("from the phone")
+    off.click()
+    expect(switch).to_be_visible()
+    assert "manual_only" not in note_with("회의록")
+    sheet.get_by_role("button", name="Close").click()
+
+
 def snoozed_card(page):
     """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
     page.click("nav a[href='#tasks']")
@@ -9000,7 +9030,7 @@ def push_delivered(page):
     assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
 
 
-CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, automatic_recall=automatic_recall, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
