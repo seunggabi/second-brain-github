@@ -160,6 +160,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py mailbox` shows chosen days of an IMAP mailbox as notes and saves them when you say yes. It only reads the mailbox and keeps no password. It was not tried with a real provider yet. (#41)
 - `cli.py mail` no longer saves a message in a second note when a later file holds more or less of its thread and the messages name only the one before. It names the note that has the message. (#41)
 - `cli.py calendar_import --address` reads one calendar from the private address that Google, Outlook or iCloud gives for it, without an exported file. It asks for the address at a terminal and does not save it. It was not tried with the real services. (#40)
+- `cli.py notion_pages` reads the pages you choose straight from Notion, read only, and asks for the token each time. A page that you imported from an export before stays the same note. Not tried with the real service yet. (#39)
 
 ### Changed
 

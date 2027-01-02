@@ -231,8 +231,8 @@ class ExampleRunTest(RepositoryTest):
         with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])), \
                 patch("calendar_import.ask_address"), patch("calendar_import.download", return_value=Path(folder.name, "events.ics").read_bytes()):
             for words in examples:
-                # These need a model on disk, a thread or issues on GitHub, a copied page, a mail server or restic. Their own tests run them.
-                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_", "phone_", "save_page", "mailbox")):
+                # These need a model on disk, a thread or issues on GitHub, a copied page, a terminal, a mail server or restic. Their own tests run them.
+                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_", "phone_", "save_page", "mailbox", "notion_pages")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
                 if words[0] == "export":

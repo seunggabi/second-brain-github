@@ -50,6 +50,7 @@
     "src/maintenance.py",
     "src/memo.py",
     "src/notion.py",
+    "src/notion_pages.py",
     "src/obsidian.py",
     "src/calendar_import.py",
     "src/operations.py",
