@@ -4924,6 +4924,47 @@ def dragged_cards(page):
     expect(toast).to_contain_text("Moved to In progress", timeout=1000)
 
 
+def hold_back(page, *actions):
+    """Hold the requests of these actions back. Returns them, and a function that lets the first of them go and waits for its answer."""
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] in actions else r.fallback())
+
+    def arrive():
+        happens(page, lambda: held)
+        route = held.pop(0)
+        with page.expect_response(lambda r: r.request == route.request):
+            route.continue_()
+        page.wait_for_timeout(300)
+    return held, arrive
+
+
+def early_file(page):
+    """A backup file that is chosen before the first list has come is read, and one that could not be read can be chosen again."""
+    import portability
+    with tempfile.TemporaryDirectory() as folder:
+        portability.export_notes(Path(folder, "notes.json"))
+        content = Path(folder, "notes.json").read_bytes()
+    box, chosen = page.locator("#backup"), dict(name="notes.json", mimeType="application/json", buffer=content)
+    choose = box.get_by_label("Bring back notes")
+    held, arrive = hold_back(page, "load")
+    page.reload()
+    page.click("nav a[href='#settings']")
+    choose.set_input_files(files=[chosen])
+    expect(box).to_contain_text("Already here: 43")
+    assert held, "the first list has come already"
+    arrive()
+    expect(page.locator("#repo")).to_contain_text("example/notes")
+    expect(box).to_contain_text("Already here: 43")
+    # A browser tells of no change when the field still holds the same file.
+    page.route("**/import?*", lambda r: r.abort())
+    choose.set_input_files(files=[chosen])
+    expect(box.locator(".error")).to_contain_text("The dashboard is not running.")
+    assert choose.evaluate("f => f.value") == ""
+    page.unroute("**/import?*")
+    choose.set_input_files(files=[chosen])
+    expect(box).to_contain_text("Already here: 43")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -7573,7 +7614,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

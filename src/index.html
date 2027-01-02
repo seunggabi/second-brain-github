@@ -744,7 +744,7 @@ const importing = async (file, fields) => {
   const mark = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join()
   if (importing.marks.has(file) && importing.marks.get(file) !== mark) throw {kind:'file'}
   importing.marks.set(file, mark)
-  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
+  return send('/import?' + new URLSearchParams({...data && {repo:data.repo}, ...fields}), bytes)
 }
 importing.marks = new WeakMap()
 /* The press that is under way, and how many answers wait for its click: drawing the page would replace or move what is pressed. */
@@ -3247,7 +3247,12 @@ function backup() {
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
         plan.removed_links > 0 && el('p', {}, `Links that will be left out, because their note is refused, or is neither in the file nor here: ${plan.removed_links}.`),
         fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
-    } catch (error) { if (here()) wrong(error) }
+    } catch (error) {
+      if (!here()) return
+      wrong(error)
+      // The same file can only be chosen again after this.
+      file.value = ''
+    }
   }
   file.onchange = read
   box.replaceChildren(el('p', {}, 'The file holds every note with its history, also the trash and notes held for review. It is not encrypted, so keep it in a safe place.'),
