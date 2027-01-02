@@ -131,6 +131,8 @@ class Notion:
         return self.call("GET", f"/v1/pages/{key}")
 
     def children(self, key):
+        if not key:
+            raise ValueError(ODD)
         return self.rows("GET", f"/v1/blocks/{key}/children", BLOCKS)
 
 
@@ -241,8 +243,8 @@ class Page:
             link = address(data.get("url"))
             return f"[{words(data.get('caption')) or link}]({link})" if link else self.missed(kind)
         if kind == "code":
-            fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", said))])
             plain = "".join(p.get("plain_text") or "" for p in data.get("rich_text") or [])
+            fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", plain))])
             return f"{fence}{data.get('language') or ''}\n{plain}\n{fence}"
         if kind == "equation":
             return f"$$\n{data['expression']}\n$$"
@@ -257,7 +259,11 @@ class Page:
             return self.missed(kind)
         below = ""
         if block.get("has_children"):
-            below = self.inside(key, depth + 1) if depth < DEPTH else self.missed("nested")
+            try:
+                below = self.inside(key, depth + 1) if depth < DEPTH else self.missed("nested")
+            except Missing:
+                # A copy of a block of a page that is not shared.
+                below = self.missed(kind)
         return self.framed(kind, data, said, below, number)
 
     def framed(self, kind, data, said, below, number):
@@ -274,3 +280,76 @@ class Page:
             return said + ("\n\n" * bool(said) + indented(below)) * bool(below)
         mark = f"{number}." if kind == "numbered_list_item" else "-" if kind != "to_do" else "- [x]" if data.get("checked") else "- [ ]"
         return f"{mark} {indented(said).strip()}" + f"\n{indented(below)}" * bool(below)
+
+
+def value(data):
+    """Return one field of a page as text, or nothing for one that has none."""
+    kind = data.get("type") or ""
+    found = data.get(kind)
+    if found in (None, "", [], {}):
+        return ""
+    if kind == "rich_text":
+        return words(found)
+    if kind in ("select", "status", "created_by", "last_edited_by"):
+        return found.get("name") or ""
+    if kind in ("multi_select", "people"):
+        return ", ".join(f.get("name") or "" for f in found)
+    if kind == "files":
+        return ", ".join(map(file_name, found))
+    if kind == "date":
+        return " → ".join(filter(None, (found.get("start"), found.get("end"))))
+    if kind in ("checkbox", "boolean"):
+        return "Yes" if found else "No"
+    if kind == "relation":
+        return " ".join(f"https://www.notion.so/{page}" for f in found if (page := page_id(f.get("id"))))
+    if kind == "unique_id":
+        return "-".join(str(p) for p in (found.get("prefix"), found.get("number")) if p is not None)
+    if kind in ("formula", "rollup"):
+        return value(found)
+    if kind == "array":
+        return ", ".join(filter(None, map(value, found)))
+    return str(found) if isinstance(found, (str, int, float)) else ""
+
+
+def title_of(page):
+    fields = (page.get("properties") or {}).values()
+    title = next(("".join(p.get("plain_text") or "" for p in f.get("title") or []) for f in fields if f.get("type") == "title"), "")
+    return " ".join(title.encode("utf-8", "replace").decode().split()) or "Untitled"
+
+
+def page_text(page, body):
+    """Put the title and the fields where an export has them, so that obsidian.py finds the tags."""
+    fields = [f"{' '.join(name.replace(':', ' ').split())}: {' '.join(said.split())}" for name, f in page["properties"].items()
+              if f.get("type") != "title" and (said := value(f))]
+    text = "\n\n".join(filter(None, [f"# {title_of(page)}", "\n".join(fields), body]))
+    return SIGNED.sub("[address left out]", text).encode("utf-8", "replace").decode()
+
+
+def read(api, chosen, with_children):
+    """Return {ID: (title, text)} of the pages, and what the report says about the rest."""
+    pages, left_out, missing, refused, queue = {}, Counter(), [], [], list(chosen)
+    # Grows while it runs. A page can lie below two chosen ones.
+    for key in queue:
+        if len(pages) == PAGES:
+            break
+        try:
+            found = api.page(key)
+            if found.get("in_trash") or found.get("is_archived"):
+                raise Missing("in the trash of Notion")
+        except Missing as error:
+            missing.append(dict(page=key, reason=str(error)))
+            continue
+        except ValueError as error:
+            refused.append(dict(path=key, reason=str(error)))
+            continue
+        page = Page(api)
+        try:
+            pages[key] = title_of(found), page_text(found, page.inside(key))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+            refused.append(dict(path=key, reason=str(error) if type(error) in (ValueError, Missing) else ODD))
+            continue
+        left_out += page.left_out
+        if with_children:
+            queue += [p for p in dict.fromkeys(page.below) if p not in queue]
+    unread = len(queue) - len(pages) - len(missing) - len(refused)
+    return pages, dict(missing=missing, left_out=dict(left_out), **(dict(over_the_limit=unread) if unread else {})), refused
