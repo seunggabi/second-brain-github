@@ -123,6 +123,25 @@ class NowTest(RepositoryTest):
         brain.set_status(empty, "deprecated")
         self.assertEqual((reports.quality("empty")["notes"], reports.quality("empty")["to_review"]), (0, 0))
 
+    def test_topics_count_shared_notes_once_and_follow_a_renamed_tag(self):
+        a = self.save("one")
+        brain.update(a, tags=["roof"])
+        brain.update(self.save("two", "q"), tags=["roof"])
+        self.change(a, tags=["roof", f"{brain.MEMBER}q"])
+        month = brain.today()[:7]
+        found = reports.topics(periods=["2000-01", month])
+        self.assertEqual([p["new"] for p in found["total"]["periods"]], [0, 2])
+        self.assertEqual(found["total"]["notes"], 2)
+        self.assertEqual({(t["project"], t["tag"], t["notes"]) for t in found["topics"]}, {("p", "roof", 1), ("q", "roof", 2)})
+        organize.rename_tag("roof", "ceiling", apply=True)
+        again = reports.topics(periods=["2000-01", month])
+        self.assertEqual(again["total"], found["total"])
+        self.assertEqual({t["tag"] for t in again["topics"]}, {"ceiling"})
+        brain.update(a, content="one corrected")
+        self.assertEqual(reports.topics("p", [month])["total"]["periods"][0]["revised"], 1)
+        with self.assertRaisesRegex(ValueError, "period"):
+            reports.topics(periods=["last month"])
+
 
 
 if __name__ == "__main__":

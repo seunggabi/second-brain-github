@@ -6,6 +6,7 @@ from datetime import datetime, time
 
 import activity
 import brain
+import decisions
 import digest
 import limits
 import organize
@@ -208,9 +209,86 @@ def quality(project=""):
                      "which is not zero findings. possible_duplicate means notes of a project with the same words.")
 
 
+# ---- topics over time ----
+
+MONTHS = re.compile(r"(\d{4}-(?:0[1-9]|1[0-2]))(?:\.\.(\d{4}-(?:0[1-9]|1[0-2])))?")
+DEFINITIONS = dict(
+    new="notes written in the period by you or an AI client",
+    imported="notes made in the period that another source brought: an import, a captured session or text of other people. They are not counted as new",
+    revised="notes whose text changed in the period",
+    confirmed="notes that you kept as still true, or decisions that got an outcome, in the period",
+    recalled="not known for a period: this computer counts recalls without their dates",
+    volume="a number of notes says how much was written, not how well a subject is known")
+
+
+def periods_of(asked):
+    if not asked:
+        year, month = map(int, brain.today()[:7].split("-"))
+        asked = [f"{(year * 12 + month - 1 - n) // 12:04}-{(year * 12 + month - 1 - n) % 12 + 1:02}" for n in (2, 1, 0)]
+    found = [MONTHS.fullmatch(p) for p in asked]
+    if not all(found) or any(m[2] and m[2] < m[1] for m in found):
+        raise ValueError("Write a period as 2026-01 or 2026-01..2026-03.")
+    return [(m[0], m[1], m[2] or m[1]) for m in found]
+
+
+def happened(row):
+    """Return what happened to a note, as (month, what), from what its history still holds."""
+    brought = store.from_others(row) or digest.origin(row)["origin"] != "not recorded"
+    found = [(digest.local_day(row["created_at"])[:7], "imported" if brought else "new")]
+    texts = [h["before"]["text"] for h in row["history"]] + [row["text"]]
+    for number, change in enumerate(row["history"]):
+        month = digest.local_day(change["at"])[:7]
+        if texts[number] != texts[number + 1]:
+            found.append((month, "revised"))
+        if change["action"] in ("keep", "resolve"):
+            found.append((month, "confirmed"))
+    return found
+
+
+def counts_of(rows, periods):
+    events = {r["id"]: happened(r) for r in rows}
+    return [dict(period=label, **{what: sum(any(w == what and first <= m <= last for m, w in events[r["id"]]) for r in rows)
+                                  for what in ("new", "imported", "revised", "confirmed")}) for label, first, last in periods]
+
+
+def open_questions(rows):
+    return sum(r["status"] != "deprecated" and (bool(r.get("task")) and r["task"] != "done"
+               or "decision" in r["tags"] and not decisions.decision(r)["outcome"]) for r in rows)
+
+
+def topics(project="", periods=()):
+    """Compare periods of months by project and tag. Reads only."""
+    periods = periods_of(periods)
+    snapshot = store.load()
+    name, notes = scope(snapshot, project)
+    recalls = activity.recalled(store.recalls_path())
+    own = projects_in(snapshot, name, notes)
+
+    def entry(project, tag, rows):
+        return dict(project=project, tag=tag, notes=len(rows), periods=counts_of(rows, periods), open_questions_now=open_questions(rows),
+                    notes_recalled_ever=None if recalls is None else sum(r["id"] in recalls for r in rows))
+
+    every = list({r["id"]: r for rows in own.values() for r in rows}.values())
+    rows = [entry(p, tag, [r for r in found if tag in r["tags"]]) for p, found in own.items()
+            for tag in sorted({t for r in found for t in r["tags"] if overview.subject(t)})]
+    gaps = []
+    if recalls is None:
+        gaps.append("Counting of recalls is off, so nothing is known about reuse.")
+    else:
+        gaps.append("Recalls have no dates, and it is not recorded when counting was off.")
+    if every and (since := min(digest.local_day(r["created_at"])[:7] for r in every)) > min(p[1] for p in periods):
+        gaps.append(f"The first note here is from {since}. Earlier months say nothing.")
+    if any(r.get("revision", 1) - 1 > len(r["history"]) for r in every):
+        gaps.append("Some notes no longer keep all their changes, so revised and confirmed can be too low.")
+    return dict(total=entry("", "", every), projects=[entry(p, "", found) for p, found in own.items()], topics=rows,
+                gaps=gaps, definitions=DEFINITIONS)
+
+
 # ---- the command ----
 
 def run(kind, project="", first="", second="", period=(), seen=""):
     if kind == "compare":
         return compare(project, first, second)
-    return quality(project)
+    if kind == "quality":
+        return quality(project)
+    return topics(project, period)
