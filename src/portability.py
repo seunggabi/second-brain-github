@@ -38,13 +38,15 @@ def export_notes(path, overwrite=False):
 
     A path ending in .jsonl gets a header line and then one note per line.
     """
+    import readers
+
     snapshot = store.load()
     store.require_complete(snapshot)
     if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
         raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
     notes = sorted(snapshot.entries.values(), key=note_order)
     document = dict(format=KIND, version=VERSION, count=len(notes),
-                    sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
+                    sha256=hashlib.sha256(canonical(notes)).hexdigest(), reader=readers.manifest(notes), notes=notes)
     path = Path(path)
     if not path.parent.is_dir():
         raise ValueError(f"The folder {path.parent} does not exist.")

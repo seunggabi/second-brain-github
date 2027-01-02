@@ -61,6 +61,7 @@
     "src/overview.py",
     "src/phone.py",
     "src/portability.py",
+    "src/readers.py",
     "src/preferences.py",
     "CHANGELOG.md",
     "src/privacy.py",

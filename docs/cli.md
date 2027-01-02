@@ -921,6 +921,8 @@ Repositories in the original format can be exported too.
 
 **Backup** under **Settings** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
 
+The header of the file says under `reader` which abilities a program needs to read it, such as `due_time` or `history.reason`, and which version wrote it. Programs from before this header ignore it and read the file as before.
+
 ## Test a backup
 
 ```sh
@@ -945,6 +947,20 @@ This takes the file out of the snapshot (`latest` or an ID) into the new folder 
 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
 - The drill does not change the restic repository. If it fails or is stopped, everything it wrote is deleted again.
+
+## Check who can read a backup
+
+```sh
+.venv/bin/python src/cli.py check_backup ~/backup.json
+```
+
+`check_backup` reads the file, asks nobody and changes nothing. Use it before an upgrade, or on the computer where you want to restore. `result` is one of:
+
+- **can be restored**: this version reads every field. If the dashboard or an AI client refuses the file all the same, it still runs an older version. Restart it.
+- **needs a newer version**: `unsupported` names the fields that this version does not know, and `newer_notes` the notes that use them. `advice` names the version when the file says it. The file is not damaged. An import now would leave those notes out.
+- **damaged**: the file was cut off or changed, or a note in it is broken.
+
+Notes are named by ID and by the line in the file, never by their text. `refused` lists whole notes that the secret filter would keep out of an import. `instructions_to_confirm_again` and `marks_of_sharing_left_out` count what an import leaves out on purpose. Files without the header are checked by what their notes use. The exit code is 0 only when every note can be restored, 3 when not, and 1 when the file is no export.
 
 ## Import
 

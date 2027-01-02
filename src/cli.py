@@ -39,6 +39,7 @@ import preferences
 import privacy
 import profiles
 import proposals
+import readers
 import share
 import sources
 import store
@@ -235,6 +236,8 @@ def build_parser(tools):
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
     sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
+    sub = command("check_backup", "Say whether this version can restore an export file, without GitHub and without a change.")
+    sub.add_argument("path", help="a file that export wrote")
     command("profile", "Show the repository and account in use, and the profiles on this computer.")
     sub = command("remote", "Allow a program on another computer, list what is allowed, or end it. See docs/remote.md.\n\n"
                   "approve CODE asks at this terminal. sessions lists them. revoke ID ends one, and revoke --all ends every one.")
@@ -484,6 +487,8 @@ def run(name, arguments, confirmed, seen=None):
     if name in ("model_export", "model_check", "model_import"):
         action = dict(model_export=bundle.export, model_check=bundle.check, model_import=bundle.install)[name]
         return action(**arguments)
+    if name == "check_backup":
+        return readers.check_backup(**arguments)
     if name == "compare_models":
         return compare.compare(**arguments)
     if name == "votes" and arguments["reset"] and not confirmed:
@@ -671,7 +676,7 @@ def main(argv=None):
             return 0
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
-        if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
+        if arguments.get("path") == "-" and name in ("export", "import", "rollback", "check_backup"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         result = run(name, arguments, confirmed, seen)
@@ -699,8 +704,8 @@ def main(argv=None):
         feedback.PLAIN.reset(plain)
     if name == "phone_import" and result.get("stopped") or name == "proposals" and result.get("merged") is False:
         return 1
-    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
-        result.get("refused") or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
+    return 3 if name in ("export", "check_backup", "disk", "drill", "import", "obsidian", "notion", "notion_pages", "mail", "mailbox", "phone_import", "calendar_import", "proposed_links") and (
+        result.get("refused") or name == "check_backup" and result["result"] != "can be restored" or result.get("deleted_before") or name == "notion_pages" and result.get("missing")
         or name in ("mail", "mailbox") and any(n["status"] == "deleted before" for n in result.get("notes", []))) else 0
 
 
