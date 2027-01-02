@@ -282,6 +282,8 @@ def share(id, to, project="", move=False):
     import portability
 
     person()
+    if profiles.team():
+        raise ValueError("Notes of a team profile cannot be shared from here, because the mark would show the team where the copy went.")
     repo, account = other(to)
     snapshot = store.load()
     if snapshot.format == 1:
@@ -329,7 +331,7 @@ def share(id, to, project="", move=False):
     if tags and not agreed(f"Tags of this note: {visible(', '.join(tags))}\nSend them too?"):
         tags = []
     written, others = f"{row['created_at'][:10]}T00:00:00+00:00", store.from_others(row)
-    print(preview(repo, account, there_now["people"], text, project, tags, written, others, row, move))
+    print(preview(to, repo, account, there_now["people"], text, project, tags, written, others, row, move))
     if not agreed("Send exactly this?"):
         return dict(status="Nothing was sent.")
     if store.load().entries.get(id) != row:
@@ -343,7 +345,7 @@ def share(id, to, project="", move=False):
     return finish(id, mark, copy, move)
 
 
-def preview(repo, account, people, text, project, tags, written, others, row, move):
+def preview(to, repo, account, people, text, project, tags, written, others, row, move):
     who = "GitHub does not say who else can read it" if people is None else (
         f"read by {len(people)}{' or more' if len(people) == 100 else ''} account(s): {', '.join(people)}")
     names = [n for n in (store.repository(), row["project"]) if n != "default" and n.casefold() in text.casefold()]
@@ -355,6 +357,7 @@ def preview(repo, account, people, text, project, tags, written, others, row, mo
         "Text:", "-" * 40, visible(text), "-" * 40,
         *([f"Look again: the text holds {visible(', '.join(names))}."] if names else []),
         f"Stays here: {STAYS}.", GIT,
+        f"Your note gets a mark with the names {to} and {repo}. Everyone who can read {store.repository()} can see it.",
         *(["Your note goes to the trash after the copy was compared."] if move else [])))
 
 

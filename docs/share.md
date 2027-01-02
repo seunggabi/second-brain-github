@@ -21,7 +21,7 @@ Before anything is sent you see the whole text, the repository, who can read it 
 
 In the other repository it is a new note and passes the same checks as every other. A text that reads like orders to an AI waits there for a review.
 
-The other repository does not hold the ID of your note or the name of your repository. Your note gets a mark that says where and when it was shared. `get` on the command line shows it, and an AI client does not see it. Only `share` and `unshare` write it: no AI client, proposal, import or backup can add, change or remove it.
+The other repository does not hold the ID of your note or the name of your repository. Your note gets a mark that says where and when it was shared. Everyone who can read your repository can see it, so a [team profile](team.md) cannot use `share`, only `unshare`. `get` on the command line shows it, and an AI client does not see it. Only `share` and `unshare` write it: no AI client, proposal, import or backup can add, change or remove it.
 
 ## When something fails
 

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mcp.server.fastmcp.exceptions import ToolError
 
@@ -156,7 +157,7 @@ class SharingTest(ShareCase):
         copy = self.one_copy()
         self.assertEqual({k: v for k, v in copy.items() if k not in ("id", "updated_at")}, self.row(
             text="The printer needs A4 paper.\nAsk Mina for the key.", project="office", tags=["office"], history=[], created_at="2026-01-02T00:00:00+00:00"))
-        for part in ("club/notes", "mina", "me-at-club", "The printer needs A4 paper.\nAsk Mina for the key.", "Git history", "Stays here"):
+        for part in ("Your note gets a mark with the names team and club/notes. Everyone who can read me/private-diary can see it.", "club/notes", "mina", "me-at-club", "The printer needs A4 paper.\nAsk Mina for the key.", "Git history", "Stays here"):
             self.assertIn(part, self.shown)
         everything = json.dumps([self.team.files, [m for r, m in self.messages if r == "club/notes"]])
         for word in (NOTE, OTHER, "secret-garden", "private-diary", "intra.example", "Odd Client", "old reason", "first draft", "capsule", '"me"'):
@@ -178,6 +179,31 @@ class SharingTest(ShareCase):
         cache = self.home / ".cache/second-brain-github"
         self.assertEqual({str(p.relative_to(cache)) for p in cache.rglob("*__*.json")}, {"profiles/own/me__private-diary.json", "profiles/team/club__notes.json"})
         self.assertIn("Name the profile of another one", self.run_share(to="own", env=dict(BRAIN_PROFILE="own")))
+
+    def test_a_team_profile_shares_nothing(self):
+        profiles = self.home / ".second-brain-github/profiles"
+        (profiles / "self").mkdir()
+        (profiles / "self/profile.json").write_text(json.dumps(dict(repo="me/private-diary", account="me")))
+        team = dict(BRAIN_PROFILE="team", BRAIN_REPO="club/notes", BRAIN_GH_USER="me-at-club")
+        row = dict(text="Minutes of the club.")
+        self.add(self.team, NOTE, **row)
+        before = dict(self.mine.files), dict(self.team.files)
+        (profiles / "team/profile.json").write_text(json.dumps(dict(repo="club/notes", account="me-at-club", team=True)))
+        for more in ({}, dict(move=True)):
+            said = self.run_share(to="self", env=team, **more)
+            self.assertIn("Notes of a team profile cannot be shared from here", said)
+            self.assertNotRegex(self.shown, "private-diary|self")
+        # Nothing was even asked of GitHub.
+        self.assertEqual(((self.mine.files, self.team.files), self.calls, self.messages), (before, [], []))
+        self.assertNotRegex(json.dumps([self.team.files, self.messages]), "private-diary|self")
+        # A mark that is there already can still be ended.
+        with patch.dict(os.environ, BRAIN_REPO="club/notes"):
+            key = share.numbered(NOTE, "me/private-diary", 0)
+        self.add(self.mine, key, **row)
+        self.add(self.team, NOTE, **row, shared=[dict(id=key, to="self", repo="me/private-diary", at="2026-01-02T00:00:00+00:00", content=share.content(row["text"], []))])
+        self.assertIn("The share has ended", self.run_share("unshare", env=team)["status"])
+        self.assertTrue(self.notes(self.mine)[key]["deleted_at"])
+        self.assertTrue(self.notes(self.team)[NOTE]["shared"][0]["ended"])
 
     def test_the_command_in_a_terminal(self):
         import pty
