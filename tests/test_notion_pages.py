@@ -8,6 +8,7 @@ import os
 import tempfile
 import threading
 import time
+import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -120,7 +121,13 @@ class NotionPagesTest(RepositoryTest):
         self.enterContext(patch.dict(os.environ, HOME=folder.name, BRAIN_CACHE_DIR=folder.name + "/cache"))
         self.notion = Server()
         self.addCleanup(self.notion.close)
+        self.addCleanup(self.only_reads)
         self.enterContext(patch.object(notion_pages, "connect", self.notion.connect))
+
+    def only_reads(self):
+        """After each test: no call of a run was another one than these three."""
+        for method, path in self.notion.calls:
+            self.assertRegex(f"{method} {path}", r"\A(POST /v1/search|GET /v1/pages/[0-9a-f]{32}|GET /v1/blocks/[0-9a-f]{32}/children)\Z")
 
     def run_command(self, *argv, answers=("y",), token=TOKEN, terminal=True, code=0):
         """Return (report, everything that was printed). The token must be in none of it."""
@@ -406,3 +413,21 @@ pasted [address left out] here
         self.assertEqual((len(report["new"]), {r["source"] for r in store.load().entries.values()}), (4, {f"notion/{key}" for key in titles}))
         printed = self.run_command(answers=("",))[1]
         self.assertFalse([c for c in printed if not c.isprintable() and c != "\n"])
+
+    def test_a_changed_page_that_cannot_be_saved_stops_no_other(self):
+        for bad in (f"key {'AKIA' + 'Q7ZP2MXK4RTB9WLD'}", "long " * 30_000):
+            for key in (HOME, CHILD):
+                self.notion.page(key, "Page", block("paragraph", key + bad[:3]))
+            self.run_command("--page", HOME, "--page", CHILD)
+            self.notion.page(HOME, "Page", block("paragraph", bad))
+            self.notion.page(CHILD, "Page", block("paragraph", "good " + bad[:3]))
+            report, _ = self.run_command("--page", HOME, "--page", CHILD, code=3)
+            self.assertEqual((len(report["refused"]), report["updated"]), (1, [f"Page {CHILD}.md"]))
+            self.assertEqual({k: r["text"] for k, r in self.rows().items()}, {HOME: f"# Page\n\n{HOME}{bad[:3]}", CHILD: f"# Page\n\ngood {bad[:3]}"})
+
+
+class AddressTest(unittest.TestCase):
+    def test_only_notion_gets_the_token_and_only_over_https(self):
+        connection = notion_pages.connect()
+        self.assertIsInstance(connection, http.client.HTTPSConnection)
+        self.assertEqual((connection.host, connection.port), ("api.notion.com", 443))
