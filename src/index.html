@@ -3489,6 +3489,7 @@ function backup() {
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         (plan.circular > 0 || plan.some_unavailable) && el('p', {}, 'Some tasks would wait for themselves, so they are not imported. Leave out one link of the circle to import them.'),
         plan.some_unavailable && el('p', {}, 'A part of the circle cannot be shown here.'),
+        plan.circle_kept && el('p', {}, 'Some tasks wait for themselves, and no link of that circle can be left out here. They are imported as they are.'),
         plan.circular_links.length > 0 && el('ul', {className:'old', tabIndex:0, aria:{label:'Links in a circle'}}, plan.circular_links.map(r => el('li', {}, `“${r.text}” waits for “${r.target_text}”. `,
           r.can_leave_out ? el('button', {type:'button', aria:{label:`Leave out: “${r.text}” waits for “${r.target_text}”`}, onclick:() => again([...left, `${r.id}:${r.target}`])}, 'Leave out') : el('small', {}, 'This link is here already. Remove it in the task itself.')))),
         left.length > 0 && el('p', {}, `Links of circles that you leave out: ${left.length}. `, button('Keep them again', () => again([]))),

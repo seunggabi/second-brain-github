@@ -507,8 +507,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     if result.get("remapped_links"):
         # The note of the other device has no file here, so the report names only the file that should be there.
         report["links_left_out"] = [dict(path=listed(paths[r["id"]]), to=listed(paths[r["target"]]) if r["target"] in paths else digest.NOT_SHOWN) for r in result["remapped_links"]]
-    if result.get("some_unavailable"):
-        report["some_unavailable"] = True
+    report.update({k: result[k] for k in ("some_unavailable", "circle_kept") if k in result})
     if result.get("held"):
         report["held"] = [listed(names[key]) for key in result["held"]]
     if undo and result["imported"]:

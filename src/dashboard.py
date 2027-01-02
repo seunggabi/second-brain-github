@@ -918,7 +918,7 @@ def import_file(data):
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
                 remapped_links=len(found.get("remapped_links", [])), completed_notes=len(found.get("completed_notes", [])),
-                circular_links=found.get("circular_links", [])[:IMPORT_SHOWN], circular=len(found.get("dependency_cycles", [])), some_unavailable="some_unavailable" in found,
+                circular_links=found.get("circular_links", [])[:IMPORT_SHOWN], circular=len(found.get("dependency_cycles", [])), some_unavailable="some_unavailable" in found, circle_kept="circle_kept" in found,
                 added=len(run["wrote"]), run=key)
 
 

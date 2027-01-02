@@ -601,7 +601,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "rollback":
         return portability.rollback_import(**arguments)
     run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
-    return run_import(**arguments, progress=report_progress if watching else None)
+    result = run_import(**arguments, progress=report_progress if watching else None)
+    if result.get("circular_links"):
+        result["how_to_import_the_circle"] = "Run the same command with --leave-out ID:TARGET, with the id and the target of one link above that says can_leave_out."
+    return result
 
 
 def at_terminal(why):
