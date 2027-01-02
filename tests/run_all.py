@@ -20,9 +20,11 @@ LIMIT = 900
 
 def run(name):
     command = [shutil.which("npm"), "test"] if name == "npm" else [sys.executable, "-m", "unittest", "-v", f"tests.{name}"]
+    # Importing this package made a home folder for this process. Without its mark each file makes its own.
+    env = {k: v for k, v in os.environ.items() if k != "SBG_TEST_HOME"}
     began = time.monotonic()
     try:
-        done = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        done = subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=LIMIT)
         code, said = done.returncode, done.stdout
     except subprocess.TimeoutExpired as late:
