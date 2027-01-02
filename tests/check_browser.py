@@ -5668,6 +5668,8 @@ def extension_steps(context, here, link, port, other):
     for small, answer in ((first, "Saved. You can close this page."), (second, "This note was already saved.")):
         small.bring_to_front()
         expect(small.locator(text)).to_contain_text("two coats.")
+        # /clip ignores a click right after its window moved or changed its size, and a tab that comes to the front can do that.
+        small.wait_for_timeout(1300)
         small.locator(save).click()
         expect(small.locator(status)).to_have_text(answer)
     [row] = [r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]
