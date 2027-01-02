@@ -56,6 +56,8 @@ WRITERS = {
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "claims.py": {"claim_task"}, "handoff.py": {"draft_handoff"}, "weekly.py": {"keep_pattern"},
+    # It changes tags only.
+    "evidence.py": {"mark"}, "derived.py": {"wrong", "settle"}, "facts.py": {"apart"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
@@ -435,7 +437,7 @@ class Commands:
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=["--show", "history"], report=["compare", "--project", "p", "--from", "2026-01-01", "--to", "2026-02-01"], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            outbox=[], watch=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            outbox=[], watch=[], evidence=["conflicts"], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 

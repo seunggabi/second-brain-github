@@ -182,6 +182,10 @@ Nothing has been released yet. This is what the first version holds so far.
 - A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
 - Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
+- `cli.py evidence` marks a note as checked, disputed or unverified against one revision of its source. `recall` shows the state and says when the note or the source changed since. (#439)
+- `cli.py evidence trace` lists every note that draws on a revision that you marked as wrong, also over several steps. You confirm, correct or dismiss each one. (#448)
+- `cli.py evidence conflicts` lists two notes of a project whose `Fact: subject | property | value` lines differ for the same days. (#438)
+- `cli.py check_cache --device` shows which revision this computer last read, whether GitHub has a newer one and how many notes wait to be sent. (#475)
 - `settings --compare`, `compare_models --query` and `proposals impact` show on your own notes what a setting, another search model or a proposal would change in search results, without writing anything.
 - Pull requests that change the ranking get a report of Korean, English and cross-language search results, and fail when one of them loses.
 - `recalled --record on` records on this computer which revision of a note went to which AI client, without any text or query, and `--show history` lists it. Off by default. (#477)

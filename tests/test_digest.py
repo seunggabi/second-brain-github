@@ -492,6 +492,8 @@ class HiddenEverywhereTest(DigestCase):
              "get_handoff",
              # test_team looks at what its preview of a removal names.
              "team",
+             # It asks in a terminal before it writes. Its lists are for the user and mark a digest that is hidden from recall, see test_evidence.
+             "evidence",
              "share", "unshare"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 

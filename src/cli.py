@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import facts
 import feed
 import walkthrough
 import webpage
@@ -24,6 +25,8 @@ import care
 import chats
 import compare
 import completions
+import derived
+import device
 import feedback
 import github_capture
 import imap_mail
@@ -34,6 +37,7 @@ import notion
 import notion_pages
 import organize
 import obsidian
+import evidence
 import outbox
 import phone
 import portability
@@ -216,6 +220,15 @@ def build_parser(tools):
     sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
     sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
     sub.add_argument("id", nargs="?", help="the pending ID from the list")
+    sub = command("evidence", "Mark a note as checked against one revision of its source, or find what draws on a wrong one. Asks in a terminal before it writes.")
+    sub.add_argument("action", choices=(*evidence.STATES, "wrong", "trace", *derived.DECISIONS, "conflicts", "apart"),
+                     help="wrong: mark a revision of this note as wrong; trace: list what draws on it; confirm, correct, dismiss: decide on one of these; conflicts: list facts that cannot both hold; apart: keep both of a pair")
+    sub.add_argument("id", nargs="?", default="")
+    sub.add_argument("--source", default="", metavar="ID", help="the memory that the note is checked against or draws on")
+    sub.add_argument("--revision", type=int, default=0, help="the revision of the source that you looked at, or the wrong one")
+    sub.add_argument("--on", default="", help="the day of the review, by default today")
+    sub.add_argument("--text", default="", help="the corrected text, for correct")
+    sub.add_argument("--project", default="", help="only the facts of this project, for conflicts")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -248,6 +261,9 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    which = sub.add_mutually_exclusive_group()
+    which.add_argument("--device", action="store_true", help="only show which revision this computer last read, and whether GitHub has a newer one")
+    which.add_argument("--clear", action="store_true", help="remove the local copy and that record")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("disk", "Show the space this program uses on this computer.")
     sub.add_argument("--clear", action="store_true", help="show what can be cleared")
@@ -573,6 +589,8 @@ def run(name, arguments, confirmed, seen=None):
         return phone.command(**arguments)
     if name == "outbox":
         return outbox_command(**arguments)
+    if name == "evidence":
+        return evidence_command(**arguments)
     if name == "watch":
         return watch.watch(**arguments)
     if name == "walkthrough":
@@ -613,7 +631,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "export":
         return portability.export_notes(**arguments)
     if name == "check_cache":
-        return care.check_cache(**arguments)
+        shown, cleared = arguments.pop("device"), arguments.pop("clear")
+        if (shown or cleared) and arguments["repair"]:
+            raise ValueError("Use --repair alone.")
+        return device.state() if shown else device.clear() if cleared else care.check_cache(**arguments)
     if name == "drill":
         snapshot = arguments.pop("restic")
         if snapshot:
@@ -678,6 +699,30 @@ def read_mailbox(host, user, folder_name, port, **choice):
             return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
+
+
+def evidence_command(action, id, source, revision, on, text, project):
+    if action == "conflicts":
+        return facts.conflicts(project)
+    if not id:
+        raise ValueError("Give the ID of the note.")
+    if action == "trace":
+        return derived.trace(id, revision)
+    if not revision or bool(source) == (action == "wrong"):
+        raise ValueError("Give --revision, and --source with every action but wrong.")
+    at_terminal("It asks before it writes.")
+    note, about = brain.get(id), brain.get(source or id, revision)
+    question = dict(wrong=f"Mark revision {revision} of this note as wrong?", confirm="Confirm that this note holds the error too?", correct="Replace the text of this note?",
+                    dismiss="Dismiss this note, because the error does not reach it?", apart="Keep both, and list this pair again only when one of them changes?").get(action, f"Mark this note as {action} against revision {revision} of that source?")
+    if not agreed(dict(note=note, source=about, **(dict(new_text=text) if text else {})), question):
+        return dict(status="Nothing was changed.")
+    if action == "wrong":
+        return derived.wrong(id, revision, note["revision"])
+    if action == "apart":
+        return facts.apart(id, source, revision, note["revision"])
+    if action in derived.DECISIONS:
+        return derived.settle(id, action, source, revision, note["revision"], text)
+    return evidence.mark(id, action, source, revision, note["revision"], on)
 
 
 def outbox_command(action, id):
