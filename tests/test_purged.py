@@ -86,6 +86,17 @@ class PurgedImportTest(RepositoryTest):
         report = self.check(lambda **options: mail.save_mail([file], subjects=["trip"], **options))
         self.assertEqual([n["status"] for n in report["notes"]], ["deleted before"])
 
+    def test_mail_that_is_read_with_more_of_its_thread(self):
+        file = self.folder / "mail.mbox"
+        rows = [message("<1@x>", "one"), message("<2@x>", "two", "Re: Trip", In_Reply_To="<1@x>"), message("<3@x>", "three", "Re: Trip", In_Reply_To="<2@x>")]
+        file.write_bytes(mbox(rows[2]))
+        mail.save_mail([file], subjects=["trip"], apply=True)
+        self.purge_everything()
+        file.write_bytes(mbox(*rows))
+        # The thread has another first message now.
+        self.assertEqual([n["status"] for n in mail.save_mail([file], subjects=["trip"], apply=True)["notes"]], ["deleted before"])
+        self.assertEqual([n["status"] for n in mail.save_mail([file], subjects=["trip"], apply=True, include_deleted=True)["notes"]], ["new"])
+
     def test_the_commands_take_the_option(self):
         export, vault = self.folder / "export.zip", self.folder / "vault"
         with zipfile.ZipFile(export, "w") as archive:

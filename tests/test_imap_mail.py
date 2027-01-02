@@ -237,8 +237,8 @@ class FetchTest(MailboxCase):
 
 
 class ImportTest(MailboxCase):
-    def take(self, mail_of_server):
-        self.fetch(self.server(mail_of_server))
+    def take(self, mail_of_server, **options):
+        self.fetch(self.server(mail_of_server), **options)
         return mail.save_mail([self.copies], since="2026-03-01", until="2026-03-03", apply=True)
 
     def test_a_second_import_and_changed_uids_make_no_second_note(self):
@@ -251,6 +251,14 @@ class ImportTest(MailboxCase):
         self.assertEqual(sorted(n["status"] for n in found["notes"]), ["unchanged", "updated"])
         self.assertEqual(len(self.texts()), 2)
         self.assertEqual(sum("First words" in t and "An answer" in t for t in self.texts()), 1)
+
+    def test_a_higher_limit_makes_no_second_note_of_a_thread(self):
+        rows = {n: message(f"<{n}@x>", w, "Re: Trip", In_Reply_To=f"<{n - 1}@x>") for n, w in ((2, "banana"), (3, "cherry"))}
+        rows = {1: message("<1@x>", "apple"), **rows}
+        for limit, status in ((1, "new"), (20, "updated"), (1, "unchanged"), (2, "unchanged")):
+            self.assertEqual([n["status"] for n in self.take(rows, limit=limit)["notes"]], [status])
+        text, = self.texts()
+        self.assertEqual([text.count(w) for w in ("apple", "banana", "cherry")], [1, 1, 1])
 
 
 class Terminal(io.StringIO):

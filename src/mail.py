@@ -12,7 +12,7 @@ import os
 import re
 import secrets
 import unicodedata
-from collections import Counter
+from collections import ChainMap, Counter
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -444,14 +444,21 @@ def identity(row):
     return "\0".join(map(str, (row["message_id"], row["name"], row["address"], at, row["subject"])))
 
 
+def short_form(row):
+    return sync.checksum(identity(row))[:16]
+
+
 def root(key, before):
-    """Return the first message of a thread. Some programs name only the message before, so go back step by step."""
-    seen = {key}
+    """Return the first message of a thread, and each one that could be the first for a run that reads less of the thread.
+
+    Some programs name only the message before, so go back step by step.
+    """
+    seen = {key: None}
     while (earlier := before.get(key, "")) and earlier not in seen:
-        seen.add(earlier)
+        seen[earlier] = None
         key = earlier
     # Two messages that answer each other have no first one.
-    return min(seen) if earlier else key
+    return min(seen) if earlier else key, [*seen][1:] or [key]
 
 
 def chooser(senders, subjects, labels, since, until):
@@ -507,7 +514,7 @@ def code_mail(subject, text):
     return bool(found) and (len(text) < CODE_MAIL or bool(CODE_WORDS.search(subject) or ENTRY_SUBJECT.search(subject)))
 
 
-def thread_note(key, rows, refused):
+def thread_note(ids, rows, refused):
     """Return what one thread adds: its blocks by message, and what the preview says. A message that fails is only left out."""
     rows = sorted(rows, key=lambda r: (r["at"] is not None, r["at"] or 0, identity(r)))
     blocks, kinds, used, attached, empty, codes = {}, [], [], 0, 0, 0
@@ -525,14 +532,14 @@ def thread_note(key, rows, refused):
                 raise Refused("a message is over 100 KB, the limit of one note")
             text, found = mask(text)
             text = LIKE_HEAD.sub("| ", text.strip())
-            short = sync.checksum(identity(row))[:16]
+            short = short_form(row)
             at = row["at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if row["at"] else "No date"
             block = f"{at} {sender_name(row)} [{short}]:\n{text}"
             if [m.start() for m in HEAD.finditer(block)] != [0]:
                 raise Refused("a message cannot be read")
         # The parser fails in many ways on broken mail, and one message must not stop the others.
         except Exception as error:
-            refused.append(dict(mail=title_of(row), reason=reason(error), thread=key))
+            refused.append(dict(mail=title_of(row), reason=reason(error), thread=ids[0]))
             continue
         kinds += found
         used.append(row)
@@ -542,7 +549,7 @@ def thread_note(key, rows, refused):
     about = dict(subject=title, senders=list(dict.fromkeys(map(sender_name, used))), messages=len(blocks),
                  first=dated[0].date().isoformat() if dated else "", last=dated[-1].date().isoformat() if dated else "",
                  attachments_left_out=attached, without_own_text=empty, masked=list(dict.fromkeys(kinds)))
-    return dict(id=key, title=f"Mail: {title}", blocks=blocks, last=dated[-1] if dated else None, codes=codes, about=about)
+    return dict(ids=ids, title=f"Mail: {title}", blocks=blocks, last=dated[-1] if dated else None, codes=codes, about=about)
 
 
 def title_of(row):
@@ -583,6 +590,27 @@ def note_key(id):
     return sync.digest(f"sync:{SOURCE}:{id}")[:32]
 
 
+def holders(entries, project):
+    """Return the mail notes of a project that hold each message, by the short form of its ID."""
+    found = {}
+    for key, row in entries.items():
+        id = str(row.get("source") or "").removeprefix(f"sync:{SOURCE}:")
+        if row["project"] == project and note_key(id) == key:
+            for head in HEAD.finditer(row["text"]):
+                found.setdefault(head["key"], []).append(id)
+    return found
+
+
+def home(entries, held, ids, blocks):
+    """Return the ID of the note that a thread goes to. A run that read less can have saved a part under another first message."""
+    def stays(id):
+        row = entries[note_key(id)]
+        return bool(row.get("deleted_at")) or sync.checksum(row["text"]) != row.get("source_checksum") or sync.trusted(row) or row["status"] == "deprecated"
+    there = [i for i in dict.fromkeys([*ids, *(i for b in blocks for i in held.get(b, ()))]) if note_key(i) in entries]
+    # One that takes new messages comes first, so that none is left out without need.
+    return min(there, key=stays, default=ids[0])
+
+
 def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="", limit=20, project="default", apply=False,
               include_deleted=False):
     """Preview the threads with the chosen messages, or save them with apply. Only messages that fit every filter are used."""
@@ -605,14 +633,16 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         before.setdefault(row["message_id"], row["before"])
     repeated = sum(map(fits, found)) - len(chosen)
     shared = Counter(r["message_id"] for r in chosen.values() if r["message_id"])
-    threads = {}
+    threads, firsts = {}, {}
     for key, row in chosen.items():
-        threads.setdefault(root(row["message_id"], before) if row["message_id"] else key, []).append(row)
+        first, others = root(row["message_id"], before) if row["message_id"] else (key, [])
+        threads.setdefault(first, []).append(row)
+        firsts.setdefault(first, {first: None}).update(dict.fromkeys(others))
     # The newest first, so that a limit leaves out what is old.
     order = sorted(threads, key=lambda k: max((r["at"].timestamp() for r in threads[k] if r["at"]), default=0), reverse=True)
     notes, empty, codes = [], 0, 0
     # Each project has its own copy, so an import into one never adds to a note of another.
-    ids = {key: sync.checksum(f"{project}\0{key}") for key in threads}
+    ids = {key: [sync.checksum(f"{project}\0{k}") for k in keys] for key, keys in firsts.items()}
     for key in order[:limit]:
         note = thread_note(ids[key], threads[key], refused)
         notes += [note] if note["blocks"] else []
@@ -631,29 +661,35 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         if not sources.allowed("import", project, rules):
             raise ValueError(f"{sources.NOT_ALLOWED[0].upper()}{sources.NOT_ALLOWED[1:]}.")
         results, changed, new_ones = [], {}, {}
+        # Two threads of this run can go to one note.
+        entries, held = ChainMap(changed, snapshot.entries), holders(snapshot.entries, project)
         nonlocal lost
         if lost is None:
-            lost = set() if include_deleted else store.gone(snapshot, [note_key(n["id"]) for n in notes])
+            lost = set() if include_deleted else store.gone(snapshot, [
+                note_key(i) for n in notes if note_key(home(entries, held, n["ids"], n["blocks"])) not in entries for i in n["ids"]])
         for note in notes[len(done):]:
-            key = note_key(note["id"])
-            row = snapshot.entries.get(key)
+            id = home(entries, held, note["ids"], note["blocks"])
+            key = note_key(id)
+            row = entries.get(key)
             # A note can be in other projects by now.
             if row and not all(sources.allowed("import", p, rules) for p in brain.projects_of(row)):
                 results.append(dict(id=key, status="refused", reason=sources.NOT_ALLOWED, held=digest.is_held(row), hidden=digest.is_held(row)))
                 continue
-            text = joined(note, row["text"] if row else "")
-            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=note["id"], scope="import", text=text)], changed, gone=lost)
+            # What another note holds stays there.
+            text = joined(dict(note, blocks={k: b for k, b in note["blocks"].items() if not set(held.get(k, ())) - {id}}), row["text"] if row else "")
+            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=id, scope="import", text=text)], changed,
+                                    gone={key} if any(note_key(i) in lost for i in note["ids"]) else ())
             if key in new and not row:
                 # The date of the mail, as an imported file keeps its own. A date in the future is wrong.
                 new[key]["created_at"] = min(note["last"] or datetime.now(timezone.utc), datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
-            if apply and len(portability.first_batch({**changed, **new})) < len(changed) + len(new):
+            if apply and len(portability.first_batch({**changed, **new})) < len({**changed, **new}):
                 break
             changed.update(new)
-            new_ones.update({k: portability.fingerprint(r) for k, r in new.items() if not row})
+            new_ones.update({k: portability.fingerprint(r) for k, r in new.items() if not row or k in new_ones})
             status = next(k for k, n in counts.items() if n)
             after = new.get(key) or row
-            held, hidden = digest.is_held(after or {}), digest.waits(text, after)
-            results.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text, held=held, hidden=hidden))
+            results.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text,
+                                held=digest.is_held(after or {}), hidden=digest.waits(text, after)))
         files = {record: store.dump(dict(added={**added, **new_ones}))} if new_ones else {}
         return (results, len(changed), new_ones), changed if apply else {}, files
 
@@ -670,8 +706,11 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
             error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it.{undo}",)
         raise
     entries = store.load().entries
-    hidden = {i for i in ids.values() if digest.is_held(entries.get(note_key(i)) or {})} | {note["id"] for note, item in zip(notes, done) if item["hidden"]}
-    same_id = [dict(mail=WITHHELD, sender=WITHHELD) if ids[key] in hidden else dict(mail=said(title_of(r)), sender=said(sender_name(r)))
+    held = holders(entries, project)
+    hidden = {ids[key][0] for key, rows in threads.items()
+              if digest.is_held(entries.get(note_key(home(entries, held, ids[key], map(short_form, rows)))) or {})}
+    hidden |= {note["ids"][0] for note, item in zip(notes, done) if item["hidden"]}
+    same_id = [dict(mail=WITHHELD, sender=WITHHELD) if ids[key][0] in hidden else dict(mail=said(title_of(r)), sender=said(sender_name(r)))
                for key, rows in threads.items() for r in rows if shared[r["message_id"]] > 1][:SHOWN]
     refused = [dict(mail=WITHHELD if r.get("thread") in hidden else said(r["mail"]), reason=r["reason"]) for r in refused]
     shown = []
