@@ -5976,6 +5976,15 @@ def long_name(page):
     yes.click()
     expect(page.locator("#refused form")).to_have_count(0)
     assert len(notes(f"Draft {name}")) == 1 and len(sent) == 8, sent
+    # An undo brings such a text back only by hand, and the page says how.
+    brain.update(notes(f"Draft {name}")[0]["id"], content="A short draft")
+    page.reload()
+    open_note(page, "A short draft")
+    page.locator("#sheet summary").filter(has_text="History (").click()
+    page.get_by_role("button", name="Restore this version").first.click()
+    expect(page.locator("#toast")).to_contain_text("choose Edit and save it there")
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+    expect(page.locator("#sheet")).to_contain_text(name)
 
 
 def held_notes(page):

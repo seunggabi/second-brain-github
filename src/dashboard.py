@@ -525,6 +525,17 @@ def by_hand(action):
     return run
 
 
+def undo(data):
+    """Undo a change. by_hand tells when only a long name stops it, and then says what the user can do. AI clients do not come here."""
+    try:
+        return by_hand(lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]))(data)
+    except ValueError as error:
+        if hasattr(error, "offer"):
+            raise ValueError("The earlier text holds a part that looks like a random token. If it is an ordinary name, you can put the text back "
+                             "yourself: copy it from the history of this memory, choose Edit and save it there.") from None
+        raise
+
+
 def resolve(data):
     expected = data["expected"]
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
@@ -855,7 +866,7 @@ ACTIONS = dict(
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),
     set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
-    undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
+    undo=undo,
     resolve=by_hand(resolve),
     review=by_hand(lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"])),
     reopen=lambda d: decisions.reopen(d["id"]),

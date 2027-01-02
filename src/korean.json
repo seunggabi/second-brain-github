@@ -1119,6 +1119,7 @@
   "'This is not a secret, save it'": "'비밀이 아니니 저장'"
  },
  "server": {
+  "The earlier text holds a part that looks like a random token. If it is an ordinary name, you can put the text back yourself: copy it from the history of this memory, choose Edit and save it there.": "이전 내용에 무작위 토큰처럼 보이는 부분이 있습니다. 평범한 이름이라면 직접 되돌릴 수 있습니다. 이 기억의 변경 기록에서 내용을 복사해 수정 화면에 붙여 넣고 저장해 주세요.",
   "The shared file {} is not valid. The profile {} goes on with the list of exclusions in it. Correct that file.": "공유 파일 {1}이(가) 올바르지 않습니다. 프로필 {2}은(는) 그 안의 제외 목록으로 계속 동작합니다. 그 파일을 고쳐 주세요.",
   "The shared file {} has excluded what you had taken out of the profile {}. It counts again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it, or add it again to keep it out.": "공유 파일 {1}은(는) 프로필 {2}에서 뺐던 항목을 제외해 왔습니다. 프로필의 hooks.json이 아직 그 항목을 빼 두었는지 확인할 수 없어 다시 적용됩니다. 허용하려면 한 번 더 빼고, 계속 제외하려면 다시 추가해 주세요.",
   "The entry {} of hooks.json is not valid, because it leads through a link that cannot be read, so nobody knows which folder it means. Let this program read the link, or enter the folder itself.": "hooks.json의 {1} 항목은 읽을 수 없는 링크를 지나므로 올바르지 않습니다. 어느 폴더를 뜻하는지 알 수 없습니다. 이 프로그램이 그 링크를 읽을 수 있게 하거나, 실제 폴더를 적어 주세요.",

@@ -1119,6 +1119,7 @@
   "'This is not a secret, save it'": "'No es un secreto, guardar'"
  },
  "server": {
+  "The earlier text holds a part that looks like a random token. If it is an ordinary name, you can put the text back yourself: copy it from the history of this memory, choose Edit and save it there.": "El texto anterior contiene una parte que parece un token aleatorio. Si es un nombre corriente, puedes volver a ponerlo a mano: cópialo del historial de esta memoria, elige Editar y guárdalo allí.",
   "The rules of the base profile do not apply in this profile after this, so every source is allowed here.": "Después de esto, las reglas del perfil base no se aplican en este perfil, así que aquí se permiten todas las fuentes.",
   "{} is a folder, so the defaults count for all numbers in it. Move the folder away.": "{1} es una carpeta, así que para todos sus números valen los valores predeterminados. Mueve la carpeta a otro lugar.",
   "The shared file {} has excluded what you had taken out of the profile {}. It counts again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it, or add it again to keep it out.": "El archivo compartido {1} ha excluido algo que habías quitado del perfil {2}. Vuelve a contar porque nada indica que el hooks.json del perfil aún lo deje fuera. Quítalo otra vez para permitirlo, o añádelo de nuevo para seguir dejándolo fuera.",

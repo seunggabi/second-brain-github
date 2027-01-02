@@ -1,4 +1,5 @@
 import ast
+import asyncio
 import contextlib
 import contextvars
 import io
@@ -264,6 +265,13 @@ class ActionTest(RepositoryTest):
         brain.update(key, content="short")
         with self.assertRaisesRegex(ValueError, "random token"):
             brain.undo(key)
+        # The page says how to put it back, and an AI client gets the words of every refusal.
+        said = self.call("undo", 400, id=key, expected=store.load().entries[key]["revision"])
+        self.assertNotIn("offer", said)
+        self.assertIn("choose Edit and save it there", said["error"])
+        with self.assertRaises(Exception) as error:
+            asyncio.run(brain.server.call_tool("undo", dict(id=key)))
+        self.assertTrue(str(error.exception).endswith("Not saved: this looks like it contains a random token. Remove it first. Git history would keep it permanently."))
         made = self.call("export")
         self.assertEqual((made["count"], [r["id"] for r in made["refused"]]), (1, [key]))
 
