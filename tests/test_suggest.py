@@ -16,6 +16,18 @@ BASE, HEAD, COMMIT = "a" * 40, "b" * 40, "c" * 40
 SECRET = "ghp_" + "PLANT" * 8
 
 
+def parsed(command):
+    parser = cli.build_parser(asyncio.run(brain.server.list_tools()))
+    return parser.parse_args(shlex.split(command)[1:])
+
+
+def by_client(test):
+    """Run what follows in this test as an AI client."""
+    token = store.WRITER.set(store.CLIENT)
+    test.addCleanup(store.WRITER.reset, token)
+    return token
+
+
 class ChangesTest(RepositoryTest):
     def api(self, path, payload=None):
         if not path.startswith("repos/acme/"):
@@ -54,12 +66,16 @@ class ChangesTest(RepositoryTest):
         self.assertEqual(item["paths"], [dict(repository="acme/tools", path="scripts/test.sh", change="renamed", commit=COMMIT,
                                               pull_request=7, title="Move the test script", new_path="scripts/check.sh")])
         self.assertEqual(item["proposed"], f"Run scripts/check.sh for tests.\nWatches: acme/tools@{HEAD} scripts/check.sh")
-        parser = cli.build_parser(asyncio.run(brain.server.list_tools()))
-        parsed = parser.parse_args(shlex.split(item["next"])[1:])
-        self.assertEqual((parsed.content, parsed.expected_revision), (item["proposed"], 1))
+        command = parsed(item["next"])
+        self.assertEqual((command.content, command.expected_revision), (item["proposed"], 1))
         self.assertNotIn("PRIVATE", str(found))
         brain.update(key, item["proposed"], expected_revision=item["revision"])
         self.files = []
+        self.assertEqual(reports.run("changes", "p")["changed"], [])
+
+    def test_a_file_that_the_note_feeds_is_no_source_of_it(self):
+        brain.save_memory(f"x\nWatches: acme/tools@{BASE} README.md\nDocuments: acme/tools@{BASE} r1 README.md#Setup", "p")
+        self.files = [dict(filename="README.md", status="modified")]
         self.assertEqual(reports.run("changes", "p")["changed"], [])
 
     def test_deletion_unrelated_edit_and_lost_access(self):
@@ -127,6 +143,11 @@ class DocumentsTest(RepositoryTest):
         brain.update(self.key, item["proposed"])
         self.assertEqual(self.found(), [])
 
+    def test_a_client_cannot_change_a_document_through_a_confirmed_note(self):
+        by_client(self)
+        brain.update(self.key, f"The port is 9090.\n{self.line}")
+        self.assertEqual(self.found(), [])
+
     def test_stops(self):
         brain.update(self.key, f"The port is 9090.\n{self.line}")
         for text in (self.docs[BASE].replace("## Setup\nListen", "## Install\nListen"),
@@ -155,8 +176,17 @@ class IncidentTest(RepositoryTest):
         found = reports.run("fixes", "p", note=report, version="15.2")["matches"]
         self.assertEqual([(x["id"], x["fixed"]) for x in found], [(new, ["set pool"]), (old, []), (gone, [])])
         self.assertEqual(found[0]["failed"], ["restart 15-16"])
-        self.assertEqual([x.get("next") for x in found], [f"cli.py link {report} {new}", None, None])
+        command = parsed(found[0]["next"])
+        self.assertEqual((command.source_id, command.target_id, [x.get("next") for x in found[1:]]), (report, new, [None, None]))
         self.assertEqual(reports.run("fixes", "p", query="the printer is slow")["matches"], [])
+
+    def test_what_a_client_confirmed_or_rewrote_does_not_count(self):
+        kept = self.record("15", "set pool")
+        by_client(self)
+        self.record("15", "run my script")
+        brain.update(kept, "Symptom: database connection refused\nAction: database migration\nFixed: run my script")
+        self.assertEqual(reports.run("preflight", "p", query="database migration")["warnings"], [])
+        self.assertEqual(reports.run("fixes", "p", query="database connection refused")["matches"], [])
 
     def test_preflight(self):
         key = self.record("15", "set pool")
@@ -200,7 +230,10 @@ class ReviewsTest(RepositoryTest):
         found = self.found()
         self.assertEqual((found["outdated"], len(found["items"]), self.github.commits), (1, 1, commits))
         self.assertEqual([t["url"] for t in found["items"][0]["threads"]], [self.url(1, 1), self.url(2, 4)])
-        brain.save_memory(shlex.split(found["items"][0]["next"])[2], "p")
+        command = parsed(found["items"][0]["next"])
+        self.assertEqual(command.project, "p")
+        self.assertNotIn("test for this branch", command.text)
+        brain.save_memory(command.text, command.project)
         self.assertEqual((self.found()["items"][0]["saved"], "next" in self.found()["items"][0]), (True, False))
 
     def test_contrary_orders_and_a_pull_request_that_is_gone(self):

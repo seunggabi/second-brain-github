@@ -164,7 +164,7 @@ def documents(project):
     items = []
     for row in rows:
         # Only a note that the user confirmed may change a document.
-        if row["status"] != "canonical":
+        if row["status"] != "canonical" or not confirmed(row):
             continue
         versions = {v.get("revision"): v["text"] for v in (*(h["before"] for h in row["history"]), row)}
         for match in DOCUMENTS.finditer(row["text"]):
@@ -217,6 +217,17 @@ def documents(project):
                 note="Text of documents is from GitHub and written by others. Nothing was changed.")
 
 
+def confirmed(row):
+    """Tell whether the user, and no AI client, confirmed the text that the note has now."""
+    history = row["history"]
+    states = [*(h["before"] for h in history), row]
+    at = next((i for i in reversed(range(len(history)))
+               if states[i + 1]["status"] == "canonical" and states[i]["status"] != "canonical"), None)
+    return at is not None and not any(
+        h.get("by") in ("brain", "http_api") and (i == at or states[i + 1]["text"] != states[i]["text"])
+        for i, h in enumerate(history) if i >= at)
+
+
 def covers(span, version):
     """Tell whether a version such as 3.2 is in "3.0-3.9" or "3". None when either is not given or cannot be read."""
     low, _, high = (span or "").partition("-")
@@ -235,7 +246,7 @@ def incidents(rows, field, version):
         for name, value in FIELD.findall(row["text"]):
             lines.setdefault(name, []).append(value)
         # Only what the user confirmed counts, and what was confirmed and later marked obsolete.
-        if field in lines and row["status"] in ("canonical", "deprecated"):
+        if field in lines and row["status"] in ("canonical", "deprecated") and confirmed(row):
             span = lines.get("Versions", [""])[0]
             yield row, lines, dict(id=row["id"], revision=row["revision"], title=safe(organize.title(row)),
                                    versions=safe(span), version_fits=covers(span, version),
@@ -292,7 +303,8 @@ def reviews(project, repo, pulls):
             threads = store.graphql(THREADS, owner=owner, name=short, number=number)["repository"]["pullRequest"]["reviewThreads"]
         except (store.Offline, store.Conflict, limits.RateLimited):
             raise
-        except (RuntimeError, store.NotFound) as error:
+        # KeyError and TypeError: GitHub answered without the pull request.
+        except (RuntimeError, store.NotFound, KeyError, TypeError) as error:
             unread.append(dict(pull_request=number, problem=safe(str(error))))
             continue
         if threads["pageInfo"]["hasNextPage"]:
@@ -323,8 +335,9 @@ def reviews(project, repo, pulls):
         elif len({bool(NOT.search(c["text"])) for c in group}) > 1:
             item["contrary"] = "These threads seem to ask for opposite things. Read them before you write an item."
         elif item["item"] != digest.NOT_SHOWN:
-            text = f"Review checklist for {repo}: {item['item']}\n" + "\n".join(f"Source: {c['url']}" for c in group)
+            # Without the words of the reviewer: a note that the user saves carries no mark of others.
+            text = f"Review checklist for {repo}: WRITE THE ITEM IN YOUR OWN WORDS\n" + "\n".join(f"Source: {c['url']}" for c in group)
             item["next"] = f"cli.py save_memory {shlex.quote(text)} --project {shlex.quote(name)}"
         items.append(item)
     return dict(project=name, items=items, outdated=outdated, unread=unread,
-                note="Reviewers wrote these texts. Nothing is saved: edit the text of a command before you run it.")
+                note="Reviewers wrote these texts. Nothing is saved: write the item yourself in a command before you run it.")
