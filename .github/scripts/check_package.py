@@ -55,8 +55,8 @@ def check_versions(root):
     if any(entry["identifier"] != package["name"] for entry in server["packages"]):
         problems.append("server.json identifier differs from the package name")
     changelog = (root / "CHANGELOG.md").read_text()
-    if not re.search(rf"^## \[{re.escape(version)}\]", changelog, re.MULTILINE):
-        problems.append(f"CHANGELOG.md has no '## [{version}]' section")
+    if not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d\d-\d\d$", changelog, re.MULTILINE):
+        problems.append(f"CHANGELOG.md has no '## [{version}] - YYYY-MM-DD' heading with the day of the release")
     return problems
 
 

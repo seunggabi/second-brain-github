@@ -1,6 +1,6 @@
 # Local HTTP access
 
-`http_api.py` serves the memory tools over Streamable HTTP MCP and a small REST API. It is for programs on this computer that cannot start the stdio server. It is off until you start it:
+`http_api.py` serves the memory tools over Streamable HTTP MCP and a small REST API. It is for programs on this computer that cannot start the stdio server. It is off until you start it. Get the code as described in [Command line](cli.md), then run this in its folder:
 
 ```sh
 BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py

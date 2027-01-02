@@ -2565,11 +2565,11 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
         self.assertEqual(json.loads(files["memories.json"])["format"], 2)
         self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
 
-    def test_no_text_names_the_unregistered_package(self):
-        paths = [p for pattern in ("src/*.py", "src/*.html", "tests/*.py", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
-                 if p.name not in ("upstream-parity.md", "release.md")]  # design and maintainer texts
-        unsafe = "npx second-brain" + "-github"
-        self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
+    def test_texts_use_the_npm_command(self):
+        paths = [p for pattern in ("src/*.py", "src/*.html", "src/*.json", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)]
+        texts = {p.name: p.read_text("utf-8").split("\n## Development\n")[0] for p in paths}
+        for clone_only in ("node bin/second-brain-github.js", "your second-brain-github folder", "not on npm"):
+            self.assertEqual([name for name, text in texts.items() if clone_only in text], [], clone_only)
         self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
 
 

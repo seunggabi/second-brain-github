@@ -324,7 +324,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="drafts"></div>
 <div id="queue"></div>
 <div id="refused"></div>
-<div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
+<div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
 <div id="proposals"></div>
@@ -450,12 +450,12 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div class="row"><button class="primary">Create the project</button></div><p class="error" role="alert"></p></form>
 <details id="projectbook" hidden><summary>Change projects</summary><div></div></details></section>
 <section aria-labelledby="install-title"><h2 id="install-title">Install and update</h2>
-<p>You use version __VERSION__. Run these commands in your second-brain-github folder.</p>
+<p>You use version __VERSION__. Run these commands in a terminal.</p>
 <ul>
-<li>Connect an AI client, or change your choices: <code>node bin/second-brain-github.js</code><p class="hint">It finds Claude Code, Codex, Cursor and Claude Desktop, and asks before it connects one. Restart the client afterwards.</p></li>
+<li>Connect an AI client, or change your choices: <code>npx second-brain-github@latest</code><p class="hint">It finds Claude Code, Codex, Cursor and Claude Desktop, and asks before it connects one. Restart the client afterwards.</p></li>
 <li>Try it. Tell your AI client: <code>Remember that I prefer short answers.</code></li>
-<li>Find out why something does not work: <code>node bin/second-brain-github.js doctor</code></li>
-<li>Update: <code>git pull</code> and then <code>node bin/second-brain-github.js</code><p class="hint">Then restart your AI clients and this page.</p></li>
+<li>Find out why something does not work: <code>npx second-brain-github@latest doctor</code></li>
+<li>Update: <code>npx second-brain-github@latest</code><p class="hint">Then restart your AI clients and this page.</p></li>
 </ul>
 <label class="check"><input id="updates" type="checkbox">Tell me about newer versions</label>
 <p class="hint">Off: nobody is asked. On: this computer asks GitHub once a day for the newest release. It sends no account, no version and no note, but GitHub sees your network address, as with every request.</p>
@@ -1361,7 +1361,7 @@ async function captured(given) {
       unknown.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`),
       !on.length && !unknown.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
       off.length > 0 && on.length + unknown.length > 0 && el('p', {}, `Capture is off in: ${off.join(', ')}.`),
-      commands.length > 0 && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', commands.flatMap(c => [el('code', {}, 'node bin/second-brain-github.js ' + c), ' '])),
+      commands.length > 0 && el('p', {}, 'To turn it on, run this in a terminal, then restart the client: ', commands.flatMap(c => [el('code', {}, 'npx second-brain-github@latest ' + c), ' '])),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'When a session is captured, it waits in Library for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions in Library before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),

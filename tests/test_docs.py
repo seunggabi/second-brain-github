@@ -160,7 +160,7 @@ def wrong_launcher_uses(text):
     """Check every launcher command line, and every option that the install and command sections of README name."""
     commands, options = launcher()
     wrong = []
-    for rest in re.findall(r"second-brain-github\.js([^`|\n]*)", text):
+    for rest in re.findall(r"second-brain-github(?:\.js|@latest)([^`|\n]*)", text):
         words = rest.split()
         if words and not words[0].startswith("-") and words[0] not in commands:
             wrong.append(words[0])
@@ -178,13 +178,13 @@ class LauncherTest(unittest.TestCase):
     def test_the_readme_keeps_its_install_commands(self):
         section = re.search(r"^## Install\n(.*?)^## ", read("README.md"), re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(section, "README has no Install section")
-        self.assertIn("node bin/second-brain-github.js", "".join(blocks(section[1], "sh")))
+        self.assertIn("npx second-brain-github@latest", "".join(blocks(section[1], "sh")))
 
     def test_a_renamed_option_or_command_is_caught(self):
         readme = read("README.md")
         self.assertIn("--no-capture", readme)
         self.assertIn("--without-capture", wrong_launcher_uses(readme.replace("--no-capture", "--without-capture")))
-        self.assertEqual(wrong_launcher_uses("`node bin/second-brain-github.js remove`"), ["remove"])
+        self.assertEqual(wrong_launcher_uses("`node bin/second-brain-github.js remove` `npx second-brain-github@latest demo`"), ["remove", "demo"])
 
 
 class ExampleRunTest(RepositoryTest):

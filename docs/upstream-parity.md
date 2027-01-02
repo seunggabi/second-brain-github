@@ -100,7 +100,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `repair`, `diagnostics`, `profile`, `--dry-run` and `uninstall`. Missing: npm release, measured install times |
+| Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `repair`, `diagnostics`, `profile`, `--dry-run` and `uninstall`. Missing: measured install times |
 | Client detection | partial | `lib/clients.js` for Claude Code, Codex, Cursor and, on macOS, Claude Desktop. Missing: Claude Desktop on other systems |
 | Session hooks | implemented | `hook.py`. With `review` on, a draft waits for your decision before it is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
@@ -123,7 +123,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English, Korean and Spanish, all settings in one view. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
-| CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
+| CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |

@@ -4187,7 +4187,7 @@ def capture_off(page):
         if text:
             place(client).write_text(text)
     box, refresh = page.locator("#capture-settings"), page.get_by_role("button", name="Refresh", exact=True)
-    setup = "node bin/second-brain-github.js "
+    setup = "npx second-brain-github@latest "
     with patch.object(hook, "capture_file", place):
         page.click("nav a[href='#settings']")
         refresh.click()

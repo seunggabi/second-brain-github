@@ -21,6 +21,12 @@ Run the commands below in the `second-brain-github` folder.
 .venv/bin/python src/cli.py remember --help
 ```
 
+**After [setup](../README.md#install) you need no copy.** The program is in `~/.second-brain-github/versions/VERSION`, without a `src` folder. Run this in place of `.venv/bin/python src/cli.py`, and the same for the other files, such as `reminders.py`. Messages of the program shorten it to `cli.py`.
+
+```sh
+~/.second-brain-github/versions/VERSION/.venv/bin/python ~/.second-brain-github/versions/VERSION/cli.py --help
+```
+
 ## Use a tool
 
 Each MCP tool is a command with the same name and the same parameter names. Required parameters go in order. Optional ones start with `--`.
@@ -879,19 +885,19 @@ The first command only shows what would happen. The second one writes.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
+- To import into a repository in the original format, convert it first. Run [setup](../README.md#install) first, and use another folder: `npx` can fail inside `second-brain-github`. Without `--apply` it shows a preview.
 
   ```sh
-  node bin/second-brain-github.js migrate --apply
+  npx second-brain-github@latest migrate --apply
   ```
 
 ## Convert the original format, and go back
 
 ```sh
-node bin/second-brain-github.js migrate
-node bin/second-brain-github.js migrate --apply
-node bin/second-brain-github.js migrate --rollback
-node bin/second-brain-github.js migrate --rollback --apply
+npx second-brain-github@latest migrate
+npx second-brain-github@latest migrate --apply
+npx second-brain-github@latest migrate --rollback
+npx second-brain-github@latest migrate --rollback --apply
 ```
 
 Without `--apply` each one only shows what it would do. With `--apply` the same text comes before the first write.

@@ -25,11 +25,11 @@
 
 Saved extracts have the tag `auto-capture` and the status `draft`. Recall shows them after your own notes, marked as unreviewed drafts. Use `set_status` to keep one or `forget` to move it to the trash. **Git history keeps the text after you delete it.**
 
-Capture needs the current storage format. If your repository uses the original format, set `BRAIN_REPO` and run this in your `second-brain-github` folder first. The first command only shows what would change.
+Capture needs the current storage format. If your repository uses the original format, run this after setup. The first command only shows what would change.
 
 ```sh
-node bin/second-brain-github.js migrate
-node bin/second-brain-github.js migrate --apply
+npx second-brain-github@latest migrate
+npx second-brain-github@latest migrate --apply
 ```
 
 ## When saving fails
@@ -50,7 +50,7 @@ Without a connection, or when GitHub refuses, the checked extract stays on this 
 - **What waits longer:** a session for another repository or account, and one of a client whose settings file in the table under [Registration](#registration) no longer holds the `end` hook, also if you registered it in another file.
 - **How long:** until it is saved, for at most 180 days. An older one is removed after one more try, but never because GitHub could not be reached. One that waits for another repository or account, or for a hook that is gone, is removed at that age without a try. One that cannot be checked at all, for example because the `.git` of its folder is damaged, stays longer and goes only by the next limit. `hooks.log` and the dashboard name that folder, and the session goes on by itself when it can be read again. This is also so when a Cursor or Devin session goes on in such a folder. If nothing is excluded, no session waits for that. At most 20 sessions that can be sent wait, and the oldest go first. Those of which nobody can tell whether they are excluded are counted apart: at most 20 too, also the oldest first and without a limit of days. That is a folder that cannot be read or [is gone](#when-a-folder-is-gone). Neither kind takes a place of the other. One that waits for a reason that `hooks.log` names, or only in doubt, is not counted and does not go for its age or the number. Only GitHub knows the earlier names of a project, so while a name in the exclusions is in doubt, no session goes for the number. `hooks.log` names the day of each session that is removed for its age or for the number. A session of OpenCode that is removed so can still be saved when it goes on or is forked, unless GitHub may have it already. `setup --no-capture` removes the files of the clients it turns off. Uninstall counts them, and deletes them only if you answer yes to its question.
 - **When the answer of GitHub was lost:** the next try looks whether the note arrived. If it is there or in the trash, nothing is saved again. If not, it never arrived or you deleted it for good. Nobody can tell which, so the session waits for your decision in the dashboard, as under [Review before saving](#review-before-saving), also with review off. The dashboard says so at that session.
-- **How many wait:** `node bin/second-brain-github.js doctor` counts them for all profiles, and those that were removed as far back as `hooks.log` goes.
+- **How many wait:** `npx second-brain-github@latest doctor` counts them for all profiles, and those that were removed as far back as `hooks.log` goes.
 - **With a full disk** the session is saved as usual, but no copy waits if that fails. `hooks.log` says so.
 - **After a forced stop** a temporary file named `tmp` and 8 more characters can stay in the same folder. It can hold the same text, and the next `start` or save removes it once it is a day old.
 
@@ -178,7 +178,7 @@ If any folder of a Cursor workspace is excluded, the hooks do nothing there, and
 
 ## Allow only some sources
 
-Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed.
+Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed. [Command line](cli.md) says how to get `cli.py`.
 
 ```sh
 .venv/bin/python src/cli.py sources --allow claude:home --allow "import:*"

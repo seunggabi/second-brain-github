@@ -15,17 +15,10 @@ Only programs on this computer connect to this memory: AI apps on the web or a p
 ## Install
 
 ```sh
-git clone https://github.com/seunggabi/second-brain-github.git
-cd second-brain-github
-node bin/second-brain-github.js
+npx second-brain-github@latest
 ```
 
-To look around first, without a GitHub account, you need [uv](https://docs.astral.sh/uv/): run `uv run --locked --no-dev python src/demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
-
-<!-- Before the npm release: remove this note and replace the commands in this file. -->
-> **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
-
-Run all commands on this page in the `second-brain-github` folder.
+To look around first, without a GitHub account, you need Git and [uv](https://docs.astral.sh/uv/). [Get the code](#development), run `uv run --locked --no-dev python src/demo.py` in its folder and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
 
 You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. If uv is missing, setup can download its installer for you. It runs the installer only if you say yes and the file has the SHA-256 checksum that is pinned in this package. Setup uses Python 3.11 to 3.14 from python.org or, on Linux, from the system. Otherwise uv downloads Python, about 26 MB.
 
@@ -42,17 +35,17 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 | Command | What it does |
 | --- | --- |
-| `node bin/second-brain-github.js` | Install, update or change your choices. Safe to run again. |
-| `node bin/second-brain-github.js duplicates` | Find other registrations of the server, also in project folders, and choose which to remove. Other servers stay. |
-| `node bin/second-brain-github.js doctor` | Check the tools and the repository, and start the server of each client as the client would. A failure names the step and what to do. |
-| `node bin/second-brain-github.js diagnostics` | Show a support report with versions and check results, without names, paths or notes. `--output FILE` saves it. |
-| `node bin/second-brain-github.js profile --output FILE` | Save your client and automatic memory choices for another computer. `setup --profile FILE` shows them, asks before it uses them and asks for the account there. `--yes` accepts them. |
-| `node bin/second-brain-github.js dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
-| `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
-| `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
-| `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
-| `node bin/second-brain-github.js repair` | Install the server again and point the clients that already use it at it. Automatic memory stays as it is. |
-| `node bin/second-brain-github.js uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
+| `npx second-brain-github@latest` | Install, update or change your choices. Safe to run again. |
+| `npx second-brain-github@latest duplicates` | Find other registrations of the server, also in project folders, and choose which to remove. Other servers stay. |
+| `npx second-brain-github@latest doctor` | Check the tools and the repository, and start the server of each client as the client would. A failure names the step and what to do. |
+| `npx second-brain-github@latest diagnostics` | Show a support report with versions and check results, without names, paths or notes. `--output FILE` saves it. |
+| `npx second-brain-github@latest profile --output FILE` | Save your client and automatic memory choices for another computer. `setup --profile FILE` shows them, asks before it uses them and asks for the account there. `--yes` accepts them. |
+| `npx second-brain-github@latest dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
+| `npx second-brain-github@latest migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
+| `npx second-brain-github@latest migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
+| `npx second-brain-github@latest serve` | Run the memory server for an MCP client. Setup must run first. |
+| `npx second-brain-github@latest repair` | Install the server again and point the clients that already use it at it. Automatic memory stays as it is. |
+| `npx second-brain-github@latest uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
 
 | Option | Meaning |
 | --- | --- |
@@ -66,7 +59,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 ## What setup changes
 
-- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `setup` of the older version: it points your clients at that version again and keeps the newer files.
+- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `npx second-brain-github@OLD_VERSION`: it points your clients at that version again and keeps the newer files.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
@@ -92,7 +85,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 This turns off capture in every connected client. Use `--no-recall` for recall. You can also run setup again and answer no. Running setup with only `--yes` keeps your earlier choice.
 
 ```sh
-node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
+npx second-brain-github@latest --yes --account YOUR_LOGIN --no-capture
 ```
 
 ## Tools for your AI client
@@ -240,10 +233,14 @@ What this project has and upstream does not:
 ## Development
 
 ```sh
+git clone https://github.com/seunggabi/second-brain-github.git
+cd second-brain-github
 uv sync --locked
 uv run --locked python -m unittest -v
 npm test
 ```
+
+To run setup from your copy, use `node bin/second-brain-github.js` in this folder. Run `npx second-brain-github` commands from another folder. This one has the same package name, which can make `npx` fail.
 
 The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 

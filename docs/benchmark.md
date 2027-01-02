@@ -100,7 +100,7 @@ Recall in the first 5.
 
 Upstream, by its README: download the desktop app, choose a password, sign in to Cloudflare. Or: the deploy button and a form with a token, or three commands. None of these was run.
 
-This project: clone, run one command, then answer four questions. See [Install](../README.md#install).
+This project: run one command, then answer four questions. See [Install](../README.md#install).
 
 ## Data and computer
 

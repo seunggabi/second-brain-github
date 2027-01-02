@@ -370,7 +370,7 @@ def table():
             sum(r["kind"] == k for r in here["longmemeval"])) for k in kinds], "",
         "## Setup", "", "Upstream, by its README: download the desktop app, choose a password, sign in to Cloudflare. "
         "Or: the deploy button and a form with a token, or three commands. None of these was run.", "",
-        "This project: clone, run one command, then answer four questions. See [Install](../README.md#install).", "",
+        "This project: run one command, then answer four questions. See [Install](../README.md#install).", "",
         "## Data and computer", "",
         f"- LongMemEval: `{DATASET['name']}`, `{DATASET['file']}`, revision `{DATASET['revision']}`, SHA-256 `{DATASET['sha256']}`, MIT. "
         "Wu et al., ICLR 2025. Not part of this repository.",
