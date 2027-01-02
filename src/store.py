@@ -158,14 +158,17 @@ def account_token(user):
     return result.stdout.strip()
 
 
-def api(path, payload=None):
+def api(path, payload=None, method=""):
+    """method: PUT, PATCH or DELETE, for a change that has no mutation. Such an answer can be empty, and is None then."""
     if profiles.removed():
         raise ValueError(profiles.REMOVED)
     args = ["gh", "api", "--hostname", "github.com", path, "--include"]
+    if payload is not None or method:
+        args += ["--method", method or "POST"]
     if payload is not None:
-        args += ["--method", "POST", "--input", "-"]
+        args += ["--input", "-"]
     env = dict(os.environ)
-    writes = bool(payload) and payload.get("query", "").startswith("mutation")
+    writes = bool(method) or bool(payload) and payload.get("query", "").startswith("mutation")
     unclear, unreached = (Unconfirmed, Unconfirmed) if writes else (RuntimeError, Offline)
     try:
         if env.get("BRAIN_GH_USER"):
@@ -209,7 +212,10 @@ def api(path, payload=None):
             "GitHub request failed. Check gh authentication, permissions and your connection.")
         # Refused whatever the size of the request. Not a class of its own, because callers ask for the exact type.
         failure.denied = bool(denied)
+        failure.missing = bool(re.search(rb"HTTP 404\b", result.stderr or b""))
         raise failure
+    if method and not result.stdout.strip():
+        return None
     try:
         return json.loads(result.stdout)
     except ValueError:
@@ -270,8 +276,15 @@ def whole(sha, text):
         return False
 
 
+def ended_path(repo):
+    """Name the file that says that GitHub refused this account the repository of a team. See repository_info."""
+    return cache_path(repo).with_suffix(".ended")
+
+
 def read_cache(repo):
     """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
+    if ended_path(repo).exists():
+        return None
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
@@ -366,6 +379,23 @@ def gone(snapshot, keys):
     return found
 
 
+def changed_by(snapshot, rows, node):
+    """Return those of these notes that a commit of this account changed. None when GitHub does not say."""
+    owner, name = snapshot.repo.split("/")
+    found = []
+    for start in range(0, len(rows), 50):
+        batch = rows[start:start + 50]
+        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(r['id']))},author:{{id:{json.dumps(node)}}}){{nodes{{oid}}}}"
+                          for i, r in enumerate(batch))
+        try:
+            commit = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                                   f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
+            found += [r for i, r in enumerate(batch) if commit[f"h{i}"]["nodes"]]
+        except (RuntimeError, KeyError, TypeError):
+            return None
+    return found
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
@@ -396,13 +426,22 @@ def repository_info(repo):
         info = graphql(STATE, owner=owner, name=name)["repository"]
         if not info:
             raise NotFound("Repository not found, or this account cannot read it.")
-    except NotFound as error:
+    except (NotFound, RuntimeError) as error:
+        if profiles.team() and (isinstance(error, NotFound) or getattr(error, "denied", False)):
+            # No program uses the copy from now on, until GitHub shows the repository again.
+            write_file(ended_path(repo), b"")
+            error = NotFound(f"GitHub does not let this account read the repository of the team profile {profiles.chosen()} any more. Access ended, "
+                             "or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again.")
+        elif not isinstance(error, NotFound):
+            raise
         copy = cache_path(repo)
         if not copy.exists():
-            raise
+            raise error from None
         # It may be the last copy of a deleted repository, so it stays, but nothing is read from it.
         raise NotFound(f"{error} A local copy of your notes is still at {copy}. "
                        "Delete that file if you no longer need it.") from None
+    if profiles.team():
+        ended_path(repo).unlink(missing_ok=True)
     if info["visibility"] != "PRIVATE":
         raise ValueError("Only private repositories are supported.")
     if not info["defaultBranchRef"]:
