@@ -4,7 +4,9 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import brain
+import hook
 import obsidian
+import organize
 import portability
 import projects
 import proposals
@@ -174,3 +176,87 @@ class ManualOnlyTest(RecallCase):
         after = store.revise(row, "update", text="Other words")
         self.assertTrue(proposals.acceptable(row, after))
         self.assertFalse(proposals.acceptable(row, {k: v for k, v in after.items() if k != "manual_only"}))
+
+
+class PreviewTest(RecallCase):
+    def files(self):
+        return {str(p): p.read_bytes() if p.is_file() else None for p in self.home.rglob("*")}
+
+    def previewed(self, client="claude", folder=None):
+        """Return the preview, and prove that it wrote, sent and started nothing."""
+        store.load()
+        before, commits = self.files(), self.github.commits
+        with patch.object(hook.subprocess, "Popen", side_effect=AssertionError), patch.object(hook, "write_log", side_effect=AssertionError):
+            found = hook.preview(client, str(folder or self.project))
+        self.assertEqual((self.files(), self.github.commits), (before, commits))
+        return found
+
+    def test_it_equals_the_output_of_the_hook_for_every_client(self):
+        self.ordinary()
+        ManualOnlyTest.kept_out(self)
+        for client in hook.CLIENTS:
+            # First, because the hook claims the name of the project.
+            found = self.previewed(client)
+            self.assertEqual(found["text"].encode(), self.context(client).encode())
+            self.assertIn("PostgreSQL", found["text"])
+            self.assertNotIn("Private reference", found["text"])
+            self.assertEqual({k: v for k, v in found.items() if k in ("why", "entries", "skipped")}, dict(why="", entries=5, skipped=0))
+
+    def test_an_oversized_result(self):
+        self.oversized()
+        found = self.previewed()
+        self.assertEqual(found["text"].encode(), self.context().encode())
+        self.assertEqual((found["entries"], found["skipped"]), (13, 2))
+
+    def test_a_folder_that_gives_nothing_says_why_and_names_no_note(self):
+        self.ordinary()
+        brain.remember("Client terms", "client", tags=["in-project:acme"])
+        other, empty = self.home / "elsewhere" / "acme", self.home / "empty"
+        for folder in (other, empty):
+            (folder / ".git").mkdir(parents=True)
+        self.assertEqual(self.previewed(folder=empty)["why"], hook.NOTHING)
+        self.assertEqual(self.previewed(folder=self.home / "gone")["why"], hook.NO_FOLDER)
+        self.assertEqual(self.previewed(folder="acme")["why"], hook.NO_FOLDER)
+        self.context()
+        self.assertIn("belongs to another folder", self.previewed(folder=other)["why"])
+        self.assertEqual(self.context(cwd=str(other)), "")
+        for exclude in (["acme"], [str(self.project)], [str(self.home / "work")]):
+            self.config(json.dumps(dict(exclude=exclude)))
+            found = self.previewed()
+            self.assertEqual(found, dict(text="", why=hook.LEFT_OUT, entries=0, skipped=0))
+            self.assertEqual(self.context(), "")
+        self.config(json.dumps(dict(exclude=["client"])))
+        found = self.previewed()
+        self.assertEqual((found["text"], found["entries"]), (self.context(), 5))
+        self.assertNotIn("lient", str(found))
+        self.config('{"exclude": "acme"}')
+        self.assertIn("hooks.json is not valid", self.previewed()["why"])
+        self.assertEqual(self.context(), "")
+
+    def test_another_name_of_the_project_that_is_left_out(self):
+        self.ordinary()
+        organize.set_project("acme", aliases=["client"], apply=True)
+        self.config(json.dumps(dict(exclude=["client"])))
+        self.assertEqual(self.previewed()["why"], hook.LEFT_OUT)
+        self.assertEqual(self.context(), "")
+
+    def test_the_page_says_whether_the_hook_is_on(self):
+        import dashboard
+
+        self.ordinary()
+        asked = lambda client: dashboard.recall_preview(dict(client=client, folder=" ~/work/acme "))
+        for client in hook.CLIENTS:
+            file = hook.capture_file(client)
+            self.assertEqual((asked(client)["on"], asked(client)["text"]), ("off", self.context(client)))
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text('const EVENTS = ["start"]' if client == "opencode" else json.dumps(dict(command=f"hook.py --client {client} --event start")))
+            self.assertEqual((asked(client)["on"], hook.capture_on(client)), ("on", False))
+            file.write_text("const EVENTS = []" if client == "opencode" else "{")
+            self.assertEqual(asked(client)["on"], "off" if client == "opencode" else "unknown")
+        with self.assertRaises(ValueError):
+            asked("vim")
+
+    def test_a_lost_connection_is_no_reason_of_the_folder(self):
+        self.ordinary()
+        with patch.object(store, "load", side_effect=store.Offline("No answer.")), self.assertRaises(store.Offline):
+            hook.preview("claude", str(self.project))
