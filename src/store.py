@@ -680,6 +680,8 @@ def said_no_secret(row, previous):
 # OTHERS is text that other people wrote, or that a file or a service brings.
 USER, CLIENT, OTHERS = "user", "client", "others"
 WRITER = contextvars.ContextVar("writer", default=USER)
+# (ID, name) of the session while a program on another computer runs a tool.
+REMOTE = contextvars.ContextVar("remote", default=None)
 # For owns, when a change brings back an earlier state with all its tags.
 ANY = ("",)
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
@@ -699,6 +701,10 @@ def broken_lines(row):
             and any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)}
 
 
+# The tags of the note that describes a project, see brain.about_projects.
+DESCRIBES = re.compile("project-(profile$|archived$|alias:)")
+
+
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
     """Return a note as it may be saved, or refuse it. before: the stored note, if there is one.
 
@@ -710,6 +716,14 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     Any other one a caller can neither add nor remove.
     """
     writer = writer or WRITER.get()
+    # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
+    if REMOTE.get() and any("standing" in r.get("tags", ()) for r in (row, before or {})):
+        raise ValueError("A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.")
+    # An alias or the archive can take the instructions of a project out of recall, and default reaches every project.
+    if REMOTE.get() and any(DESCRIBES.match(t) for r in (row, before or {}) for t in r.get("tags", ())) and {"default", *(
+            r["project"] for r in snapshot.entries.values() if "standing" in r.get("tags", ()) and not r.get("deleted_at"))} & {r["project"] for r in (row, before or row)}:
+        raise ValueError("A program on another computer cannot change what describes the project default, or a project with standing "
+                         "instructions. Do it on the computer of the owner.")
     strict = checked or writer == CLIENT
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.

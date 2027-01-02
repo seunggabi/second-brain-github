@@ -75,18 +75,39 @@ async function clip(apply) {
 
 /* A page could open or move this window right below a double click, so a click counts only when the window had the focus for a second. */
 const place = () => [screenX, screenY, innerWidth, innerHeight].join()
-let stood = place()
+let stood = place(), early = false, ended = 0, told = false
+function missed() {
+  told = true
+  say('The window just changed, so this press did not count. Wait a second without pressing, then press Save this note.')
+}
 function arm() {
   clearTimeout(armed)
   stood = place()
   $('save').disabled = true
   // In a smaller window the button can be all that is seen of what it saves.
-  if (shown && !busy && !saved && document.hasFocus() && innerWidth >= 300 && innerHeight >= 300) armed = setTimeout(() => { $('save').disabled = false }, 1000)
+  if (shown && !busy && !saved && document.hasFocus() && innerWidth >= 300 && innerHeight >= 300) armed = setTimeout(() => {
+    $('save').disabled = false
+    if (told) say('You can press Save this note now.')
+    told = false
+  }, 1000)
 }
 addEventListener('focus', arm)
 addEventListener('blur', arm)
-// Quick clicks or keys that began before the button worked do not count.
-for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => { if ($('save').disabled) arm() }, true)
+// Quick clicks or keys that began before the button worked do not count, and each starts the second again.
+for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, event => {
+  clearTimeout(ended)
+  early = $('save').disabled
+  if (!early) return
+  // A button that is switched off loses the focus, so a key for it arrives at the body.
+  const meant = event.target === $('save') || event.target === document.body && ['Enter', ' '].includes(event.key)
+  if (meant && shown && !busy && !saved) missed()
+  arm()
+}, true)
+// The click of a press comes right after its end. A later one without a press is from a screen reader and counts.
+for (const kind of ['pointerup', 'pointercancel', 'keyup']) addEventListener(kind, () => {
+  clearTimeout(ended)
+  ended = setTimeout(() => { early = false }, 300)
+}, true)
 setInterval(() => { if (stood !== place()) arm() }, 100)
 
 async function preview() {
@@ -107,7 +128,11 @@ async function preview() {
 
 $('save').onclick = async () => {
   if (busy || saved) return
-  if (stood !== place() || !document.hasFocus()) return arm()
+  if (early || stood !== place() || !document.hasFocus()) {
+    early = false
+    missed()
+    return arm()
+  }
   busy = true
   arm()
   try {

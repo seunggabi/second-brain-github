@@ -108,7 +108,9 @@ class Operation:
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
             raise ValueError("An operation ID must have 1 to 200 characters.")
-        self.key = hashlib.sha256(key.encode()).hexdigest()
+        # Two sessions that choose the same ID must not get each other's answers.
+        session = f"{store.REMOTE.get()[0]} " if store.REMOTE.get() else ""
+        self.key = hashlib.sha256((session + key).encode()).hexdigest()
         self.request = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
 
     @functools.cached_property
