@@ -9,6 +9,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,7 +42,16 @@ def tearDownModule():
 
 
 class Session(socketserver.StreamRequestHandler):
+    def drip(self, start=b""):
+        """Send a byte now and then, each one well before the client stops waiting."""
+        self.request.sendall(start)
+        while not self.server.stop.wait(0.05):
+            self.request.sendall(b"x")
+
     def setup(self):
+        if self.server.odd.get("TLS") == "drip":
+            # The start of a long record of the handshake.
+            self.drip(b"\x16\x03\x03\x3f\x00")
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(CERTIFICATE)
         self.request = context.wrap_socket(self.request, server_side=True)
@@ -49,6 +59,8 @@ class Session(socketserver.StreamRequestHandler):
 
     def handle(self):
         server = self.server
+        if server.odd.get("GREETING") == "drip":
+            self.drip(b"* OK ")
         self.wfile.write(b"* OK ready\r\n")
         for line in self.rfile:
             tag, words = line.decode().rstrip("\r\n").split(" ", 1)
@@ -65,6 +77,10 @@ class Session(socketserver.StreamRequestHandler):
                 return
             if reply == "close":
                 return
+            if reply == "drip":
+                self.drip(b"* 1 FETCH (BODY[] {5000}\r\n" if name == "BODY" else b"* ")
+            while reply == "endless" and not server.stop.is_set():
+                self.wfile.write(b"* 1 EXISTS\r\n" * 1_000)
             signed = name != "LOGIN" or words.endswith(mailbox.quoted(PASSWORD, "password"))
             # A server can repeat what it was sent.
             self.wfile.write(reply + tag.encode() + (b" OK done\r\n" if signed else b" NO " + words.encode() + b"\r\n"))
@@ -150,8 +166,32 @@ class FetchTest(MailboxCase):
             for step in ("LOGIN", "SEARCH", "BODY"):
                 with self.subTest(step):
                     self.refused("did not answer in time", self.server({1: message("<1@x>")}, **{step: "wait"}))
-        with patch.object(mailbox, "TIME_LIMIT", -1):
-            self.refused("took too long", self.server({}))
+
+    def test_a_server_that_sends_a_byte_now_and_then(self):
+        for step in ("TLS", "GREETING", "LOGIN", "SEARCH", "BODY"):
+            with self.subTest(step), patch.object(mailbox, "TIME_LIMIT", 0.5):
+                start = time.monotonic()
+                self.refused("took too long", self.server({1: message("<1@x>")}, **{step: "drip"}))
+                self.assertLess(time.monotonic() - start, 5)
+        self.assertFalse([t for t in threading.enumerate() if isinstance(t, threading.Timer)])
+
+    def test_one_answer_has_a_limit(self):
+        one = {1: message("<1@x>")}
+        literal = b"* 1 FETCH (UID 1 BODY[] {1500}\r\n" + b"x" * 1_500 + b")\r\n"
+        with patch.multiple(mailbox, SIZE_LIMIT=2_000, ALLOWANCE=3_000, TIME_LIMIT=10):
+            self.refused("too much in one answer", self.server(one, BODY=literal * 4))
+            self.assertEqual(list(self.copies.iterdir()), [])
+            for step in ("LOGIN", "SEARCH", "BODY"):
+                with self.subTest(step):
+                    self.refused("too much in one answer", self.server(one, **{step: "endless"}))
+            # Each answer counts for itself.
+            self.assertEqual(self.fetch(self.server({n: message(f"<{n}@x>", "long " * 200) for n in range(1, 9)}))["fetched"], 8)
+
+    def test_the_whole_run_has_a_limit(self):
+        with patch.multiple(mailbox, SIZE_LIMIT=2_000, TOTAL_LIMIT=6_000):
+            counts = self.fetch(self.server({n: message(f"<{n}@x>", "long " * 200) for n in range(1, 9)}))
+        self.assertEqual((counts["fetched"] + counts["over_the_limit"], 0 < counts["fetched"] < 8), (8, True), counts)
+        self.assertLessEqual(sum(p.stat().st_size for p in self.copies.iterdir()), 6_000)
 
     def test_a_connection_that_breaks_off(self):
         for step in ("LOGIN", "EXAMINE", "SEARCH", "BODY"):
@@ -166,14 +206,15 @@ class FetchTest(MailboxCase):
             self.assertEqual((counts["fetched"], counts["too_large"]), (1, 1))
             self.assertNotIn("UID FETCH 1 (BODY.PEEK[])", server.lines)
             # The server says it is small, and then sends more.
-            self.refused("more than it had announced", self.server({1: message("<1@x>", "long " * 1_000)}, SIZE=b"* 1 FETCH (RFC822.SIZE 5)\r\n"))
+            self.assertEqual(self.fetch(self.server({1: message("<1@x>", "long " * 1_000)}, SIZE=b"* 1 FETCH (RFC822.SIZE 5)\r\n"))["too_large"], 1)
+            self.assertEqual(list(self.copies.iterdir()), [])
 
     def test_malformed_answers(self):
         one = {1: message("<1@x>")}
         for step, reply, words in (
                 ("SEARCH", b"* SEARCH ../../SECRET 1\r\n", "cannot be read"), ("SEARCH", b"SECRET nonsense\r\n", "broke off"),
                 ("CAPABILITY", b"* CAPABILITY SECRET\r\n", "No secure connection"), ("SEARCH", b"x" * 1_100_000 + b"\r\n", "cannot be read"),
-                ("BODY", b"* 1 FETCH (BODY[] {99999999999}\r\n", "more than it had announced")):
+                ("BODY", b"* 1 FETCH (BODY[] {99999999999}\r\n", "too much in one answer")):
             with self.subTest(step, reply=reply[:30]):
                 self.refused(words, self.server(one, **{step: reply}))
                 self.assertEqual(list(self.copies.iterdir()), [])

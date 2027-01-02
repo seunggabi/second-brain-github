@@ -3,8 +3,9 @@ import base64
 import contextlib
 import imaplib
 import re
+import socket
 import ssl
-import time
+import threading
 import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
@@ -12,27 +13,72 @@ from pathlib import Path
 import brain
 import mail
 
-# For one answer of the server, for everything, and for one message. Attachments are not saved, but they count here.
-WAIT, TIME_LIMIT, SIZE_LIMIT = 30, 600, 10_000_000
+# Seconds for one sign of life and for everything.
+WAIT, TIME_LIMIT = 30, 600
+# Bytes of one message, of an answer around it, and of everything. Attachments are not saved, but they count here.
+SIZE_LIMIT, ALLOWANCE, TOTAL_LIMIT = 10_000_000, 100_000, 200_000_000
+LATE = "Reading the mailbox took too long. Choose fewer days or a lower --limit."
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
 class Connection(imaplib.IMAP4_SSL):
-    """A server can announce any size and can go on for ever."""
+    """A server can announce any size, go on for ever, or send a byte now and then so that no single wait ends."""
 
     def __init__(self, *args, **options):
-        self.end = time.monotonic() + TIME_LIMIT
-        super().__init__(*args, **options)
+        self.used = self.total = 0
+        self.late, self.wire = False, None
+        self.timer = threading.Timer(TIME_LIMIT, self.stop)
+        self.timer.daemon = True
+        self.timer.start()
+        try:
+            super().__init__(*args, **options)
+        except BaseException:
+            self.timer.cancel()
+            if self.wire:
+                self.wire.close()
+            if self.late:
+                raise mail.Refused(LATE) from None
+            raise
+
+    def _create_socket(self, timeout):
+        plain = imaplib.IMAP4._create_socket(self, timeout)
+        # The handshake comes after, so that stop can end it too.
+        self.wire = self.ssl_context.wrap_socket(plain, server_hostname=self.host, do_handshake_on_connect=False)
+        if self.late:
+            raise mail.Refused(LATE)
+        self.wire.do_handshake()
+        return self.wire
+
+    def stop(self):
+        self.late = True
+        if self.wire:
+            with contextlib.suppress(OSError):
+                # Not the method of the TLS socket, which would go on without TLS.
+                socket.socket.shutdown(self.wire, socket.SHUT_RDWR)
+
+    def shutdown(self):
+        self.timer.cancel()
+        super().shutdown()
+
+    def send(self, data):
+        # Each command is sent at once, and its answer is counted from here.
+        self.used = 0
+        super().send(data)
+
+    def count(self, size):
+        self.used += size
+        self.total += size
+        if self.used > SIZE_LIMIT + ALLOWANCE:
+            raise mail.Refused("The mail server sent too much in one answer. Nothing was saved.")
 
     def read(self, size):
-        if size > SIZE_LIMIT:
-            raise mail.Refused("The mail server sent more than it had announced. Nothing was saved.")
+        self.count(size)
         return super().read(size)
 
     def readline(self):
-        if time.monotonic() > self.end:
-            raise mail.Refused("Reading the mailbox took too long. Choose fewer days or a lower --limit.")
-        return super().readline()
+        line = super().readline()
+        self.count(len(line))
+        return line
 
 
 def quoted(value, what, encode=str):
@@ -76,7 +122,11 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
             raise mail.Refused("The mail server did not open this mailbox. Check its name.")
         found = sorted({int(n) for n in b" ".join(answer(client.uid("SEARCH", *window))).split()}, reverse=True)
         counts = dict(found=len(found), fetched=0, too_large=0, unreadable=0, over_the_limit=max(0, len(found) - limit))
-        for uid in found[:limit]:
+        for done, uid in enumerate(found[:limit]):
+            # The next one could be as large as allowed.
+            if client.total > TOTAL_LIMIT - SIZE_LIMIT:
+                counts["over_the_limit"] = len(found) - done
+                break
             counts[copy(client, uid, folder)] += 1
         # Everything is here by now.
         with contextlib.suppress(Exception):
@@ -84,6 +134,8 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
         return counts
     except Exception as error:
         # The text of the server and of the library can repeat what was typed.
+        if client and client.late:
+            raise mail.Refused(LATE) from None
         raise mail.Refused(str(error) if isinstance(error, mail.Refused) else why(error, step)) from None
     finally:
         if client:
@@ -109,6 +161,8 @@ def copy(client, uid, folder):
     texts = [row[1] for row in answer(client.uid("FETCH", str(uid), "(BODY.PEEK[])")) if isinstance(row, tuple)]
     if len(texts) != 1:
         return "unreadable"
+    if len(texts[0]) > SIZE_LIMIT:
+        return "too_large"
     Path(folder, f"{uid}.eml").write_bytes(texts[0])
     return "fetched"
 

@@ -718,7 +718,7 @@ It asks for the password, shows the notes and saves them only when you answer `y
 - **The mailbox stays as it is.** It is opened for reading only, and the messages stay unread. The connection is encrypted, and a certificate that does not fit the server stops it before the password is sent.
 - `--mailbox` is the folder, `INBOX` if not given. Gmail shows each label as a folder. Use the name that the server uses, with its parents, such as `Travel/Busan`. Spam and Trash are read only if you name them here.
 - `--limit` is the highest number of messages to read, the newest first, 200 if not given and at most that. `--from` and `--subject` choose among these. `over_the_limit` counts the rest, so choose fewer days if it is not 0.
-- A message over 10 MB is left out and counted under `too_large`. Attachments count for that, although they are not saved.
+- A message over 10 MB is left out and counted under `too_large`. Attachments count for that, although they are not saved. The command stops reading after about 200 MB and counts the rest under `over_the_limit`. It gives up after 10 minutes.
 - The messages are in a private temporary folder while the command runs.
 - Run it again to add new messages. They are known by their Message-ID, also after an import from a file and when the server numbers its messages again.
 
