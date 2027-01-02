@@ -19,7 +19,7 @@ import dashboard
 import digest
 import jobs
 import mail
-import mailbox
+import imap_mail
 import store
 from tests.test_mail import MailCase, message
 
@@ -81,7 +81,7 @@ class Session(socketserver.StreamRequestHandler):
                 self.drip(b"* 1 FETCH (BODY[] {5000}\r\n" if name == "BODY" else b"* ")
             while reply == "endless" and not server.stop.is_set():
                 self.wfile.write(b"* 1 EXISTS\r\n" * 1_000)
-            signed = name != "LOGIN" or words.endswith(mailbox.quoted(PASSWORD, "password"))
+            signed = name != "LOGIN" or words.endswith(imap_mail.quoted(PASSWORD, "password"))
             # A server can repeat what it was sent.
             self.wfile.write(reply + tag.encode() + (b" OK done\r\n" if signed else b" NO " + words.encode() + b"\r\n"))
 
@@ -116,7 +116,7 @@ class MailboxCase(MailCase):
         self.addCleanup(folder.cleanup)
         self.copies = Path(folder.name)
         given = {**dict(since="2026-03-01", until="2026-03-03", limit=20), **options}
-        return mailbox.fetch("localhost", "me@example.org", password, name, folder=folder.name, port=server.server_address[1],
+        return imap_mail.fetch("localhost", "me@example.org", password, name, folder=folder.name, port=server.server_address[1],
                              context=ssl.create_default_context(cafile=CERTIFICATE) if trusted else None, **given)
 
     def refused(self, words, server, **options):
@@ -162,14 +162,14 @@ class FetchTest(MailboxCase):
         self.assertEqual(server.lines, [])
 
     def test_slow_server(self):
-        with patch.object(mailbox, "WAIT", 0.3):
+        with patch.object(imap_mail, "WAIT", 0.3):
             for step in ("LOGIN", "SEARCH", "BODY"):
                 with self.subTest(step):
                     self.refused("did not answer in time", self.server({1: message("<1@x>")}, **{step: "wait"}))
 
     def test_a_server_that_sends_a_byte_now_and_then(self):
         for step in ("TLS", "GREETING", "LOGIN", "SEARCH", "BODY"):
-            with self.subTest(step), patch.object(mailbox, "TIME_LIMIT", 0.5):
+            with self.subTest(step), patch.object(imap_mail, "TIME_LIMIT", 0.5):
                 start = time.monotonic()
                 self.refused("took too long", self.server({1: message("<1@x>")}, **{step: "drip"}))
                 self.assertLess(time.monotonic() - start, 5)
@@ -178,7 +178,7 @@ class FetchTest(MailboxCase):
     def test_one_answer_has_a_limit(self):
         one = {1: message("<1@x>")}
         literal = b"* 1 FETCH (UID 1 BODY[] {1500}\r\n" + b"x" * 1_500 + b")\r\n"
-        with patch.multiple(mailbox, SIZE_LIMIT=2_000, ALLOWANCE=3_000, TIME_LIMIT=10):
+        with patch.multiple(imap_mail, SIZE_LIMIT=2_000, ALLOWANCE=3_000, TIME_LIMIT=10):
             self.refused("too much in one answer", self.server(one, BODY=literal * 4))
             self.assertEqual(list(self.copies.iterdir()), [])
             for step in ("LOGIN", "SEARCH", "BODY"):
@@ -188,7 +188,7 @@ class FetchTest(MailboxCase):
             self.assertEqual(self.fetch(self.server({n: message(f"<{n}@x>", "long " * 200) for n in range(1, 9)}))["fetched"], 8)
 
     def test_the_whole_run_has_a_limit(self):
-        with patch.multiple(mailbox, SIZE_LIMIT=2_000, TOTAL_LIMIT=6_000):
+        with patch.multiple(imap_mail, SIZE_LIMIT=2_000, TOTAL_LIMIT=6_000):
             counts = self.fetch(self.server({n: message(f"<{n}@x>", "long " * 200) for n in range(1, 9)}))
         self.assertEqual((counts["fetched"] + counts["over_the_limit"], 0 < counts["fetched"] < 8), (8, True), counts)
         self.assertLessEqual(sum(p.stat().st_size for p in self.copies.iterdir()), 6_000)
@@ -200,7 +200,7 @@ class FetchTest(MailboxCase):
         self.assertEqual(self.fetch(self.server({1: message("<1@x>")}, LOGOUT="close"))["fetched"], 1)
 
     def test_huge_message(self):
-        with patch.object(mailbox, "SIZE_LIMIT", 2_000):
+        with patch.object(imap_mail, "SIZE_LIMIT", 2_000):
             server = self.server({1: message("<1@x>", "long " * 1_000), 2: message("<2@x>")})
             counts = self.fetch(server)
             self.assertEqual((counts["fetched"], counts["too_large"]), (1, 1))
@@ -266,7 +266,7 @@ class CommandTest(MailboxCase):
         self.addCleanup(place.cleanup)
         with patch("sys.stdin", stdin()), contextlib.redirect_stdout(stdout()) as out, contextlib.redirect_stderr(io.StringIO()) as problems, \
                 patch("getpass.getpass", return_value=password) as self.asked, patch("builtins.input", side_effect=answers) as self.question, \
-                patch("mailbox.ssl.create_default_context", return_value=trusted), patch("tempfile.tempdir", place.name):
+                patch("imap_mail.ssl.create_default_context", return_value=trusted), patch("tempfile.tempdir", place.name):
             code = cli.main(["mailbox", "localhost", "me@example.org", "--port", str(server.server_address[1]), "--since", "2026-03-01", *options])
         self.assertEqual(list(Path(place.name).rglob("*.eml")), [])
         shown = out.getvalue() + problems.getvalue()
@@ -321,10 +321,10 @@ class CommandTest(MailboxCase):
 
     def test_only_a_person_can_start_it(self):
         source = Path(cli.__file__).parent
-        self.assertEqual([p.name for p in source.glob("*.py") if re.search(r"^\s*(?:import|from) .*\bmailbox\b", p.read_text("utf-8"), re.MULTILINE)], ["cli.py"])
+        self.assertEqual([p.name for p in source.glob("*.py") if re.search(r"^\s*(?:import|from) .*\bimap_mail\b", p.read_text("utf-8"), re.MULTILINE)], ["cli.py"])
         names = {t.name for t in asyncio.run(brain.server.list_tools())} | set(dashboard.ACTIONS)
-        self.assertFalse([n for n in names if "mailbox" in n])
-        self.assertNotIn("mailbox", Path(jobs.__file__).read_text("utf-8"))
+        self.assertFalse([n for n in names if "mailbox" in n or "imap" in n])
+        self.assertNotRegex(Path(jobs.__file__).read_text("utf-8"), "mailbox|imap_mail")
         # A password in a command line can be read by every program of the computer.
         with contextlib.redirect_stderr(io.StringIO()):
             for option in ("--password=x", "--apply"):

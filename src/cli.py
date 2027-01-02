@@ -26,9 +26,9 @@ import compare
 import completions
 import feedback
 import github_capture
+import imap_mail
 import links
 import mail
-import mailbox
 import notion
 import obsidian
 import phone
@@ -487,7 +487,7 @@ def read_mailbox(host, user, folder_name, port, **choice):
     since, until, limit = choice["since"], choice["until"], choice["limit"]
     mail.chooser(choice["senders"], choice["subjects"], None, since, until)
     with tempfile.TemporaryDirectory() as folder:
-        counts = mailbox.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
+        counts = imap_mail.fetch(host, user, getpass.getpass("App password (not shown, not kept): "), folder_name, since, until, limit, folder, port)
         if not counts["fetched"]:
             return dict(server=counts, status="There is no message to show.")
         preview = mail.save_mail([folder], **choice)

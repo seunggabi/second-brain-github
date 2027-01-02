@@ -464,7 +464,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph` | implemented | `brain.link`, `brain.neighbors`, `dashboard.graph`. `links.automatic` links sure pairs when the dashboard starts, off until you turn it on |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
 | `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
-| `integrations` | partial | `obsidian.py`, `notion.py`, `calendar_import.py` and `mail.py` import files, and `mailbox.py` reads an IMAP mailbox when the user runs it. No lasting connection to a provider |
+| `integrations` | partial | `obsidian.py`, `notion.py`, `calendar_import.py` and `mail.py` import files, and `imap_mail.py` reads an IMAP mailbox when the user runs it. No lasting connection to a provider |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
 | `memory` | implemented | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
