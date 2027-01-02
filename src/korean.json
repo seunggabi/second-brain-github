@@ -1671,6 +1671,7 @@
   "GitHub does not name all the files that changed since then.": "그 뒤로 바뀐 파일을 GitHub가 모두 알려 주지 않습니다.",
   "This project has no such note.": "이 프로젝트에는 그런 메모가 없습니다.",
   "Name the repository with --repo OWNER/NAME and at least two pull requests with --pull.": "--repo OWNER/NAME으로 저장소를, --pull로 풀 리퀘스트를 두 개 이상 지정해 주세요.",
+  "Only the first 100 threads were read.": "처음 100개의 스레드만 읽었습니다.",
   "Name the project.": "프로젝트 이름을 적어 주세요."
  }
 }
