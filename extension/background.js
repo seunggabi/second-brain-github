@@ -15,8 +15,11 @@ async function send(tab) {
       if (n === 100) throw new Error(problem)
       await new Promise(done => setTimeout(done, 100))
     }
+    // The tab can move on at any moment, so the text goes to the one document whose address was read here.
+    const [{result: found, documentId}] = await chrome.scripting.executeScript({target: {tabId: shown}, func: () => location.href})
+    if (found !== address) throw new Error(problem)
     // take() of clip.html. Only a script inside that page can call it, so no other site has this way.
-    const [{result: taken}] = await chrome.scripting.executeScript({target: {tabId: shown}, world: 'MAIN', args: [page],
+    const [{result: taken}] = await chrome.scripting.executeScript({target: {tabId: shown, documentIds: [documentId]}, world: 'MAIN', args: [page],
       func: page => { take(page, new URL(page.url).origin); return true }})
     if (!taken) throw new Error(problem)
   } catch {

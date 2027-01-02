@@ -5638,6 +5638,23 @@ def extension_steps(context, here, link, port, other):
         "chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => { chrome.contextMenus.onClicked.dispatch({menuItemId: 'save'}, t) })"))
     expect(small.locator(text)).to_contain_text("two coats.\n\nSource: https://cut.example.org/menu", use_inner_text=True)
     small.close()
+    # The small page moves to another port right before the text is handed over.
+    context.route("http://127.0.0.1:45679/", lambda route: route.fulfill(content_type="text/html", body="<script>function take(page) { window.got = page }</script>"))
+    worker.evaluate("""() => { const run = self.run = chrome.scripting.executeScript
+        chrome.scripting.executeScript = async what => {
+          if (what.args) {
+            await chrome.tabs.update(what.target.tabId, {url: 'http://127.0.0.1:45679/'})
+            for (let t; t?.status !== 'complete' || !t.url.includes(':45679/');) t = await chrome.tabs.get(what.target.tabId)
+          }
+          return run(what)
+        } }""")
+    small = opened()
+    small.wait_for_url("http://127.0.0.1:45679/")
+    failed("The dashboard was not found at ")
+    assert worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => chrome.action.getBadgeText({tabId: t.id}))") == "!"
+    assert small.evaluate("typeof take === 'function' && window.got === undefined")
+    worker.evaluate("() => { chrome.scripting.executeScript = run }")
+    small.close()
     # A page of the browser itself cannot be read.
     site.goto("chrome://version/")
     press()
@@ -5674,7 +5691,7 @@ def extension_steps(context, here, link, port, other):
         expect(small.locator(status)).to_have_text(answer)
     [row] = [r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]
     assert store.from_others(row), row
-    assert not [url for url in asked if not re.match(rf"{here}/|https://\w+\.example\.org/|chrome", url)], asked
+    assert not [url for url in asked if not re.match(rf"{here}/|http://127\.0\.0\.1:45679/|https://\w+\.example\.org/|chrome", url)], asked
 
 
 def korean(page):
