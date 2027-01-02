@@ -575,6 +575,20 @@ class AddressTest(CalendarImportTest):
             self.refused("no valid certificate")
         self.assertEqual(self.service.got, [])
 
+    def test_an_answer_that_is_whole_only_after_the_time_is_thrown_away(self):
+        whole = ics(self.soon()).encode()
+
+        def late(handler):
+            handler.wfile.write(b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(whole) + 60) + whole)
+            for _ in range(30):
+                self.service.stop.wait(0.02)
+                handler.wfile.write(b"\r\n")
+        self.service.answers[PATH] = late
+        # Without the cut, only the clock can tell that the answer was late.
+        with patch.object(calendar_import, "DOWNLOAD_LIMIT", 0.4), patch.object(calendar_import.outside, "timed", lambda connection, seconds: contextlib.closing(connection)):
+            self.refused("could not be read completely in time")
+        self.assertEqual(self.notes(), {})
+
     def test_slow_and_endless_answers_end(self):
         def dripping(start, piece):
             def answer(handler):
