@@ -972,14 +972,14 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
   if (pressed) pressed.disabled = true
   try {
     const note = await write('undo', {id, revision, expected})
-    const here = unchanged && unchanged()
-    if (here && note.deleted_at) close()
+    const leave = note.deleted_at && unchanged && unchanged()
+    if (leave) close()
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
-    if (here && !note.deleted_at) await view(id)
+    if (!leave && onScreen(id)) await view(id)
   } catch (error) {
     if (pressed) pressed.disabled = false
     say(failed('changed', error), !refusal(error) && (() => undo({id, revision:expected}, pressed, revision)))
-    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
+    if ((refusal(error) || lost(error)) && onScreen(id)) await view(id)
   }
   await load()
   refocus()
@@ -3733,6 +3733,8 @@ function discard() {
   return true
 }
 
+/* Enough to read a note again, because that keeps what is typed. Only what closes the window needs watchSheet. */
+const onScreen = id => $('detail').open && open?.note.id === id
 /* Call now, ask later: is the same note still on screen, with nothing typed since? */
 function watchSheet() {
   const here = $('sheet').firstElementChild
@@ -4443,7 +4445,7 @@ async function remove(event) {
     pressed.disabled = false
     say(failed('changed', error))
     if (!lost(error)) return
-    if (unchanged()) await view(note.id)
+    if (onScreen(note.id)) await view(note.id)
     load()
   }
 }

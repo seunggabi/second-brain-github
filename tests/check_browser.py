@@ -5320,6 +5320,44 @@ def typed_in_editor(page):
     assert note_with("Morning long walks")["text"].endswith("And more")
 
 
+def typed_while_undoing(page):
+    """An Undo that ends while someone types an update shows the text that is on GitHub, and the update stays."""
+    toast, text, field = page.locator("#toast"), page.locator("#sheet .text"), page.locator(UPDATE)
+    state = lambda: field.evaluate("n => [n === document.activeElement, n.selectionStart, n.value]")
+    open_note(page, "Morning walks")
+    before = text.inner_text()
+    page.fill(UPDATE, "Also at night.")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "undo")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.focus()
+    page.keyboard.type("typed meanwhile")
+    page.keyboard.press("ArrowLeft")
+    arrive()
+    expect(toast).to_contain_text("The earlier version is back")
+    expect(text).to_have_text(before)
+    assert state() == [True, 14, "typed meanwhile"], state()
+    page.unroute("**/api")
+    # An Undo that is refused shows the newer text too.
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    answered(page)
+    held, arrive = hold_back(page, "undo")
+    brain.append(note_with("Morning walks")["id"], "Theirs.")
+    toast.get_by_role("button", name="Undo").click()
+    happens(page, lambda: held)
+    field.focus()
+    page.keyboard.type("and more")
+    arrive()
+    expect(toast).to_contain_text("changed elsewhere")
+    expect(text).to_contain_text("Theirs.")
+    assert state() == [True, 8, "and more"], state()
+    page.unroute("**/api")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -8236,7 +8274,7 @@ CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
