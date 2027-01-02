@@ -127,7 +127,7 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | REST and remote MCP | partial | `http_api.py`, with [sign-in](remote.md) behind an HTTPS proxy of the owner. Missing: a hosted gateway, a trial at a real public address |
 | Teams | missing | - |
 | Sharing | missing | - |
-| Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
+| Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `mailbox` reads chosen days of an IMAP mailbox, tested only with a local server. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
 | Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html`, `webpage.py` and the folder `extension` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: an extension in a store or for Firefox and Safari, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
@@ -464,7 +464,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph` | implemented | `brain.link`, `brain.neighbors`, `dashboard.graph`. `links.automatic` links sure pairs when the dashboard starts, off until you turn it on |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
 | `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
-| `integrations` | partial | `obsidian.py`, `notion.py`, `calendar_import.py` and `mail.py` import files. No connection to a provider |
+| `integrations` | partial | `obsidian.py`, `notion.py`, `calendar_import.py` and `mail.py` import files, and `imap_mail.py` reads an IMAP mailbox when the user runs it. No lasting connection to a provider |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
 | `memory` | implemented | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
