@@ -500,6 +500,12 @@ def as_seen(action):
     return run
 
 
+def confirmed_delete(data, delete):
+    """Return a preview instead, with applied false, while other notes depend on this one and the user has not agreed."""
+    preview, done = organize.deleting([data["id"]], data.get("agreed"), lambda: delete(data["id"]))
+    return preview or done
+
+
 # {key: (the request, the text that was refused), both as a hash}. In memory only, and each key works once.
 OFFERS, OFFERS_KEPT = {}, 50
 
@@ -865,8 +871,8 @@ ACTIONS = dict(
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=by_hand(annotate),
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
-    delete=lambda d: brain.delete_memory(d["id"]),
-    forget=as_seen(lambda d: brain.forget(d["id"])),
+    delete=lambda d: confirmed_delete(d, brain.delete_memory),
+    forget=as_seen(lambda d: confirmed_delete(d, brain.forget)),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),

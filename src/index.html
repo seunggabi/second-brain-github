@@ -842,6 +842,20 @@ const write = (action, fields) => queued(async () => {
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
+/* What depends on the notes that are about to go to the trash, by what happens to it. */
+const dependents = found => [['Memories whose summary stops being valid', found.digests], ['Tasks that lose a task they wait for', found.tasks], ['Memories whose link breaks', found.links]]
+  .filter(([, list]) => list.length).map(([head, list]) => [`${head}: ${list.length}`,
+    ...list.slice(0, 10).map(n => `• ${n.title} (${n.project})` + (n.from_others ? ', written by someone else' : '')),
+    ...list.length > 10 ? [`and ${list.length - 10} more`] : []].join('\n')).join('\n\n')
+/* The server deletes nothing while something depends on the note and the reader has not agreed to that list. Null when the reader says no. */
+async function binNote(fields, action = 'forget') {
+  let made = await write(action, fields)
+  while (made.applied === false) {
+    if (!confirm(`Move this memory to the trash? Other memories depend on it. Undo brings it and its links back.\n\n${dependents(made)}`)) return null
+    made = await write(action, {...fields, agreed:made.seen})
+  }
+  return made
+}
 /* The answer that a refused text holds no secret: the key from the server, and the save that it is for. */
 let pass = null
 /* Show what was taken for a random token and let the reader say that it is none. The server gives this for nothing else, and checks it again. */
@@ -2173,7 +2187,7 @@ async function projectSummary(name, box) {
     event.target.disabled = true
     try {
       const made = await write('write_digest', {project:name})
-      say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => write('forget', {id:made.id}).then(load))
+      say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => binNote({id:made.id}).then(load))
       await load()
       await projectSummary(name, box)
       ;(box.querySelector('#project-digest') || box.querySelector('h3')).focus()
@@ -2182,7 +2196,9 @@ async function projectSummary(name, box) {
   const decided = (how, fields, message) => async event => {
     event.target.disabled = true
     try {
-      const saved = await write(how, {id:digest?.id, ...fields})
+      const asked = {id:digest?.id, ...fields}
+      const saved = how === 'forget' ? await binNote(asked) : await write(how, asked)
+      if (saved === null) return event.target.disabled = false
       say(message, () => undo(saved))
       await load()
       await projectSummary(name, box)
@@ -2203,9 +2219,10 @@ async function projectSummary(name, box) {
       let plan = await request('empty_project', {project:name}), done, again = ''
       const agreed = () => confirm(again + `Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
         + (plan.standing ? ` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.` : '')
-        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))
+        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.')
+        + (plan.dependents.count ? `\n\nOther memories depend on these.\n\n${dependents(plan.dependents)}` : ''))
       do {
-        if (done) { plan = done; again = 'Nothing was moved, because the project has other notes now. ' }
+        if (done) { plan = done; again = 'Nothing was moved, because the project or what depends on it changed. ' }
         if (!plan.count) return say('This project has no notes to move.')
         if (!agreed()) return done && say('')
         say('Saving…')
@@ -2390,7 +2407,7 @@ async function week() {
     }) : [],
     ...part('Patterns', patterns, 'No three notes belong together.', p => el('article', {},
       el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
-      el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
+      el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => binNote({id:saved.id}))), dismiss(p)))),
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
       el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
@@ -2462,7 +2479,14 @@ async function act(note, action, fields, message, pressed) {
   say('Saving…')
   const here = () => inSheet && row.isConnected && $('detail').open
   try {
-    const saved = await write(action, {id:note.id, seen:note.revision, ...fields})
+    const asked = {id:note.id, seen:note.revision, ...fields}
+    const saved = action === 'forget' ? await binNote(asked) : await write(action, asked)
+    if (saved === null) {
+      going.delete(note.id)
+      controls.forEach(c => c.disabled = false)
+      redraw()
+      return say('')
+    }
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
     if (inSheet) row.querySelectorAll('details').forEach(d => d.open = false)
     load()
@@ -4517,7 +4541,12 @@ async function remove(event) {
   const unchanged = watchSheet()
   say('Deleting…')
   try {
-    const gone = await write(v2 ? 'forget' : 'delete', {id:note.id})
+    const gone = await binNote({id:note.id}, v2 ? 'forget' : 'delete')
+    if (gone === null) {
+      pressed.disabled = false
+      say('')
+      return pressed.focus()
+    }
     const here = unchanged()
     if (here) close()
     say(v2 ? 'Moved to trash. Git history also keeps it.' : 'Deleted. Git history keeps the old version.', v2 && (() => undo(gone)))
