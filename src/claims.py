@@ -116,7 +116,7 @@ def claim_task(id: str, action: Literal["claim", "renew", "progress", "done", "r
             return write("unclaim")
         if action == "done" and again and row.get("task") == "done":
             return answer(row, False), {}
-        if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated":
+        if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated" or brain.digests.is_digest(row):
             raise ValueError("This is not an open task.")
         if action in ("claim", "take_over"):
             if held:

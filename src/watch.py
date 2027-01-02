@@ -10,7 +10,8 @@ CHANGED = "1 watched task changed, and work depends on it. See cli.py watch."
 
 
 def path():
-    return store.cache_path(store.repository()).with_suffix(".watched.json")
+    # Not .json, because each such file here counts as a copy of a repository.
+    return store.cache_path(store.repository()).with_suffix(".watched")
 
 
 def load():
@@ -30,7 +31,7 @@ def load():
 def save(state):
     # Not store.write_file, which only prints an error: a review that was not saved must not look saved.
     path().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path().with_suffix(".tmp")
+    temporary = path().with_suffix(".watched-tmp")
     temporary.touch(0o600)
     temporary.write_text(json.dumps(state), "utf-8")
     temporary.replace(path())

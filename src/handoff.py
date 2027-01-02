@@ -59,7 +59,8 @@ def draft_handoff(project: str, goal: str, verified: Lines, open_questions: Line
                 return dict(id=row["id"], created=False, confirmed=False, until=ends(row)), {}
         row = {**store.new_entry(text, project), **fields, "valid_until": end}
         return dict(id=row["id"], created=True, confirmed=False, until=end), {row["id"]: row}
-    return store.mutate(change, "Propose handoff", owns=("digest", digest.HANDOFF))
+    # checked: an AI client can use the command line too, and the text goes to another one.
+    return store.mutate(change, "Propose handoff", checked=True, owns=("digest", digest.HANDOFF))
 
 
 def ends(row):

@@ -3,6 +3,7 @@ import os
 from unittest.mock import patch
 
 import brain
+import care
 import reminders
 import store
 import watch
@@ -100,6 +101,9 @@ class WatchTest(TaskCase):
         self.assertNotIn("pour", watch.path().read_text())
         if os.name == "posix":
             self.assertEqual(watch.path().stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(care.disk_use()["note_copies"]), [store.repository()])
+        care.disk_use(clear=True, apply=True)
+        self.assertTrue(watch.path().exists())
         for broken in ("{", "[1]", json.dumps({self.base: {}})):
             watch.path().write_text(broken)
             with self.assertRaisesRegex(ValueError, "damaged"):
