@@ -123,6 +123,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.
 - `move_project` renames a project or merges it into another one. It shows a report first.
+- In the dashboard, mark a task as done or snooze it, and review drafts and stale notes in one place.
+- `recall` marks unreviewed drafts and puts them after equally good reviewed notes.
+- The text of a digest is withheld while one of its source notes is deleted.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
 - Setup from a copy of the repository for Claude Code, Codex, Cursor and Claude Desktop (macOS), with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
@@ -131,6 +134,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Obsidian import from a local vault, with a preview and a way back.
 - Digests, stale note review and link suggestions: `digest`, `save_digest`, `review_stale`, `keep` and `suggest_links`.
 - Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
+- Dashboard page for open and resolved decisions, where you can record an outcome.
 - Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
 - Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
 - **Kind** in the Library has two more choices, **All but tasks** and **All but done tasks**.
@@ -160,13 +164,17 @@ Nothing has been released yet. This is what the first version holds so far.
 - The weekly review, the cards for dates and lists of notes with an unknown time zone take less time with many notes, projects and excluded folders.
 - Two programs that save search vectors at once, or that have different package versions, keep the results of both. On Windows the later one can still win when they save at the same moment.
 - A project name in composed and decomposed Unicode form is one project.
+- Every tool except the original four refuses unknown arguments.
+- The first search in a session is faster and needs less memory, with the same results.
 - Exact word search ignores Korean particles and spacing.
+- Searching for the ID of a note, or at least its first 8 characters, shows that note first.
+- Hybrid search also uses shared Korean letters and puts weak matches last. `recall` leaves weak matches out, so it can return fewer notes or none.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
 - Korean words that the search model splits into syllables, such as 백업, count in search by meaning. Before, they were left out. This repairs a fault and is no clear gain: of 40 Korean questions in other words kept for the final score, 14 were found before and 16 after. Stored vectors are computed again once, at the first search after the update.
 - The dashboard waits at most 120 seconds for an answer about one note, then says that the change may have been saved.
 - A time that comes twice when clocks go back is refused if it is the second one, and so is a time in the years 1 and 9999.
 - In the project `default`, a trigger that is a common word in capitals, such as `IT`, matches only capitals.
-- While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
+- While the search model is missing, damaged or cannot be loaded, search matches words only. `recall` returns the mode it used and, after a failure, the reason. `search_memories` in semantic or hybrid mode then returns notes without `similarity`, and reports an error only when nothing matches. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
 - Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
@@ -176,12 +184,15 @@ Nothing has been released yet. This is what the first version holds so far.
 - An update whose answer was lost is stored once, also when the cache folder cannot be written and the dashboard restarts. The record of the try is then in `~/.second-brain-github/operations`, without note text.
 - A `move_project` that was cut off before an update of the program goes on when it is sent again with the same operation ID.
 
-Intended differences from the first four tools:
+### Different from the original four tools
 
 - `update_memory` with an unknown ID says "Memory not found", even if another note already holds the text.
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+
+### Fixed and improved
+
 - Setup recognizes its own hook when it is written with other quotes or with variables or a program that you put in front, and says where the file from before is when such a hook also held another command. A comment with the same words no longer stops setup or uninstall. A settings file on one line stays on one line, and a Cursor hooks file that was `{}` is `{}` again after uninstall. A folder that is a link to a missing folder is named for each client, also in `doctor` and the dry run. It stops setup only for a client that you use. `profile` leaves out recall and capture when it cannot read them, and setup then keeps the choice of that computer.
 - On Windows, the reminder command that `reminders.py setup` prints for a profile names its cache folder. A command above 261 characters, which Windows may not take, leaves out the usual folder and is refused when it is still too long. Not tried on Windows yet.
 - In a profile, setting the source rules back in the settings gives the default, every source, and no longer the rules of the base profile. A mistake in the common `hooks.json` beside a readable list of exclusions no longer stops a profile that has its own. The settings say why a project with an earlier name of another one is left out, name a folder in the place of `choices.json` or `search.json`, and say when a new number is looser than the default while its file cannot be read.

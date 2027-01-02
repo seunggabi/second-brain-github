@@ -178,7 +178,7 @@ If any folder of a Cursor workspace is excluded, the hooks do nothing there, and
 
 ## Allow only some sources
 
-Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed.
+Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed. [Command line](cli.md) says how to get `cli.py`.
 
 ```sh
 .venv/bin/python src/cli.py sources --allow claude:home --allow "import:*"

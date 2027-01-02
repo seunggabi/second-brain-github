@@ -21,6 +21,12 @@ Run the commands below in the `second-brain-github` folder.
 .venv/bin/python src/cli.py remember --help
 ```
 
+**After [setup](../README.md#install) you need no copy.** The program is in `~/.second-brain-github/versions/VERSION`, without a `src` folder. Run this in place of `.venv/bin/python src/cli.py`, and the same for the other files, such as `reminders.py`. Messages of the program shorten it to `cli.py`.
+
+```sh
+~/.second-brain-github/versions/VERSION/.venv/bin/python ~/.second-brain-github/versions/VERSION/cli.py --help
+```
+
 ## Use a tool
 
 Each MCP tool is a command with the same name and the same parameter names. Required parameters go in order. Optional ones start with `--`.

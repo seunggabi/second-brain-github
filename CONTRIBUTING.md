@@ -1,10 +1,11 @@
 # Contributing
 
-You need Git and [uv](https://docs.astral.sh/uv/).
+You need Git, Node.js 18.3 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --locked
 uv run --locked python -m unittest -v
+npm test
 ```
 
 Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`. Both run in a temporary home folder, so your own settings are not touched.
