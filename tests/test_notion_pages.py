@@ -370,3 +370,39 @@ pasted [address left out] here
 
 [Left out: a block of the type meeting_notes]""")
         self.assertNotIn("PLANT", json.dumps(self.github.files))
+
+    def test_pages_below_are_read_only_when_asked_and_one_bad_page_stops_no_other(self):
+        self.notion.page(HOME, "Home", block("toggle", "more", [below(CHILD, "Child")]), below(OTHER, "Gone"))
+        self.notion.page(CHILD, "Child", below(ROW, "Row"), below(HOME, "Home"))
+        self.notion.page(ROW, "Row", dict(block("paragraph"), paragraph=dict(rich_text="PLANT")))
+        self.assertEqual(len(self.run_command("--page", HOME, answers=("",))[0]), 1)
+        self.assertEqual({path.split("/")[3] for _, path in self.notion.calls} & {CHILD, OTHER, ROW}, set())
+        report, _ = self.run_command("--page", HOME, "--with-children", code=3)
+        self.assertEqual(report["new"], [f"Child {CHILD}.md", f"Home {HOME}.md"])
+        self.assertEqual(([m["page"] for m in report["missing"]], [(r["path"], r["reason"]) for r in report["refused"]]), ([OTHER], [(ROW, notion_pages.ODD)]))
+        with patch.object(notion_pages, "PAGES", 1):
+            self.assertEqual(self.run_command("--page", HOME, "--with-children", answers=())[0]["over_the_limit"], 2)
+        with patch.object(notion_pages, "BLOCKS", 1):
+            self.assertIn("more than 1 blocks", self.run_command("--page", HOME, answers=(), code=3)[0]["refused"][0]["reason"])
+
+    def test_orders_to_an_ai_wait_for_review_also_in_a_page_that_changed(self):
+        self.notion.page(HOME, "Home", block("paragraph", ORDER))
+        self.notion.page(CHILD, "Child", block("paragraph", "fine"))
+        self.notion.page(OTHER, ORDER, block("paragraph", "fine"))
+        report, printed = self.run_command("--page", HOME, "--page", CHILD, "--page", OTHER)
+        self.assertEqual(len(report["held"]), 2)
+        self.assertNotIn(ORDER, self.run_command(answers=("",))[1] + printed)
+        self.notion.page(CHILD, "Child", block("paragraph", ORDER))
+        report, printed = self.run_command("--page", CHILD)
+        self.assertEqual((report["updated"], report["held"]), ([digest.NOT_SHOWN], [digest.NOT_SHOWN]))
+        self.assertEqual(len(digest.waiting(store.load())), 3)
+        self.assertTrue(all(map(store.from_others, self.rows().values())))
+
+    def test_a_title_cannot_choose_the_file_or_move_the_cursor(self):
+        titles = {HOME: "../../etc/\x1b[2J\u202epasswd", CHILD: ".hidden", OTHER: "\ud800" + "긴" * 300, ROW: ""}
+        for key, title in titles.items():
+            self.notion.page(key, title, block("paragraph", key))
+        report, printed = self.run_command(*[a for key in titles for a in ("--page", key)])
+        self.assertEqual((len(report["new"]), {r["source"] for r in store.load().entries.values()}), (4, {f"notion/{key}" for key in titles}))
+        printed = self.run_command(answers=("",))[1]
+        self.assertFalse([c for c in printed if not c.isprintable() and c != "\n"])
