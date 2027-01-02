@@ -30,8 +30,10 @@ from starlette.testclient import TestClient
 
 import http_api
 import sign_in
+import store
 from tests import test_http_api
 from tests.test_brain import RepositoryTest
+from tests.test_gate import ORDER
 
 LOCAL, HOST = "127.0.0.1:8899", "memory.example.org"
 BACK = "https://client.example/back"
@@ -125,6 +127,10 @@ class SignInTest(RemoteTest):
         key = json.loads(answer.json()["result"]["content"][0]["text"])["id"]
         entry = self.get(f"/entry?id={key}", tokens["access_token"]).json()
         self.assertEqual(entry["id"], key)
+        # An order in the text of a remote client waits for the owner, as that of any AI client.
+        held = self.tool(tokens["access_token"], "remember", content=ORDER, project="p").json()["result"]["content"][0]["text"]
+        self.assertTrue("held" in held or store.REFUSED in held, held)
+        self.assertNotIn(ORDER, self.get("/recall?query=instructions", tokens["access_token"]).text)
 
     def test_the_token_file_works_only_on_the_local_address(self):
         self.assertEqual(self.get("/list", "local-token").status_code, 401)
