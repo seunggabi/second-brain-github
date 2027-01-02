@@ -5638,6 +5638,13 @@ def extension_steps(context, here, link, port, other):
         "chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => { chrome.contextMenus.onClicked.dispatch({menuItemId: 'save'}, t) })"))
     expect(small.locator(text)).to_contain_text("two coats.\n\nSource: https://cut.example.org/menu", use_inner_text=True)
     small.close()
+    # A selection inside a frame, while another text is selected outside it.
+    site.bring_to_front()
+    pages = len(context.pages)
+    worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => { chrome.contextMenus.onClicked.dispatch({menuItemId: 'save', frameId: 7}, t) })")
+    failed("Text inside a frame cannot be read.")
+    site.wait_for_timeout(500)
+    assert len(context.pages) == pages
     # The small page moves to another port right before the text is handed over.
     context.route("http://127.0.0.1:45679/", lambda route: route.fulfill(content_type="text/html", body="<script>function take(page) { window.got = page }</script>"))
     worker.evaluate("""() => { const run = self.run = chrome.scripting.executeScript

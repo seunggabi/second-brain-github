@@ -1,8 +1,12 @@
 'use strict'
 
-async function send(tab) {
+async function send(tab, framed = false) {
   let shown = tab.id, problem = 'This page cannot be read. Copy the text and save it in the dashboard.'
   try {
+    if (framed) {
+      problem = 'Text inside a frame cannot be read. Copy the text and save it in the dashboard.'
+      throw new Error(problem)
+    }
     const [{result: page}] = await chrome.scripting.executeScript({target: {tabId: tab.id},
       func: () => ({title: String(document.title), url: location.href, text: String(getSelection())})})
     const {port = 8765} = await chrome.storage.local.get('port')
@@ -30,6 +34,6 @@ async function send(tab) {
 
 chrome.runtime.onInstalled.addListener(() => chrome.contextMenus.create(
   {id: 'save', title: 'Save the selected text in Second Brain', contexts: ['selection']}))
-chrome.contextMenus.onClicked.addListener((info, tab) => send(tab))
+chrome.contextMenus.onClicked.addListener((info, tab) => send(tab, Boolean(info.frameId)))
 // The keyboard command _execute_action arrives here too.
-chrome.action.onClicked.addListener(send)
+chrome.action.onClicked.addListener(tab => send(tab))

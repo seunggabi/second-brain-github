@@ -771,7 +771,7 @@ Select text on a page. Then click the button of the extension, choose **Save the
 - It may always open and change pages at `http://127.0.0.1`, on every port, because Chrome asks for no single port. It uses this only for the small page.
 - It sends nothing over the network itself and has no token. It keeps only the port. To stop it, remove it in `chrome://extensions`; there is no permission to take back in the dashboard.
 - A `!` on the button means that it did not work: the browser does not let it read this page, such as its own settings, or the dashboard does not run. Point at the button to read which.
-- Text inside a frame, such as an embedded document, is not read.
+- Text inside a frame, such as an embedded document, is not read. The entry of the menu shows the `!` there.
 - Firefox cannot use this folder, because it does not support the kind of background script that Chrome asks for (`service_worker`). Safari was not tried.
 
 ## Notes from a phone
