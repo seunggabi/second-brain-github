@@ -770,6 +770,7 @@ Select text on a page. Then click the button of the extension, choose **Save the
 - **It reads a page only when you use it.** Then it reads the title, the address and the selected text of the tab in front, once. It has no right to other tabs or to your history, and no script of it waits on any page.
 - It may always open and change pages at `http://127.0.0.1`, on every port, because Chrome asks for no single port. It uses this only for the small page.
 - It sends nothing over the network itself and has no token. It keeps only the port. To stop it, remove it in `chrome://extensions`; there is no permission to take back in the dashboard.
+- When the dashboard is off and another program of this computer listens on its port, that program gets the text. The bookmark is the same.
 - A `!` on the button means that it did not work: the browser does not let it read this page, such as its own settings, or the dashboard does not run. Point at the button to read which.
 - Text inside a frame, such as an embedded document, is not read. The entry of the menu shows the `!` there.
 - Firefox cannot use this folder, because it does not support the kind of background script that Chrome asks for (`service_worker`). Safari was not tried.
