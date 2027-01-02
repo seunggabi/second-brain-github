@@ -130,7 +130,8 @@ def entries(value, asked=""):
 
 def answered(name, arguments, result):
     """Record the notes in the answer of a tool or an address to an AI client."""
-    if store.WRITER.get() != store.CLIENT:
+    # The queue holds only notes that wait for the user, and says so once for all of them.
+    if store.WRITER.get() != store.CLIENT or name == "review_held":
         return
     # The answer is ready and must not get lost, whatever shape it has.
     with contextlib.suppress(Exception):
@@ -142,10 +143,11 @@ def answered(name, arguments, result):
 
         texts, data = result if isinstance(result, tuple) else (result, getattr(result, "structuredContent", None))
         every = entries([json.loads(t.text) for t in texts] if data is None else data, arguments.get("id", ""))
-        hidden = organize.excluded({e["project"] for e, _ in every if "project" in e})
+        projects = lambda e: set(brain.projects_of(dict(e, tags=e.get("tags", [])))) if "project" in e else set()
+        hidden = organize.excluded({p for e, _ in every for p in projects(e)})
         # A revision of 0 stands for an answer that named none.
         notes = [[e["id"], e.get("revision") or 0, tokens] for e, tokens in every
-                 if e.get("project") not in hidden and "hidden_from_recall" not in e]
+                 if not hidden & projects(e) and "hidden_from_recall" not in e]
         if notes or not every and name in SEARCHES:
             way = "http"
             with contextlib.suppress(LookupError, ValueError):
@@ -253,7 +255,7 @@ def outcomes(rows):
                 comparison=f"Enough ratings to compare: {', '.join(enough)}." if len(enough) > 1 else
                 f"Too few ratings to compare clients. At least two need {ENOUGH} rated sessions each.",
                 note="Only your own ratings count. How often a note was returned says nothing about whether it helped. Compare clients with the "
-                     "same --project, --way and days.")
+                     "same --project and --way.")
 
 
 def matched(quote, text):

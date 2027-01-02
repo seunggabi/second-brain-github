@@ -2138,7 +2138,10 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    return capsule(store.load(), kind, project)[0]
+    found, slots = capsule(store.load(), kind, project)
+    # The answer is one text that names no note.
+    returned.answered("get_prompt_capsule", {}, ([], [view(slots[s][0]) for s in slots if s not in found["omitted"]]))
+    return found
 
 
 def capsule(snapshot, kind, project=""):

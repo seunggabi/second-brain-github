@@ -688,7 +688,8 @@ Off by default. Turn it on, and this computer records which revision of which no
 - The record holds the day, the name that the client gave itself, the way, a random session number, note IDs, revisions and estimated sizes. It never holds text, queries or project names.
 - The way is `session hook output`, `MCP result` or `HTTP answer`. Whether the provider of the client received it is unknown. What you read in the dashboard or on the command line does not count.
 - A session is one answer, or one start of a conversation with automatic recall.
-- Only notes that you can see now are listed. One that is in the trash, held, or in a project that `hooks.json` leaves out is not named and not counted.
+- A client can have two names, such as `Claude Code` for its hook and `claude-code` for its MCP server. They are not joined.
+- Only notes that you can see now are listed. Notes that wait for your review are not recorded. One that is in the trash, held, or in a project that `hooks.json` leaves out is not named and not counted.
 - Rows go after `--keep_days`, 1 to 90 days and 14 unless you choose, at the next answer that is recorded. The oldest also go when the record grows over 300 KB. `--record clear` empties it, `--record off` deletes it, and `recalled --off` deletes it together with the counts.
 - An answer never waits for the record, so a row can be missing when two programs answer at the same moment.
 
