@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import brain
 import cli
+import derived
 import evidence
 import store
 from tests.test_brain import RepositoryTest
@@ -92,6 +93,79 @@ class EvidenceTest(RepositoryTest):
                 with patch("builtins.input", return_value=answer):
                     cli.main(call)
                 self.assertEqual("evidence" in brain.get(self.note), marked)
+
+
+class DerivedTest(RepositoryTest):
+    """a is wrong. b was written from a, c from b, and a again from c."""
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.b, self.c, self.other = (noted(t) for t in (
+            "The harbor opens at nine. Boats need a permit.", "Ferries wait, because the harbor opens at nine.",
+            "Take the late bus. The harbor opens at nine.", "The harbor has a blue gate."))
+        for one, two in ((self.b, self.a), (self.c, self.b), (self.a, self.c)):
+            brain.link(one, two, "drawn_from")
+        brain.link(self.other, self.a)
+        derived.wrong(self.a, revision(self.a), revision(self.a))
+        brain.update(self.a, content="The harbor opens at six. Boats need a permit.")
+        self.wrong = derived.trace(self.a)["wrong_revision"]
+
+    def open(self):
+        return [r["id"] for r in derived.trace(self.a)["open"]]
+
+    def settle(self, key, how, text=""):
+        return derived.settle(key, how, self.a, self.wrong, revision(key), text)
+
+    def test_a_chain_with_a_circle_is_listed_once_and_a_scan_writes_nothing(self):
+        commits = self.github.commits
+        found = derived.trace(self.a)
+        self.assertEqual(found, derived.trace(self.a))
+        self.assertEqual([[s["id"] for s in r["chain"]] for r in found["open"]], [[self.a, self.b], [self.a, self.b, self.c]])
+        self.assertEqual([r["copied"] for r in found["open"]], [False, True])
+        self.assertEqual((found["related"], found["settled"]), ([dict(id=self.other, type="relates_to")], []))
+        self.assertEqual(self.github.commits, commits)
+
+    def test_a_corrected_step_clears_what_was_checked_against_the_new_text(self):
+        self.settle(self.b, "correct", "Ferries leave, because the harbor opens at six.")
+        self.assertEqual(brain.get(self.b)["text"], "Ferries leave, because the harbor opens at six.")
+        self.assertEqual(self.open(), [self.c])
+        evidence.mark(self.c, "checked", self.b, revision(self.b), revision(self.c))
+        found = derived.trace(self.a)
+        self.assertEqual(([r["id"] for r in found["open"]], [r["state"] for r in found["settled"]]), ([], ["corrected"]))
+
+    def test_an_edit_alone_does_not_settle_a_step(self):
+        brain.update(self.b, content="Ferries wait for the harbor.")
+        self.assertEqual(self.open(), [self.b, self.c])
+
+    def test_confirm_and_dismiss_count_until_the_note_changes(self):
+        before = brain.get(self.b)
+        self.settle(self.b, "confirm")
+        self.assertEqual(self.open(), [self.c])
+        self.assertEqual([brain.get(self.b)[k] for k in ("text", "status")], [before["text"], before["status"]])
+        self.settle(self.b, "dismiss")
+        self.assertEqual(self.open(), [])
+        brain.update(self.b, content="Ferries wait until nine.")
+        self.assertEqual(self.open(), [self.b, self.c])
+
+    def test_a_hidden_step_ends_the_trail_without_a_trace_of_it(self):
+        brain.forget(self.b)
+        found = derived.trace(self.a)
+        self.assertEqual((found["open"], found["settled"]), ([], []))
+        self.assertNotIn(self.b, str(found))
+
+    def test_a_note_that_cites_another_revision_is_left_out(self):
+        later = noted("Opens at six, says the harbor.")
+        evidence.mark(later, "checked", self.a, revision(self.a), 1)
+        self.assertNotIn(later, self.open())
+        evidence.mark(later, "checked", self.a, self.wrong, revision(later))
+        self.assertIn(later, self.open())
+
+    def test_what_is_not_on_the_list_or_changed_is_refused(self):
+        commits = self.github.commits
+        for call in (lambda: self.settle(self.other, "confirm"), lambda: self.settle(self.b, "confirm", "text"), lambda: self.settle(self.b, "correct"),
+                     lambda: derived.settle(self.b, "dismiss", self.a, self.wrong, 99), lambda: derived.trace(self.b)):
+            self.assertRaises(ValueError, call)
+        self.assertEqual(self.github.commits, commits)
 
 
 class LegacyTest(RepositoryTest):

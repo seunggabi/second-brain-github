@@ -11,6 +11,8 @@ import store
 
 PREFIX = "evidence:"
 STATES = ("checked", "disputed", "unverified")
+# What the person decided about a note that draws on a wrong revision, see derived.py.
+DECIDED = ("confirmed", "corrected", "dismissed")
 MARK = re.compile(rf"{PREFIX}([a-z]+):([0-9a-f-]{{1,64}})@(\d{{1,9}}):([a-z]{{{digest.MARK_CHARS}}})([a-z]{{{digest.MARK_CHARS}}}):(\d{{4}}-\d\d-\d\d)")
 
 
@@ -53,20 +55,26 @@ def said(snapshot, row):
 
 
 def tagged(row, kind, source, revision, about, on):
-    """Return the tags of a note with this mark in the place of the one on the same source. row: the note as it will be."""
-    family = STATES if kind in STATES else (kind,)
-    old = {m["tag"] for m in marks(row) if m["source"] == source and m["kind"] in family}
+    """Return the tags of a note with this mark in the place of the one that it answers anew. row: the note as it will be."""
+    family = next((f for f in (STATES, DECIDED) if kind in f), (kind,))
+    old = {m["tag"] for m in marks(row) if m["source"] == source and m["kind"] in family and (kind in STATES or m["revision"] == revision)}
     mark = f"{PREFIX}{kind}:{source}@{revision}:{digest.fingerprint(about)}{digest.fingerprint(row)}:{on}"
     return brain.clean_tags([*(t for t in row["tags"] if t not in old), mark])
 
 
-def both(snapshot, id, expected_revision, source, revision):
-    """Return the note and that revision of its source, or refuse what changed or may not be named."""
+def expected(snapshot, id, revision):
+    """Return a note that is still as the person saw it."""
     if snapshot.format == 1:
         raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
     row = brain.pick(snapshot, id)
-    if row["revision"] != expected_revision:
+    if row["revision"] != revision:
         raise ValueError("This memory changed elsewhere. Review it again.")
+    return row
+
+
+def both(snapshot, id, expected_revision, source, revision):
+    """Return the note and that revision of its source, or refuse what may not be named."""
+    row = expected(snapshot, id, expected_revision)
     other = visible(snapshot, row, source)
     if not other or id == source:
         raise ValueError("The source must be another memory of the same project that is in use.")

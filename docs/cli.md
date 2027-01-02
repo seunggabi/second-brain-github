@@ -334,6 +334,24 @@ Mark a note after you compared it with its source:
 - A change of the text, the dates or the project counts. A new link, a tag or a moved task does not.
 - The mark is a tag that begins with `evidence:`. An older version shows it as a plain tag and does not ask for a new check. `undo` takes the mark back.
 
+### What draws on a wrong revision
+
+An error can live on in notes that were written from it. Mark the revision that was wrong, then list what draws on it:
+
+```bash
+.venv/bin/python src/cli.py evidence wrong SOURCE_ID --revision 2
+.venv/bin/python src/cli.py evidence trace SOURCE_ID
+.venv/bin/python src/cli.py evidence confirm NOTE_ID --source SOURCE_ID --revision 2
+.venv/bin/python src/cli.py evidence correct NOTE_ID --source SOURCE_ID --revision 2 --text "The corrected text"
+.venv/bin/python src/cli.py evidence dismiss NOTE_ID --source SOURCE_ID --revision 2
+```
+
+- `trace` follows `drawn_from` links and `checked` marks over every step, and shows the `chain` of each note. It changes nothing. Notes with any other link are only listed in `related`.
+- `copied: true` means that the note holds a sentence of the wrong revision word for word. `cites_revision: unknown` means that the link does not say which revision the note was written from.
+- A digest or a checked note that cites another revision than the wrong one is left out.
+- `confirm` only records that the note holds the error too. `correct` replaces its text with yours. `dismiss` takes the note, and what draws only on it, off the list. Each counts until the text of the note changes.
+- Only notes in use of the same project are followed. The trail ends at one that is in the trash or held for review.
+
 ## Notes that could not be sent
 
 When GitHub cannot be reached, a new note of `remember`, `save_memory` or the command line is lost, and the error says so. With this setting it is kept on this computer instead:
