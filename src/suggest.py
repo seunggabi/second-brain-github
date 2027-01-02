@@ -362,7 +362,8 @@ def hinted(result, text, project):
         if "Symptom" not in fields(text) or store.REMOTE.get() or not state()["hints"] or not result.get("id"):
             return result
         name, rows = noted(project)
-        manual = {r["id"] for r in rows if r.get(store.MANUAL)}
+        snapshot = store.load()
+        manual = {r["id"] for r in rows if digest.manual_only(snapshot, r)}
         matches = fixes(name, text)["matches"]
         found = [dict(id=m["id"], revision=m["revision"], versions=m["versions"], fixed=" ".join(m["fixed"][0].split()))
                  for m in matches if m["fixed"] and m["id"] != result["id"] and m["id"] not in manual][:HINTS]
@@ -382,7 +383,8 @@ def task_warnings(result, id):
         if row["project"] not in chosen["preflight"] or digest.is_held(row):
             return result
         found = [w for w in preflight(row["project"], row["text"])["warnings"]
-                 if (id, w["id"]) not in SHOWN and mark(id, w["id"]) not in chosen["dismissed"]]
+                 if (id, w["id"]) not in SHOWN and mark(id, w["id"]) not in chosen["dismissed"]
+                 and not digest.manual_only(snapshot, snapshot.entries[w["id"]])]
     except Exception:
         # The task is taken already.
         return result

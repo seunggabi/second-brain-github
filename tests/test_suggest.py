@@ -356,6 +356,18 @@ class ChoicesTest(RepositoryTest):
         self.assertNotIn("warnings", brain.move_task(second, "in_progress"))
         self.assertIn("warnings", brain.move_task(first, "in_progress"))
 
+    def test_a_note_that_the_user_keeps_out_of_automatic_recall(self):
+        reports.run("fixes", on=True)
+        reports.run("preflight", "p", on=True)
+        task = brain.remember("Run the database migration", "p", task=True)["id"]
+        brain.set_manual_only(self.key, True, 2)
+        self.assertNotIn("recorded_fixes", brain.save_memory(self.SYMPTOM + " today", "p"))
+        self.assertNotIn("warnings", brain.move_task(task, "in_progress"))
+        # The report that the user asks for still has it.
+        self.assertEqual([m["id"] for m in reports.run("fixes", "p", query=self.SYMPTOM)["matches"]], [self.key])
+        brain.set_manual_only(self.key, False, 2)
+        self.assertIn("warnings", brain.move_task(task, "in_progress"))
+
     def test_a_client_cannot_choose(self):
         by_client(self)
         for choice in (dict(kind="fixes", on=True), dict(kind="preflight", project="p", on=True)):
