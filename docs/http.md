@@ -8,7 +8,7 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py
 
 Without `BRAIN_GH_USER`, the active GitHub CLI account is used. Set it to the login that owns your notes if you have several accounts.
 
-It listens on `127.0.0.1:8766`. Use `--port` to change the port. There is no option for another address.
+It listens on `127.0.0.1:8766`. Use `--port` to change the port. There is no option for another address. For programs on other computers see [Access from other computers](remote.md).
 
 ```sh
 TOKEN_FILE=~/.cache/second-brain-github/http-8766.token

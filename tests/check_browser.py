@@ -5956,6 +5956,59 @@ def clip(page):
     small.wait_for_timeout(1300)
     expect(small.locator("[data-id=save]")).to_be_disabled()
     small.close()
+    # A press that does not count says so. Each one starts the second again, also in a slow rhythm that another page taught.
+    missed = "The window just changed, so this press did not count. Wait a second without pressing, then press Save this note."
+    moved = "() => Object.defineProperty(window, 'screenX', {value: screenX + 9, configurable: true})"
+    small = opened(code)
+    button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+    expect(button).to_be_enabled()
+    small.evaluate(f"() => {{ ({moved})(); document.querySelector('[data-id=save]').click() }}")
+    expect(status).to_have_text(missed)
+    spot = button.bounding_box()
+    for _ in range(8):
+        small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+        small.wait_for_timeout(500)
+    expect(status).to_have_text(missed)
+    assert world.github.commits == commits, "a press in a rhythm saved something"
+    small.wait_for_timeout(1100)
+    expect(status).to_have_text("You can press Save this note now.")
+    small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+    expect(status).to_have_text("Saved. You can close this page.")
+    assert len([r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]) == 1
+    small.close()
+    world.reset()
+    world.seed()
+    commits = world.github.commits
+    # A press that begins while the button is off and ends while it is on.
+    small = opened(code)
+    button, status = small.locator("[data-id=save]"), small.locator("[data-id=status]")
+    expect(button).to_be_enabled()
+    small.evaluate(moved)
+    expect(button).to_be_disabled()
+    small.mouse.move(spot["x"] + 5, spot["y"] + 5)
+    small.mouse.down()
+    expect(button).to_be_enabled()
+    small.mouse.up()
+    small.wait_for_timeout(600)
+    assert world.github.commits == commits, "a press that began too early saved something"
+    # The same with a click that is sent in any case, because a browser may leave it out above.
+    expect(button).to_be_enabled()
+    small.evaluate(moved)
+    expect(button).to_be_disabled()
+    small.evaluate("document.querySelector('[data-id=save]').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    expect(button).to_be_enabled()
+    small.evaluate("document.querySelector('[data-id=save]').click()")
+    expect(status).to_have_text(missed)
+    assert world.github.commits == commits, "a click of a press that began too early saved something"
+    # A screen reader clicks without a pointer or a key, also after an earlier press that did not count.
+    small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+    expect(button).to_be_enabled()
+    small.evaluate("document.querySelector('[data-id=save]').click()")
+    expect(status).to_have_text("Saved. You can close this page.")
+    small.close()
+    world.reset()
+    world.seed()
+    commits = world.github.commits
     # The page that opened the window cannot move the focus to the button by the address, for a key that is pressed next.
     for name in ("save", "project"):
         small = opened(code.replace("/clip", "/clip#" + name))
@@ -6058,6 +6111,189 @@ def clip(page):
     expect(small.locator("[data-id=found]")).to_be_hidden()
     page.goto(link)
     expect(small.locator("[data-id=text]")).to_contain_text("two coats")
+
+
+def extension(page):
+    """The button of the extension reads the selection on pages where the bookmark cannot, and /clip does the rest."""
+    here, folder = page.url.split("/#")[0].rstrip("/"), Path(__file__).resolve().parents[1] / "extension"
+    link, port = f"{here}/#token={page.evaluate('token')}", here.rsplit(":", 1)[1]
+    # Only an open tab of the browser that has the extension may give its link.
+    page.goto("about:blank")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
+        # Another extension, without any right to this computer's pages.
+        other = Path(own, "other")
+        other.mkdir()
+        other.joinpath("manifest.json").write_text('{"manifest_version": 3, "name": "other", "version": "1", "permissions": ["scripting"]}')
+        other.joinpath("page.html").write_text("<title>Other</title>")
+        folders = f"{folder},{other}"
+        # Without channel Playwright starts the headless shell, which loads no extension. The last flag lets a check press its button.
+        context = page.context.browser.browser_type.launch_persistent_context(
+            str(Path(own, "profile")), channel="chromium", viewport=dict(width=1280, height=900),
+            args=[f"--disable-extensions-except={folders}", f"--load-extension={folders}", "--enable-unsafe-extension-debugging"])
+        try:
+            extension_steps(context, here, link, port, unpacked_id(other))
+        finally:
+            context.close()
+
+
+def unpacked_id(folder):
+    """Return the ID that Chromium gives an extension without a key: the hash of its path, in the letters a to p."""
+    digest = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:32]
+    return "".join(chr(ord("a") + int(c, 16)) for c in digest)
+
+
+def extension_steps(context, here, link, port, other):
+    worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
+    name, asked = worker.url.split("/")[2], []
+    context.on("request", lambda request: asked.append(request.url))
+    # The locale of a context comes too late for a tab that the extension opens.
+    context.add_cookies([dict(name="brain_lang", value="en", url=here)])
+    headers = dict(strict={"Content-Security-Policy": "default-src 'none'; sandbox"}, cut={"Cross-Origin-Opener-Policy": "same-origin"})
+    context.route(re.compile(r"^https://\w+\.example\.org/"), lambda route: route.fulfill(
+        content_type="text/html", headers=headers.get(route.request.url.split("/")[2].split(".")[0], {}),
+        body="<title>How to paint</title><p>Use &lt;img src=x onerror=alert(1)&gt; two coats.</p>"))
+    browser = context.browser.new_browser_cdp_session()
+    site = context.new_page()
+
+    def press():
+        # A real press of the button, so the browser itself gives the right to read this tab. It counts for the tab in front.
+        site.bring_to_front()
+        [tab] = [t for t in browser.send("Target.getTargets", dict(filter=[dict(type="tab")]))["targetInfos"] if t["url"] == site.url]
+        browser.send("Extensions.triggerAction", dict(id=name, targetId=tab["targetId"]))
+
+    def small_page(act):
+        with context.expect_page() as found:
+            act()
+        return found.value
+
+    def opened(address="https://www.example.org/fence?p=1&token=abc#part", select=True):
+        site.goto(address)
+        if select:
+            site.evaluate("getSelection().selectAllChildren(document.querySelector('p'))")
+        return small_page(press)
+
+    def failed(words):
+        deadline = time.monotonic() + 20
+        said = "chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => chrome.action.getTitle({tabId: t.id}))"
+        while words not in (title := worker.evaluate(said)):
+            assert time.monotonic() < deadline, title
+            site.wait_for_timeout(100)
+
+    status, text, save = "[data-id=status]", "[data-id=text]", "[data-id=save]"
+    commits = world.github.commits
+    options = context.new_page()
+
+    def listen(number):
+        options.goto(f"chrome-extension://{name}/options.html")
+        expect(options.get_by_label("Port")).not_to_have_value("")
+        options.get_by_label("Port").fill(str(number))
+        options.get_by_role("button", name="Save").click()
+        expect(options.get_by_role("status")).to_have_text("Saved.")
+    # A dashboard that does not run. Never the usual port, where the one of this person may answer.
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        listen(closed.getsockname()[1])
+        small = opened()
+        failed("The dashboard was not found at http://127.0.0.1:")
+        small.close()
+    listen(port)
+    # Without an open dashboard the text waits in the small page.
+    small = opened()
+    expect(small.locator(status)).to_contain_text("No open dashboard was found in this browser. Your text is kept here.")
+    dashboard_tab = context.new_page()
+    dashboard_tab.goto(link)
+    expect(small.locator(text)).to_have_text(
+        "Web page: How to paint\n\nUse <img src=x onerror=alert(1)> two coats.\n\nSource: https://www.example.org/fence?p=1", use_inner_text=True)
+    expect(small.locator("[data-id=from]")).to_have_text("Sent by https://www.example.org")
+    assert small.url == f"{here}/clip" and small.evaluate("opener === null && history.length") <= 2
+    small.close()
+    # The bookmark does nothing on the first of these and loses the connection on the second.
+    for address in ("https://strict.example.org/a", "https://cut.example.org/a"):
+        small = opened(address)
+        expect(small.locator(text)).to_contain_text(f"two coats.\n\nSource: {address}", use_inner_text=True)
+        small.close()
+    # Without a selection only the title and the address are shown, as with the bookmark.
+    small = opened(select=False)
+    expect(small.locator(text)).to_have_text("Web page: How to paint\n\nSource: https://www.example.org/fence?p=1", use_inner_text=True)
+    small.close()
+    # 100 KB is the limit of a note, a million that of the small page.
+    for size in (200_000, 1_100_000):
+        site.goto("https://www.example.org/long")
+        site.evaluate("n => { const p = document.querySelector('p'); p.textContent = 'x'.repeat(n); getSelection().selectAllChildren(p) }", size)
+        small = small_page(press)
+        expect(small.locator(status)).to_contain_text("Select a shorter part of the page.")
+        expect(small.locator("[data-id=found]")).to_be_hidden()
+        small.close()
+    # No check can open the menu of the browser or press its keys: the entry and the shortcut are there, and the entry does the same.
+    assert worker.evaluate("chrome.contextMenus.update('save', {}).then(() => chrome.commands.getAll())")[0]["name"] == "_execute_action"
+    small = opened("https://cut.example.org/menu")
+    small.close()
+    site.bring_to_front()
+    small = small_page(lambda: worker.evaluate(
+        "chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => { chrome.contextMenus.onClicked.dispatch({menuItemId: 'save'}, t) })"))
+    expect(small.locator(text)).to_contain_text("two coats.\n\nSource: https://cut.example.org/menu", use_inner_text=True)
+    small.close()
+    # A selection inside a frame, while another text is selected outside it.
+    site.bring_to_front()
+    pages = len(context.pages)
+    worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => { chrome.contextMenus.onClicked.dispatch({menuItemId: 'save', frameId: 7}, t) })")
+    failed("Text inside a frame cannot be read.")
+    site.wait_for_timeout(500)
+    assert len(context.pages) == pages
+    # The small page moves to another port right before the text is handed over.
+    context.route("http://127.0.0.1:45679/", lambda route: route.fulfill(content_type="text/html", body="<script>function take(page) { window.got = page }</script>"))
+    worker.evaluate("""() => { const run = self.run = chrome.scripting.executeScript
+        chrome.scripting.executeScript = async what => {
+          if (what.args) {
+            await chrome.tabs.update(what.target.tabId, {url: 'http://127.0.0.1:45679/'})
+            for (let t; t?.status !== 'complete' || !t.url.includes(':45679/');) t = await chrome.tabs.get(what.target.tabId)
+          }
+          return run(what)
+        } }""")
+    small = opened()
+    small.wait_for_url("http://127.0.0.1:45679/")
+    failed("The dashboard was not found at ")
+    assert worker.evaluate("chrome.tabs.query({active: true, lastFocusedWindow: true}).then(([t]) => chrome.action.getBadgeText({tabId: t.id}))") == "!"
+    assert small.evaluate("typeof take === 'function' && window.got === undefined")
+    worker.evaluate("() => { chrome.scripting.executeScript = run }")
+    small.close()
+    # A page of the browser itself cannot be read.
+    site.goto("chrome://version/")
+    press()
+    failed("This page cannot be read.")
+    # No other extension and no other site can hand a text over in this way or read what is shown.
+    small = opened()
+    expect(small.locator(text)).to_contain_text("two coats.")
+    attack = "world => chrome.scripting.executeScript({target: {tabId: %d}, world, func: () => document.body.innerText}).catch(e => 'refused: ' + e.message)"
+    attack %= worker.evaluate("u => chrome.tabs.query({url: 'http://127.0.0.1/*'}).then(all => all.find(t => t.url === u).id)", small.url)
+    intruder = context.new_page()
+    intruder.goto(f"chrome-extension://{other}/page.html")
+    for world_name in ("MAIN", "ISOLATED"):
+        assert str(intruder.evaluate(attack, world_name)).startswith("refused: Cannot access"), world_name
+    small.close()
+    for origin in (intruder, site):
+        small = small_page(lambda: origin.evaluate("a => { window.small = open(a) }", f"{here}/clip"))
+        small.wait_for_load_state()
+        assert origin.evaluate("(() => { try { return String(small.take) } catch (e) { return e.name } })()") == "SecurityError"
+        origin.evaluate("small.postMessage({title: 'T', url: 'https://bank.example/', text: 'x'}, '*')")
+        expect(small.locator(status)).to_have_text("The page named an address of another site, so nothing was taken.")
+        expect(small.locator("[data-id=found]")).to_be_hidden()
+        small.close()
+    intruder.close()
+    assert world.github.commits == commits, "a closed preview saved something"
+    # Pressed twice, each page saves only after a click of its own, and the same text is one note.
+    first = opened()
+    second = small_page(press)
+    for small, answer in ((first, "Saved. You can close this page."), (second, "This note was already saved.")):
+        small.bring_to_front()
+        expect(small.locator(text)).to_contain_text("two coats.")
+        # /clip ignores a click right after its window moved or changed its size, and a tab that comes to the front can do that.
+        small.wait_for_timeout(1300)
+        small.locator(save).click()
+        expect(small.locator(status)).to_have_text(answer)
+    [row] = [r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]
+    assert store.from_others(row), row
+    assert not [url for url in asked if not re.match(rf"{here}/|http://127\.0\.0\.1:45679/|https://\w+\.example\.org/|chrome", url)], asked
 
 
 def korean(page):
@@ -8394,7 +8630,7 @@ def push_delivered(page):
     assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
 
 
-CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -8418,7 +8654,8 @@ CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept
 
 
 # Only Chromium has a CDP session.
-CHROMIUM_ONLY = {"large_library", "push_delivered"}
+# Playwright loads an extension in Chromium only.
+CHROMIUM_ONLY = {"large_library", "push_delivered", "extension"}
 
 
 def main():

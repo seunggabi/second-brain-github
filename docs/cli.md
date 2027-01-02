@@ -729,8 +729,8 @@ Keep the [dashboard](../README.md) open in a tab of the same browser. Select tex
 - **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. A tab answers only when it is asked and shows your notes. The small page keeps the token in memory only. Without an open dashboard it says so and keeps your text until you open one.
 - **Any web page can open the small page and send its own text.** It takes one message, only from the page that opened it, and only with an address of that same site. It shows the site that the browser names as the sender.
 - The text goes from page to page inside the browser. It is not part of an address, because an address stays in the browser history and may be synced to other devices.
-- Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.
-- Some pages do not allow bookmarks that run code. Nothing happens there.
+- Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window. The [extension](#browser-extension) works there.
+- Some pages do not allow bookmarks that run code. Nothing happens there. The extension works there too.
 - The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
 - Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address, also in its path (`;jsessionid=`) and from an address inside it, whose other fields stay. After a private field of a query everything up to the next `&` goes, and in the path everything up to the next `/`, because the value can hold a `;`. The rest stays, also a secret that is a plain part of the path or in another field. The preview shows the address that is saved.
   - Cut when it is the whole name, also with signs or digits around it, as in `code[]`: `code`, `key`, `pass`, `sess`, `sid`, `sig`, `ticket`
@@ -756,6 +756,24 @@ This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in
 pbpaste | .venv/bin/python src/cli.py save_page -
 pbpaste | .venv/bin/python src/cli.py save_page - --project reading --apply
 ```
+
+### Browser extension
+
+The extension does the same as the bookmark, also on the pages where the bookmark cannot. It is for Chrome and other browsers built on Chromium, and it is in no store. The npm package does not hold it, so take the folder from a clone of this repository.
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Choose **Load unpacked** and pick the folder `extension` of your clone. Keep the folder there.
+3. If you set `BRAIN_PORT`, open the options of the extension and enter that port.
+
+Select text on a page. Then click the button of the extension, choose **Save the selected text in Second Brain** from the menu of the right mouse button, or press Alt+Shift+S. `chrome://extensions/shortcuts` changes the keys. The small page opens in a new tab and goes on as above: it shows the text, and only **Save this note** saves. Without a selection it shows only the title and the address.
+
+- **It reads a page only when you use it.** Then it reads the title, the address and the selected text of the tab in front, once. It has no right to other tabs or to your history, and no script of it waits on any page.
+- It may always open and change pages at `http://127.0.0.1`, on every port, because Chrome asks for no single port. It uses this only for the small page.
+- It sends nothing over the network itself and has no token. It keeps only the port. To stop it, remove it in `chrome://extensions`; there is no permission to take back in the dashboard.
+- When the dashboard is off and another program of this computer listens on its port, that program gets the text. The bookmark is the same.
+- A `!` on the button means that it did not work: the browser does not let it read this page, such as its own settings, or the dashboard does not run. Point at the button to read which.
+- Text inside a frame, such as an embedded document, is not read. The entry of the menu shows the `!` there.
+- Firefox cannot use this folder, because it does not support the kind of background script that Chrome asks for (`service_worker`). Safari was not tried.
 
 ## Notes from a phone
 

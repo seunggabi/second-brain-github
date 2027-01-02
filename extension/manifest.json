@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Second Brain: save from a page",
+  "version": "0.1.0",
+  "description": "Opens the text that you selected in the dashboard on this computer. Nothing is saved without your click there.",
+  "minimum_chrome_version": "111",
+  "permissions": ["activeTab", "contextMenus", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Save the selected text"},
+  "options_ui": {"page": "options.html"},
+  "commands": {"_execute_action": {"suggested_key": {"default": "Alt+Shift+S"}}}
+}

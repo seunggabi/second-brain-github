@@ -18,6 +18,7 @@ import cli
 import hook
 import http_api
 import privacy
+import sign_in
 import trash
 from tests.test_brain import RepositoryTest
 
@@ -205,6 +206,12 @@ class ExampleRunTest(RepositoryTest):
         for name in ("Projects/plan.md", "Projects/Private/diary.md", "ideas.md"):
             (vault / name).write_text(f"An idea from {name}", "utf-8")
         ids["THREAD_ID"] = "t1"
+        remote = sign_in.Sessions(sign_in.state_path())
+        remote.add_client("c", "A client", [])
+        page = remote.ask("c", ["read"], resource="https://memory.example.org")
+        remote.decide(remote.page(page)["pairing"], True)
+        remote.open("c", remote.page(page)["secret"])
+        ids["SESSION_ID"] = next(iter(remote.read()["sessions"]))
         turn = dict(sender="human", text="Plan a trip")
         Path(folder.name, "conversations.json").write_text(
             json.dumps([dict(uuid="t1", chat_messages=[turn, turn, turn])]), "utf-8")
