@@ -64,7 +64,10 @@ class DeviceTest(RepositoryTest):
             self.assertNotIn("revision_on_github", found)
         with self.on("desktop"):
             brain.remember("an edit while the laptop is away")
-        for self.compared, wanted in (("ahead", "behind"), ("diverged", "diverged"), (store.NotFound("gone"), "diverged"), (store.Offline("away"), "unknown")):
+        # What store.api raises for HTTP 404.
+        gone = RuntimeError("GitHub request failed.")
+        gone.missing = True
+        for self.compared, wanted in (("ahead", "behind"), ("diverged", "diverged"), (gone, "diverged"), (store.Offline("away"), "unknown")):
             self.assertEqual(self.state("laptop")["state"], wanted)
 
     def test_the_count_is_of_now_and_holds_no_text_or_path(self):

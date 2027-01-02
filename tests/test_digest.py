@@ -490,7 +490,7 @@ class HiddenEverywhereTest(DigestCase):
              "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import", "phone_shortcut",
              # test_team looks at what its preview of a removal names.
              "team",
-             # It asks in a terminal. test_evidence looks at what it shows.
+             # It asks in a terminal before it writes. Its lists are for the user and mark a digest that is hidden from recall, see test_evidence.
              "evidence",
              "share", "unshare"}
     MARKED = {"get", "history", "list_recent", "list_page"}

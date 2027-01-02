@@ -46,7 +46,8 @@ def stated(row):
 def pairs(snapshot, project=""):
     """Yield (note, line, other note, its line, first day, end) for facts that differ on common days in one project and scope."""
     groups = defaultdict(list)
-    for row in digest.kept(snapshot):
+    rows = brain.stored(snapshot)
+    for row in rows if project else brain.unarchived(snapshot, rows):
         if "Fact:" in row["text"] and row["status"] in ("active", "canonical") and not digest.is_digest(row) and project in ("", row["project"]):
             scope = frozenset(plain(t) for t in row["tags"] if t.casefold().startswith(SCOPE))
             for key, said in stated(row).items():

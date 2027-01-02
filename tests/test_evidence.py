@@ -161,6 +161,14 @@ class DerivedTest(RepositoryTest):
         evidence.mark(later, "checked", self.a, self.wrong, revision(later))
         self.assertIn(later, self.open())
 
+    def test_a_digest_of_the_wrong_revision_is_found_and_marked_as_hidden(self):
+        source, tomorrow = noted("The ferry costs nine euros per trip."), str(date.today() + timedelta(1))
+        digest = brain.save_digest("p", "Ferry: nine euros.", str(date.today() - timedelta(1)), tomorrow, [brain.Source(id=source, revision=1)])["id"]
+        derived.wrong(source, 1, 1)
+        [found] = derived.trace(source)["open"]
+        self.assertEqual((found["id"], found["cites_revision"]), (digest, "known"))
+        self.assertTrue(found["hidden_from_recall"])
+
     def test_what_is_not_on_the_list_or_changed_is_refused(self):
         commits = self.github.commits
         for call in (lambda: self.settle(self.other, "confirm"), lambda: self.settle(self.b, "confirm", "text"), lambda: self.settle(self.b, "correct"),

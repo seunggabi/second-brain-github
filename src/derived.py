@@ -49,7 +49,8 @@ def sentences(text):
 
 def found(snapshot, root, mark):
     """Return the notes that draw on this revision, the nearest first. A circle ends where it meets a note again."""
-    children = drawn(r for r in digest.kept(snapshot) if r["project"] == root["project"])
+    # Not brain.live: a digest leaves recall when its source is corrected, and that one has to be found.
+    children = drawn(r for r in brain.stored(snapshot) if r["project"] == root["project"])
     version = next((v for v in (root, *(h["before"] for h in root["history"])) if digest.fingerprint(v) == mark["about"]), None)
     false = sentences(version["text"]) if version else set()
     if digest.fingerprint(root) != mark["about"]:
@@ -66,7 +67,7 @@ def found(snapshot, root, mark):
             if row["status"] != "deprecated":
                 said = " ".join(text.split())
                 out.append(dict(id=row["id"], revision=row["revision"], state=state or "open", chain=steps, copied=any(s in said for s in false),
-                                cites_revision="known" if cited else "unknown", **digest.excerpt(text, 300), **store.mark(row)))
+                                cites_revision="known" if cited else "unknown", **digest.excerpt(text, 300), **brain.hidden_mark(snapshot, row), **store.mark(row)))
             if state == "dismissed":
                 continue
             # What was written from the corrected text does not hold the error. Before that, every version may.

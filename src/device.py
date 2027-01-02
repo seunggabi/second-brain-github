@@ -31,7 +31,9 @@ def relation(repo, mine, head):
         ahead = store.api(f"repos/{repo}/compare/{mine}...{head}?per_page=1")["status"] == "ahead"
     except (store.Offline, limits.RateLimited):
         return "unknown"
-    except store.NotFound:
+    except RuntimeError as error:
+        if not getattr(error, "missing", False):
+            raise
         # GitHub no longer has the commit, so the history was written again.
         ahead = False
     return "behind" if ahead else "diverged"
