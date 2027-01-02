@@ -3,6 +3,7 @@ import re
 
 import brain
 import digest
+import handoff
 import organize
 import store
 import tasks
@@ -23,8 +24,8 @@ def issue_work(repo: str, number: int) -> dict:
 
     repo: OWNER/NAME. Nothing is asked or written on GitHub, so the answer is the same on every branch.
     To attach notes, add the returned tag with bulk_edit after the user agrees, or pass it in the tags of remember. Also
-    give the tag verification to a note about a step that was checked, and handoff to one for the next session.
-    imported holds copies and other text by others. It is never the last verified step.
+    give the tag verification to a note about a step that was checked. handoffs: the confirmed ones that were written from
+    these notes, for get_handoff. imported holds copies and other text by others. It is never the last verified step.
     """
     tag, snapshot = tag_of(repo, number), store.load()
     notes = organize.permitted(snapshot)
@@ -51,10 +52,12 @@ def issue_work(repo: str, number: int) -> dict:
 
     # A draft is not confirmed, so it is no verified step.
     step = max((r for r in own if "verification" in r["tags"] and r["status"] != "draft"), key=lambda r: r["created_at"], default=None)
-    kinds = dict(decisions=[r for r in own if digest.kind_of(r) == "decision"], handoffs=[r for r in own if "handoff" in r["tags"]])
-    named = {r["id"] for r in [*work, *kinds["decisions"], *kinds["handoffs"], *([step] if step else [])]}
+    kinds = dict(decisions=[r for r in own if digest.kind_of(r) == "decision"])
+    named = {r["id"] for r in [*work, *kinds["decisions"], *([step] if step else [])]}
+    handoffs = [dict(id=r["id"], project=r["project"], until=handoff.ends(r)) for r in digest.kept(snapshot) if digest.is_handoff(r)
+                and {*digest.drawn_from(r)} & {a["id"] for a in attached} and not handoff.problem(snapshot, r, notes)]
     return dict(tag=tag, last_verified=dict(about(step), **digest.excerpt(step["text"], 1000)) if step else None,
                 blockers=first([b for b in map(blocked, work) if b]), open_tasks=first([about(r) for r in work]),
-                **{k: first([about(r) for r in rows]) for k, rows in kinds.items()},
+                **{k: first([about(r) for r in rows]) for k, rows in kinds.items()}, handoffs=first(handoffs),
                 other_notes=first([about(r) for r in own if r["id"] not in named]),
                 imported=first([about(r) for r in attached if store.from_others(r)]))

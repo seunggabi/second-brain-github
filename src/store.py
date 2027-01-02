@@ -833,9 +833,10 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         row = row if before else digest.unheld(row)
     elif not settled and owns != ANY:
         row = keep_reserved(row, before, writer, strict, owns)
-    # Here, so that no tool can forget it. claim_task has compared the key.
+    # Here, so that no tool can forget them. claim_task has compared the key.
     if writer == CLIENT and before and owns != (brain.claims.PREFIX,):
         brain.claims.refuse(row, before)
+        brain.handoff.refuse(row, before)
     if settled or digest.is_held(row):
         return row
 

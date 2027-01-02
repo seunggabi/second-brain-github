@@ -1261,6 +1261,7 @@
   "a source is in the trash or missing": "una fuente está en la papelera o falta",
   "a source changed": "una fuente cambió",
   "unconfirmed digest": "compendio sin confirmar",
+  "handoff, only get_handoff reads it": "traspaso, solo lo lee get_handoff",
   "Saved directly": "Guardado directo",
   "Session capture": "Captura de sesión",
   "Imported": "Importado",

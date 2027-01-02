@@ -89,6 +89,13 @@ class IssueWorkTest(TaskCase):
             found = self.work()
         self.assertEqual((found["last_verified"], sum(v["count"] for v in found.values() if isinstance(v, dict))), (None, 0))
 
+    def test_a_handoff_written_from_an_attached_note_is_named_once_it_is_confirmed(self):
+        key = brain.handoff.draft_handoff("p", "Mend the cart", [], [], "Try two items", [brain.Source(id=self.step, revision=1)])["id"]
+        self.assertEqual(self.work()["handoffs"]["count"], 0)
+        brain.set_status(key, "active")
+        self.assertEqual(self.ids(self.work()["handoffs"]), [key])
+        self.assertEqual(self.work("acme/other")["handoffs"]["count"], 0)
+
     def test_another_branch_shows_the_same_work(self):
         folder, here = tempfile.TemporaryDirectory(), os.getcwd()
         self.addCleanup(folder.cleanup)

@@ -180,6 +180,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `claim_task` lets one AI client hold a task while it works on it. The claim ends by itself, and another client can then take the task over. An older version keeps the claim as a tag and does not enforce it. (#464)
 - `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
 - `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
+- `draft_handoff` and `get_handoff` pass work from one AI client to another. You read and confirm the text first, it ends by itself, and it stays hidden when a note behind it may not be shown any more. An older version treats it as a digest. (#437)
 
 ### Changed
 

@@ -710,6 +710,9 @@ class ScenarioTest(TransportContract):
             shelf = (await server.call("remember", content="Build a shelf", project="ops", task=True))["id"]
             await ok(server, dict(claimed=True, changed=True), "claim_task", id=shelf, action="claim", key="k" * 16, expected_revision=1)
             await ok(server, dict(tag="issue:acme/shop#12", last_verified=None), "issue_work", repo="Acme/Shop", number=12)
+            handed = (await ok(server, dict(created=True, confirmed=False), "draft_handoff", project="ops", goal="Build a shelf", verified=[],
+                               open_questions=[], next_action="Buy wood", sources=[dict(id=shelf, revision=2)]))["id"]
+            self.assertIn("has not confirmed", str(await server.raw("get_handoff", dict(id=handed))))
 
             await ok(server, dict(project="ops", applied=True, before={}, after=dict(description="Our servers", aliases=["infra"],
                                                                                      archived=False)),

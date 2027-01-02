@@ -481,13 +481,15 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"claim_task", "settle_held", "purge", "retention", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"claim_task", "draft_handoff", "settle_held", "purge", "retention", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
     FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "notion", "notion_pages", "vault", "calendar",
              "check_cache", "check_backup", "disk", "drill", "remote", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
              "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import", "phone_shortcut",
+             # test_handoff looks at when it gives its text.
+             "get_handoff",
              # test_team looks at what its preview of a removal names.
              "team",
              "share", "unshare"}

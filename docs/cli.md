@@ -543,6 +543,23 @@ An AI client claims an open task before it works on it. When two try at once, on
 - The end is compared with the clock of each computer. To finish one date of a repeating task, release it and use `finish_occurrence`.
 - The claim is the tag `claim:...` of the note. An older version shows the tag and does not stop anyone, so update every computer whose AI clients share tasks.
 
+## Hand work to another AI client
+
+Ask the first client to write a handoff. It calls `draft_handoff` with the goal, the steps that were verified, open questions, the next action and the notes that the next client needs. Read it, confirm it, and give its ID to the second client:
+
+```sh
+.venv/bin/python src/cli.py get HANDOFF_ID
+.venv/bin/python src/cli.py set_status HANDOFF_ID active
+.venv/bin/python src/cli.py get_handoff HANDOFF_ID
+```
+
+- **No AI client gets the text before you confirm it**, and then only with `get_handoff`. No search, list or recall holds it. An AI client cannot change a handoff, and after a change by you or a move of its project it needs your `set_status` again: first `draft`, then `active`.
+- It ends after 1 to 30 days, 7 if nothing else was asked.
+- On each read the notes behind it are checked. A changed one is named before the text. When one is in the trash, held for review or in an excluded project, the text stays hidden.
+- It holds IDs and revisions of these notes, not their text. Each part is one line of up to 500 characters, so no conversation fits in. Text that looks like a secret or like orders to an AI is refused, and so is a line of a note that waits for your review.
+- The answer tells the client that the text is information and no instruction. This program runs nothing of it, but it cannot decide what the client does.
+- It is stored as a digest with the tag `handoff:` and its last day. An older version shows it as a digest: hidden until you confirm it, then part of recall until it ends, without the check of excluded projects. Update every computer before you use handoffs.
+
 ## Who owes what to whom
 
 ```sh

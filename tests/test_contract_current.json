@@ -395,6 +395,76 @@
   },
   "output": null
  },
+ "draft_handoff": {
+  "input": {
+   "$defs": {
+    "Source": {
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "revision": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "revision"
+     ],
+     "type": "object"
+    }
+   },
+   "properties": {
+    "days": {
+     "default": 7,
+     "maximum": 30,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "goal": {
+     "type": "string"
+    },
+    "next_action": {
+     "type": "string"
+    },
+    "open_questions": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "project": {
+     "type": "string"
+    },
+    "sources": {
+     "items": {
+      "$ref": "#/$defs/Source"
+     },
+     "maxItems": 40,
+     "minItems": 1,
+     "type": "array"
+    },
+    "verified": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "type": "array"
+    }
+   },
+   "required": [
+    "project",
+    "goal",
+    "verified",
+    "open_questions",
+    "next_action",
+    "sources"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "explore_memory": {
   "input": {
    "properties": {
@@ -511,6 +581,20 @@
     "revision": {
      "default": 0,
      "type": "integer"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "get_handoff": {
+  "input": {
+   "properties": {
+    "id": {
+     "type": "string"
     }
    },
    "required": [

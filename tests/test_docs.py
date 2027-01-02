@@ -196,6 +196,7 @@ class ExampleRunTest(RepositoryTest):
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
         ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID", "CLAIMED_ID")})
         ids["NEEDED_ID:REVISION"] = f"{ids['NEEDED_ID']}:1"
+        ids["HANDOFF_ID"] = brain.handoff.draft_handoff("printer", "Go on", [], [], "Look", [brain.Source(id=brain.remember("printer log", "printer")["id"], revision=1)])["id"]
         ids["OWED_ID"] = brain.remember("a promise", "home", owed_by="Robin")["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         rubbish = brain.remember("rubbish", "home")["id"]

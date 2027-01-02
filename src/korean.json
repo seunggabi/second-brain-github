@@ -1255,6 +1255,7 @@
   "a source is in the trash or missing": "출처가 휴지통에 있거나 없음",
   "a source changed": "출처가 바뀜",
   "unconfirmed digest": "확인하지 않은 요약",
+  "handoff, only get_handoff reads it": "인계 글, get_handoff로만 읽음",
   "Saved directly": "직접 저장",
   "Session capture": "세션 기록",
   "Imported": "가져옴",

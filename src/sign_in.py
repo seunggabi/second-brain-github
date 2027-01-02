@@ -32,13 +32,13 @@ SCOPES = ("read", "write")
 # The scope of every tool and REST address. What is not listed here is closed to remote programs.
 NEEDS = {name: scope for scope, names in dict(
     read="""search_memories recall get list_recent history list_projects connections brief get_prompt_capsule digest review_stale
-        suggest_links suggest_merges review_held identity explore_memory find_memories list_tags check_links blocked_tasks issue_work
+        suggest_links suggest_merges review_held identity explore_memory find_memories list_tags check_links blocked_tasks issue_work get_handoff
         list_decisions calibration standing_instructions
         /mcp /health /config /quota /stats /graph /stats/recalled /list /trash /recall /entry /entry/history /projects
         /connections /brief /digest /prompt-capsules/core /prompt-capsules/project""",
     write="""save_memory update_memory delete_memory remember append update set_status forget undo move_project link unlink resolve
         move_task save_digest keep bulk_edit undo_bulk set_project rename_tag set_repeat finish_occurrence record_decision
-        resolve_decision claim_task
+        resolve_decision claim_task draft_handoff
         /capture /append /update /status /forget /undo /link /unlink /loops/resolve /loops/move""").items()
     for name in names.split()}
 # What is open without a session. Everything else is closed, also an address that somebody adds and names nowhere.

@@ -525,7 +525,7 @@ def shown(snapshot, row, version=None, asked=False):
     if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
         out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
-        out["text"] = digests.WITHHELD
+        out["text"] = digests.HANDOFF_TEXT if digests.for_user_only(row) else digests.WITHHELD
     if row.get("shared") and store.WRITER.get() == store.USER:
         out["shared"] = row["shared"]
     return out
@@ -2410,6 +2410,7 @@ import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
 import claims  # noqa: E402  registers the claim tool
 import issue_work  # noqa: E402,F401  registers the view of an issue
+import handoff  # noqa: E402,F401  registers the handoff tools
 
 if __name__ == "__main__":
     import phone

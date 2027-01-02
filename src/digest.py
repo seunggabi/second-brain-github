@@ -158,7 +158,7 @@ RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", 
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
-                      r"|volatility|owed-by|owed-to|claim):|review:burst$")
+                      r"|volatility|owed-by|owed-to|claim|handoff):|review:burst$")
 OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
 
 
@@ -250,7 +250,7 @@ def masked(row):
     Every screened field goes. A client needs the project and the marks of the hold, so these stay if they are no orders.
     """
     if not is_held(row):
-        return row
+        return dict({k: v for k, v in row.items() if k != "history"}, text=HANDOFF_TEXT) if for_user_only(row) else row
     plain = lambda text: not passages(dict(text=text))
     gone = {"history", "part", *(KEYS.get(name, name) for name, _ in screened_fields(row))}
     out = dict({k: v for k, v in row.items() if k not in gone}, text=HELD_TEXT, tags=[t for t in row["tags"] if queue_tag(t) and plain(t)])
@@ -445,6 +445,21 @@ def is_digest(row):
     return isinstance(row.get("source"), str) and bool(MARK.fullmatch(row["source"]))
 
 
+# A digest with this tag and its last day is a handoff, see handoff.py. Only get_handoff gives its text to an AI client.
+HANDOFF = "handoff:"
+HANDOFF_TEXT = "[Handoff: read it with get_handoff once the user has confirmed it]"
+
+
+def is_handoff(row):
+    return is_digest(row) and any(t.startswith(HANDOFF) for t in row["tags"])
+
+
+def for_user_only(row):
+    import store
+
+    return is_handoff(row) and store.WRITER.get() == store.CLIENT
+
+
 def is_proposal(row):
     """Tell whether this is a digest that the user has not confirmed. Active and canonical confirm it."""
     if not is_digest(row) or row["status"] in ("active", "canonical"):
@@ -465,12 +480,14 @@ def hidden_reason(snapshot, row):
         return "outdated digest, a source is in the trash or missing"
     if is_proposal(row):
         return "unconfirmed digest"
-    return "outdated digest, a source changed" if changes else None
+    if changes:
+        return "outdated digest, a source changed"
+    return "handoff, only get_handoff reads it" if is_handoff(row) else None
 
 
 def text_withheld(snapshot, row):
-    """Tell whether a digest may still repeat the text of a deleted note."""
-    return is_digest(row) and sources_gone(source_changes(snapshot, row))
+    """Tell whether a digest may still repeat the text of a deleted note, or is a handoff that an AI client asks for."""
+    return is_digest(row) and (for_user_only(row) or sources_gone(source_changes(snapshot, row)))
 
 
 def sources_gone(changes):
@@ -603,7 +620,7 @@ def saved(snapshot, project, tag, limit=5):
     for row in rows[:limit]:
         _, start, end, _ = MARK.fullmatch(row["source"]).groups()
         changes = source_changes(snapshot, row)
-        shown = not sources_gone(changes) and not any("text" in d for d in out)
+        shown = not text_withheld(snapshot, row) and not any("text" in d for d in out)
         out.append(dict(id=row["id"], revision=row["revision"], start=start, end=end, confirmed=not is_proposal(row),
                         sources=drawn_from(row), source_changes=changes,
                         **(marked(row, DIGEST_CHARS) if shown else {})))
