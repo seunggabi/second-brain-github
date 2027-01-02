@@ -149,6 +149,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - The dashboard also speaks Spanish: choose it in **Settings**.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 - A guide to [erase text from the Git history](docs/erase-history.md) by hand, with what stays anyway and what the program does afterwards. The answer of `purge` and the privacy scan now link it in place of GitHub's guide. (#310)
+- When a note is refused only because a long name in it looks like a random token, the dashboard shows that part and lets you save the text as it is, once. Card numbers, labelled passwords and tokens of the formats that the filter knows are not offered when they stand alone or after `_` or `-`. The MCP tools, commands, the local API and imports have no such way. It takes a request with the session token of the dashboard, which another program on your computer could use if it can read it.
+- `drill` passes a backup with notes that only the secret filter would keep out of an import, and names them in `import_would_refuse`. The report of an import also shows the project and the day of a refused note.
+- **Reminders in this browser**, under Settings in the dashboard, shows due notes as push messages in place of the notification of the system. It is off until you click it, a message says only that something is due, and the push service of the browser's maker carries it, encrypted.
 - `cli.py mailbox` shows chosen days of an IMAP mailbox as notes and saves them when you say yes. It only reads the mailbox and keeps no password. It was not tried with a real provider yet. (#41)
 - `cli.py mail` no longer saves a message in a second note when a later file holds more of its thread and the messages name only the one before. (#41)
 
@@ -263,6 +266,11 @@ Nothing has been released yet. This is what the first version holds so far.
 - On a narrow screen the form for a new note is one line, **Write a memory**, in every view but the Library, so that the view itself is in sight. It opens with a tap and stays open while something is in it. (#379)
 - Times in the dashboard are short everywhere, without seconds and the time zone, also for a session to review. (#382)
 - In the Korean dashboard a particle is joined to the English word, number or value before it, such as "GitHub에". (#381)
+- A backup file that you choose in **Settings** before the first list of notes has come is read, and after an error the same file can be chosen again. (#397)
+- The notice of something that was saved keeps its **Undo** when the answer of an older refresh, saved search or question comes. (#400)
+- **Keep in this browser and send later** goes away while the text is saved again, so that an older text is not kept beside it, and it says when you changed the text meanwhile. (#401)
+- Leaving or reloading the dashboard asks as long as a change is not saved, also when several wait, such as two cards moved one after the other. (#402)
+- When a captured session goes on while you review it, the page says that its new part was added only when it stands there. Until then it says that it is being read. (#404)
 
 ### Security
 

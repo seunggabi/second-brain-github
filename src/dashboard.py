@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import html
 import http.client
 import json
@@ -39,6 +40,7 @@ import overview
 import phone
 import portability
 import proposals
+import push
 import search_text
 import store
 import tasks
@@ -60,6 +62,8 @@ STATUSES = brain.digests.STATUSES
 TOKEN = secrets.token_urlsafe(32)
 # The largest real request is an edit in the original format: a 950 KB note sent twice.
 BODY_LIMIT = 2 * 1024 * 1024
+# What the page sets anew for each try of the same change.
+PER_TRY = ("operation", "again", "not_secret")
 # The keys of changes that are being written now.
 RUNNING, LOCK = set(), threading.Lock()
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
@@ -115,14 +119,18 @@ def asked(header):
     return best
 
 
+# /clip is the small page that the bookmark opens, and /push.js shows the push messages.
+BESIDE = {"/clip": "clip.html", "/push.js": "push_worker.js"}
+
+
 async def index(request):
-    # /clip is the small page that the bookmark opens.
-    page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
+    name = BESIDE.get(request.url.path, PAGE.name)
+    page = PAGE.with_name(name).read_text("utf-8")
     # A chosen language stays. Without one the browser says which to use.
     chosen = request.cookies.get("brain_lang")
     page = translated(page, chosen if chosen in ("en", *LANGUAGES) else asked(request.headers.get("accept-language", "")))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
-    return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
+    return HTMLResponse(page.replace("__NONCE__", request.state.nonce), media_type="text/javascript" if name.endswith(".js") else None)
 
 
 def known(value, allowed):
@@ -492,6 +500,47 @@ def as_seen(action):
     return run
 
 
+# {key: (the request, the text that was refused), both as a hash}. In memory only, and each key works once.
+OFFERS, OFFERS_KEPT = {}, 50
+
+
+def by_hand(action):
+    """Let the user save once what was refused only because a long name looks like a random token.
+
+    The refusal brings a key, and the same request with that key passes if it would write exactly the text that was refused.
+    """
+    def run(data):
+        key = data.get("not_secret")
+        request = hashlib.sha256(json.dumps({k: v for k, v in data.items() if k not in PER_TRY}, sort_keys=True).encode()).hexdigest()
+        offered = OFFERS.pop(key, None) if isinstance(key, str) else None
+        hand = dict(allowed=offered[1] if offered and offered[0] == request else None, refused=None)
+        token = store.HAND.set(hand)
+        try:
+            return action(data)
+        except ValueError as error:
+            if text := hand["refused"]:
+                key = secrets.token_urlsafe(32)
+                OFFERS[key] = request, hashlib.sha256(text.encode()).hexdigest()
+                for old in list(OFFERS)[:-OFFERS_KEPT]:
+                    OFFERS.pop(old, None)
+                error.offer = dict(key=key, parts=brain.guard.random_tokens(text))
+            raise
+        finally:
+            store.HAND.reset(token)
+    return run
+
+
+def undo(data):
+    """Undo a change. by_hand tells when only a long name stops it, and then says what the user can do. AI clients do not come here."""
+    try:
+        return by_hand(lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]))(data)
+    except ValueError as error:
+        if hasattr(error, "offer"):
+            raise ValueError("The earlier text holds a part that looks like a random token. If it is an ordinary name, you can put the text back "
+                             "yourself: copy it from the history of this memory, choose Edit and save it there.") from None
+        raise
+
+
 def resolve(data):
     expected = data["expected"]
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
@@ -506,7 +555,7 @@ def perform(data):
     """
     if not data.get("operation"):
         return ACTIONS[data["action"]](data)
-    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k not in ("operation", "again")})
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k not in PER_TRY})
     operation.optional, operation.again = True, data.get("again") is True
     operation.edit = data["action"] == "edit"
     with LOCK:
@@ -794,11 +843,11 @@ ACTIONS = dict(
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
-    save=save,
+    save=by_hand(save),
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
-    edit=edit,
-    append=lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d))),
+    edit=by_hand(edit),
+    append=by_hand(lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d)))),
     landed=landed,
     move=as_seen(lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS))),
     settle=as_seen(lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", ""))),
@@ -814,7 +863,7 @@ ACTIONS = dict(
     proposals=lambda d: proposals.page(),
     review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
-    annotate=annotate,
+    annotate=by_hand(annotate),
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=as_seen(lambda d: brain.forget(d["id"])),
@@ -822,9 +871,9 @@ ACTIONS = dict(
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),
     set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
-    undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
-    resolve=resolve,
-    review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
+    undo=undo,
+    resolve=by_hand(resolve),
+    review=by_hand(lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"])),
     reopen=lambda d: decisions.reopen(d["id"]),
     instructions=lambda d: decisions.preview_instructions(d["project"], d["prompt"], d["text"], d["triggers"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
@@ -854,6 +903,8 @@ ACTIONS = dict(
     dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
+    push=lambda d: push.page(d["endpoint"]), push_key=lambda d: push.key(), push_test=lambda d: push.test(d["endpoint"]),
+    push_on=lambda d: push.on(d["subscription"], d["key"]), push_off=lambda d: push.off(d["endpoint"], d.get("everywhere") is True),
 )
 
 
@@ -928,14 +979,14 @@ def failure(error):
         return dict(error=str(error), kind="invalid"), 400
     # Subclasses such as JSONDecodeError carry details that were not written for the page.
     if type(error) is ValueError:
-        return dict(error=str(error), kind="invalid"), 400
+        return dict(error=str(error), kind="invalid", **(dict(offer=error.offer) if hasattr(error, "offer") else {})), 400
     # Both say that nothing was sent or changed, so the page can offer to keep the text and send it later.
     if type(error) is RuntimeError or isinstance(error, (store.Offline, store.Unconfirmed, limits.RateLimited)):
         return dict(error=str(error), kind=access_problem()), 502
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/push.js", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):
@@ -948,6 +999,8 @@ async def protect(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+        # Without this line script-src refuses every worker. It allows one file, by its whole address.
+        f"worker-src http://{ADDRESS}/push.js; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"
     )
     return response

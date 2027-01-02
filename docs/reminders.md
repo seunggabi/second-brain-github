@@ -128,6 +128,16 @@ A note without a due date shows the dates that its text names when you open it i
 - Reminders work by day. A time in the text is not used.
 - To put a note off, use **Snooze**. To change or remove its due date, use **Edit**.
 
-## Phone and browser push
+## Messages of your browser
 
-Push notifications are not supported. A browser gets them only from a server that it can reach over HTTPS at any time, and this program has no such server: the dashboard runs on your computer only while you use it. A push would also need a public address, stored subscriptions with their keys, and a way to test and revoke them.
+A browser can show the reminders in place of the notification of your system. This is off until you click **Turn on in this browser** under **Settings** in the dashboard, and your browser asks for permission only after that click. It needs the [hourly schedule](#run-it-every-hour) too, and Node.js 18.3 or newer, which setup uses anyway.
+
+- **The push service of your browser's maker carries each message**, for example that of Google, Mozilla or Apple. It is encrypted for your browser ([RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)), so the service cannot read it. The service does see when a message is sent, its size, and the network address of your computer.
+- A message says only that something is due. It never holds the text or the title of a note, or the name of a project, also with `--show-text`. Click it to see the notes in the dashboard, which has to be running. The link for signing in is not in the message, so without an open dashboard the page asks for it.
+- **You are told once.** When a push service took the message, your system shows no notification, and the message shows only while the browser runs, or when it starts within a day. When no service took it in time, your system shows the notification as before. If the answer of a service gets lost after it took the message, you can see both.
+- Every browser that you turn on shows the message. Up to ten can be on, and the setting counts for all [profiles](cli.md#profiles-for-several-accounts) of this computer. The weekly notice stays a notification of your system.
+- **Send a test** sends one to this browser. **Turn off** also removes its address, and the private key goes with the last browser. A browser that its push service no longer knows is removed by itself.
+- The key and the addresses of the browsers are in `~/.second-brain-github/push.json`, which only your user account can read. They are never in your notes repository, a log or an error message.
+- Messages are sent only over HTTPS to a public address. An address of your computer or of a private network is refused, and no redirect is followed.
+- If you start the dashboard on another port, turn it on there again: to a browser that is another site.
+- **A phone cannot use this yet.** A browser takes push messages only on a page with an HTTPS address, or on the computer itself, and the dashboard answers only at `127.0.0.1`. An iPhone also needs a web app manifest, which the page does not have.

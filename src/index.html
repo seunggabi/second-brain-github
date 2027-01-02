@@ -61,7 +61,7 @@ label>input,label>textarea,label>select{margin-top:4px;color:var(--ink);font-siz
 .check input{width:22px;min-height:22px;margin:0;accent-color:var(--green)}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
-.error{color:var(--red);font-weight:600}
+.error,[data-unread]{color:var(--red);font-weight:600}
 .error:empty{display:none}
 
 header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding-top:16px;padding-bottom:12px}
@@ -443,6 +443,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
 <p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
+<section aria-labelledby="push-title"><h2 id="push-title">Reminders in this browser</h2>
+<p class="hint">The reminders that you schedule can come as a message of this browser, in place of the notification of your system. They then show only while the browser runs, or when it starts within a day. A message says only that something is due. The push service of the browser’s maker carries it, encrypted.</p><div id="push-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -744,7 +746,7 @@ const importing = async (file, fields) => {
   const mark = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join()
   if (importing.marks.has(file) && importing.marks.get(file) !== mark) throw {kind:'file'}
   importing.marks.set(file, mark)
-  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
+  return send('/import?' + new URLSearchParams({...data && {repo:data.repo}, ...fields}), bytes)
 }
 importing.marks = new WeakMap()
 /* The press that is under way, and how many answers wait for its click: drawing the page would replace or move what is pressed. */
@@ -830,12 +832,33 @@ const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
   // Also after an error, because only the answer can be lost.
-  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+  const asked = JSON.stringify([action, {...fields, operation:undefined, again:undefined}])
+  const result = await request(action, {...fields, ...seen && {seen}, not_secret:pass?.asked === asked ? pass.key : undefined}).catch(error => {
+    if (error.offer) error.offer.asked = asked
+    throw error
+  }).finally(() => {
     for (const id of ['ai-changes', 'large-changes', 'projectbook']) $(id).old = true
   })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
+/* The answer that a refused text holds no secret: the key from the server, and the save that it is for. */
+let pass = null
+/* Show what was taken for a random token and let the reader say that it is none. The server gives this for nothing else, and checks it again. */
+function offerPass(error, offer, send) {
+  const form = error.closest('form'), box = el('div', {data:{offer:''}},
+    el('p', {role:'alert'}, 'Only what is shown here was taken for a random token. If it is an ordinary name, you can save the text as it is, this one time. It then stays in your private GitHub repository and its history.'),
+    oldText(offer.parts.join('\n'), 'Taken for a random token'),
+    button('This is not a secret, save it', () => {
+      box.remove()
+      pass = offer
+      send()
+    }))
+  form.querySelector('[data-offer]')?.remove()
+  error.after(box)
+  // The answer is for the text that was refused.
+  form.addEventListener('input', () => box.remove(), {once:true})
+}
 // The revisions that this page wrote after one that it showed. They are no change by another device.
 const own = new Map()
 function queued(job) {
@@ -852,6 +875,8 @@ async function submit(form, job, open) {
   const all = [...form.elements].filter(c => !c.disabled), focused = document.activeElement, sent = open?.value
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
   const typed = JSON.stringify(all.map(c => c.value)), controls = open ? [send] : all
+  const answer = pass
+  form.querySelector('[data-offer]')?.remove()
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
@@ -863,6 +888,8 @@ async function submit(form, job, open) {
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
+  if (pass === answer) pass = null
+  if (failure?.offer && typed === JSON.stringify(all.map(c => c.value))) offerPass(error, failure.offer, () => { send.focus(); form.requestSubmit() })
   if (failure) error.textContent = failed('saved', failure) + (open && parted(open, sent) ? lost(failure)
     ? ' The first part of this text may already be saved. Look for it before you save it again.' : ' The first part of this text was not saved. What you typed after it was not sent yet.' : '')
   if (form.isConnected && document.activeElement === document.body || !open && form.contains(focused)) focused.focus()
@@ -896,8 +923,11 @@ function said(result, text, back, open) {
   say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}), open)
 }
 
+// How many notices there were. What waits for an answer compares it, so that it does not replace a newer one and its Undo.
+let notices = 0
 /* open: the ID of a note that the message is about. */
 function say(text, undo, open) {
+  notices++
   const toast = $('toast'), home = $('detail').open ? $('detail') : document.body
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
   if (toast.parentNode !== home) home.append(toast)
@@ -942,12 +972,14 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
   if (pressed) pressed.disabled = true
   try {
     const note = await write('undo', {id, revision, expected})
-    if (unchanged && unchanged()) note.deleted_at ? close() : await view(id)
+    const here = unchanged && unchanged()
+    if (here && note.deleted_at) close()
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
+    if (here && !note.deleted_at) await view(id)
   } catch (error) {
     if (pressed) pressed.disabled = false
-    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
     say(failed('changed', error), !refusal(error) && (() => undo({id, revision:expected}, pressed, revision)))
+    if ((refusal(error) || lost(error)) && unchanged && unchanged()) await view(id)
   }
   await load()
   refocus()
@@ -973,8 +1005,10 @@ function back(rules, pressed) {
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
 
+// True while a redraw gives the focus back. The reader stays where they are then.
+let redrawn = false
 /* A browser brings the line with the caret into sight, not the whole field, and WebKit does so a moment later. */
-addEventListener('focusin', ({target}) => target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
+addEventListener('focusin', ({target}) => !redrawn && target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
   // A field that moves under a press would select text.
   while (hold) await hold
   if (target === document.activeElement) uncover()
@@ -1057,22 +1091,25 @@ const writtenAt = draft => { try { return new Date(draft.at).toISOString() } cat
 // Another tab may have changed the list, so each change starts from what is stored now.
 const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
 
-/* A button for a save that surely did not reach GitHub. */
+/* A button for a save that surely did not reach GitHub. The next save takes it away, because its text could end up in both places.
+   done: empty the form, and tell whether all of the text was still there. */
 function offerQueue(place, error, fields, done) {
-  place.replaceChildren()
   if (!profile() || !UNREAD.includes(error.kind) || lost(error) || error.hint) return
   const {text, project, tags, due, due_time} = fields
-  place.append(button('Keep in this browser and send later', async () => {
+  const keep = button('Keep in this browser and send later', async () => {
     try {
       await request('check', {text, project, tags})
-    } catch (problem) { return say(sentence(problem)) }
+    } catch (problem) { return place.contains(keep) && say(sentence(problem)) }
+    // The text was kept by an earlier press, or is on its way to GitHub again.
+    if (!place.contains(keep)) return
     if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, due_time, task:!!fields.task, target:fields.target ?? null}]))
       return say('Not kept. This browser does not let the page store anything more.')
     place.replaceChildren()
-    done()
+    const rest = done()
     queue()
-    say('Kept in this browser only. It is not in GitHub yet.')
-  }))
+    say('Kept in this browser only. It is not in GitHub yet.' + (rest ? '' : CHANGED))
+  })
+  place.append(keep)
 }
 
 /* A kept draft that turned out to hold a secret is stored nowhere any more. Its text is only in this form. */
@@ -1278,13 +1315,18 @@ async function captured(given) {
     } catch (error) {
       event.target.disabled = false
       if (told) {
-        told.textContent = failed('saved', error)
+        // The part that the refusal names is not here yet, and the same press would be refused again until it is.
+        const grown = pressed.disabled = !!of && !!error.error?.startsWith('This session went on')
+        let unread
+        told.textContent = grown ? 'This session has a new part. It is being read…' : failed('saved', error)
         // Nothing was saved as far as anybody knows, so what stands in the box is kept if the session is gone.
         if (text) delete text.dataset.sent
         // A session that went on shows its new part, and the error stays with it.
-        if (of) await request('captures').then(captured, () => {})
+        if (of) await request('captures').then(captured, problem => unread = problem)
+        pressed.disabled = false
+        const words = grown && unread ? 'This session has a new part, but it could not be read. ' + sentence(unread) : failed('saved', error)
         const again = told.isConnected ? told : box.querySelector(`li[data-key="${CSS.escape(of)}"] .error`)
-        again ? again.textContent = told.textContent : say(told.textContent)
+        again ? again.textContent = words : say(words)
         if (document.activeElement === document.body) [...form.querySelectorAll('button')].find(b => b.textContent === pressed.textContent)?.focus({preventScroll:true})
         return
       }
@@ -1493,7 +1535,8 @@ function searches() {
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
     $('list').replaceChildren()
-    load().then(read => read && data.rows.length === 0 && goneProjects().length && say(goneProjects().map(goneText).join(' ')))
+    const before = notices
+    load().then(read => read && before === notices && data.rows.length === 0 && goneProjects().length && say(goneProjects().map(goneText).join(' ')))
   }
   const name = el('input', {required:true, maxLength:80, placeholder:'Name', aria:{label:'Name of this search'}})
   const save = el('form', {onsubmit:event => {
@@ -1629,7 +1672,8 @@ async function load(message = '') {
       $('problem').replaceChildren()
       render(query, mode, message)
     })
-    uncover()
+    // Nothing moved in the window of a note, so it must not scroll under who reads it.
+    if (!$('detail').open) uncover()
     return true
   } catch (error) {
     if (mine !== turn) return
@@ -2163,17 +2207,17 @@ async function projectSummary(name, box) {
       do {
         if (done) { plan = done; again = 'Nothing was moved, because the project has other notes now. ' }
         if (!plan.count) return say('This project has no notes to move.')
-        if (!agreed()) return say('')
+        if (!agreed()) return done && say('')
         say('Saving…')
         done = await write('empty_project', {project:name, seen:plan.seen, apply:true})
       } while (!done.undo)
-      await load()
-      projectSummary(name, box)
       say(`${notes(done.count)} moved to the trash.` + (done.count + (done.unconfirmed || 0) < plan.count ? ` ${plan.count - done.count - (done.unconfirmed || 0)} stayed.${done.stopped ? '' : ' They changed in the meantime.'}` : '')
         + (done.unconfirmed ? ` ${done.unconfirmed} more may have been moved. Undo covers them too.` : '') + (done.stopped ? ' ' + worded(done.stopped) : ''), async () => {
         await revert(done.undo, null, 'restore_project')
         projectSummary(name, box)
       })
+      await load()
+      projectSummary(name, box)
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
   })
   const outdated = digest?.source_changes.length
@@ -2299,11 +2343,11 @@ async function week() {
     try {
       const saved = await write(action, fields)
       out.querySelector('h3').focus()
-      await load()
       say(typeof message === 'function' ? message(saved) : message, saved.changed !== false && (async () => {
         try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
         load()
       }))
+      await load()
     } catch (error) {
       event.target.disabled = false
       say(failed('changed', error))
@@ -2503,10 +2547,11 @@ addEventListener('visibilitychange', () => {
 })
 $('refresh').onclick = async () => {
   say('Refreshing…')
+  const mine = notices
   // The page says by itself what went wrong.
   const read = await load()
   overview()
-  say(read ? 'Up to date.' : '')
+  if (mine === notices) say(read ? 'Up to date.' : '')
 }
 
 /* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
@@ -2596,9 +2641,9 @@ function waiting_for(note, picked) {
     event.target.disabled = true
     try {
       await write(action, {id:note.id, target, type:'depends_on'})
+      say(message)
       await load()
       ;(document.querySelector(`[data-card="${note.id}"] .item`) || heading()).focus()
-      say(message)
     } catch (error) {
       event.target.disabled = false
       say(failed('changed', error))
@@ -2746,6 +2791,81 @@ function whatsNew() {
     button('Close', () => { box.replaceChildren(); heading().focus() })))
 }
 
+// ---- reminders in this browser ----
+const WORKER = window.trustedTypes ? trustedTypes.createPolicy('push', {createScriptURL:() => '/push.js'}).createScriptURL('') : '/push.js'
+// This scope holds no page, so the worker never stands between a page and the server.
+const registered = () => navigator.serviceWorker.getRegistration('/push.js')
+const subscription = async () => (await registered())?.pushManager.getSubscription()
+/* Start the worker, or take over its newest text. */
+async function working() {
+  const worker = await navigator.serviceWorker.register(WORKER, {scope:'/push.js', updateViaCache:'none'})
+  const next = worker.active || worker.installing || worker.waiting
+  while (!worker.active) {
+    if (next.state === 'redundant') throw new Error('The worker did not start.')
+    await new Promise(done => next.addEventListener('statechange', done, {once:true}))
+  }
+  return worker
+}
+async function pushOn() {
+  // Asked first, while the click still counts.
+  if (await Notification.requestPermission() !== 'granted') throw {error:'This browser does not allow notifications here, so nothing was turned on. Its settings for this site can change that.'}
+  const {key} = await request('push_key')
+  let made
+  try {
+    const worker = await working()
+    // One that was made with an earlier key cannot be used again.
+    await (await worker.pushManager.getSubscription())?.unsubscribe()
+    made = await worker.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key})
+  } catch {
+    // No key stays behind when nothing uses it.
+    await request('push_off', {endpoint:''})
+    throw {error:'The push service of this browser did not answer, so nothing was turned on.'}
+  }
+  try { await request('push_on', {subscription:made.toJSON(), key}) } catch (error) {
+    await made.unsubscribe().catch(() => {})
+    await request('push_off', {endpoint:made.endpoint}).catch(() => {})
+    throw error
+  }
+}
+async function pushOff(everywhere) {
+  const made = await subscription()
+  await request('push_off', {endpoint:made?.endpoint || '', everywhere})
+  // Nothing is sent any more, so what the browser does now cannot fail the change.
+  await made?.unsubscribe().catch(() => {})
+  await (await registered())?.unregister().catch(() => {})
+}
+async function pushes() {
+  const box = $('push-settings'), turn = box.turn = (box.turn || 0) + 1
+  if (!navigator.serviceWorker || !window.PushManager || !window.Notification) return box.replaceChildren(el('p', {}, 'This browser cannot get push messages here.'))
+  let found, made
+  try {
+    made = await subscription()
+    found = await request('push', {endpoint:made?.endpoint || ''})
+  } catch (error) { return box.turn === turn && unreadable(box, error, pushes) }
+  if (box.turn !== turn) return
+  // Its words are in the language that the page had then.
+  if (found.on) working().catch(() => {})
+  const change = (run, message) => async event => {
+    const pressed = event.target, all = box.querySelectorAll('button')
+    all.forEach(b => { b.disabled = true })
+    try {
+      await run()
+      say(message)
+    } catch (error) { say(sentence(error)) }
+    await pushes()
+    back(box, pressed)
+  }
+  box.replaceChildren(...[el('p', {}, found.on ? 'On in this browser.' : 'Off in this browser.'),
+    found.others > 0 && el('p', {}, `On in other browsers: ${found.others}`),
+    found.failed && el('p', {}, found.failed === 'try' ? 'The push service did not take the last test.' : 'No push service took the last message, so your system showed the notification.'),
+    el('div', {className:'row'}, found.on ? [button('Send a test', change(() => request('push_test', {endpoint:made.endpoint}), 'The push service took the test. The message should show in a moment.')),
+      button('Turn off in this browser', change(() => pushOff(false), 'Off. Your system shows the notifications again, unless another browser is on.'))]
+      : button('Turn on in this browser', change(pushOn, 'On. The next reminder comes as a message of this browser.')),
+    found.others > 0 && button('Turn off everywhere', change(() => pushOff(true), 'Off in every browser. Your system shows the notifications again.')))].filter(Boolean))
+}
+// A click on a message brings this page to the front.
+navigator.serviceWorker?.addEventListener('message', ({data}) => { if (data === 'today') location.hash = '#today' })
+
 // ---- all settings ----
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
@@ -2810,7 +2930,7 @@ async function preferred(given) {
     const told = el('p', {className:'error', role:'alert'}, problem ? worded(problem) : '')
     const save = async (fields, event) => {
       const typed = input.value, ticked = input.checked
-      event.target.disabled = true
+      event.target.disabled = form.writing = true
       told.textContent = ''
       box.last = name
       try {
@@ -2823,16 +2943,19 @@ async function preferred(given) {
           done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
         form.key = null
+        form.writing = false
+        // An answer on its way may still hold the value before.
+        box.turn++
         // What was typed since the press is a new change.
         const since = on ? input.checked !== ticked : input.value !== typed
         take(done.value)
         if (!since) display()
         if (form.contains(document.activeElement)) document.activeElement.blur()
+        say(done.note ? worded(done.note) : 'Saved.')
         await load()
         await preferred()
-        say(done.note ? worded(done.note) : 'Saved.')
       } catch (error) { told.textContent = sentence(error) } finally {
-        event.target.disabled = false
+        event.target.disabled = form.writing = false
         // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
         if (box.last === name && document.activeElement === document.body && (!told.textContent || form.changed())) $('set-' + name).focus()
       }
@@ -2848,10 +2971,10 @@ async function preferred(given) {
     return form
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
-  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone. One that is being saved is drawn by its own save.
   else found.forEach((setting, i) => {
     const inside = old[i].contains(document.activeElement)
-    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
+    if (old[i].writing || old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
     old[i].replaceWith(draw(setting))
     if (inside) $('set-' + setting.name).focus()
   })
@@ -3174,7 +3297,7 @@ function backup() {
     save.disabled = false
     save.focus()
   })
-  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${worded(r.reason ?? '')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${[r.project, r.reason && r.created_at && show(r.created_at), r.reason && worded(r.reason)].filter(Boolean).join(' · ')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
   const read = async () => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
@@ -3247,7 +3370,12 @@ function backup() {
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
         plan.removed_links > 0 && el('p', {}, `Links that will be left out, because their note is refused, or is neither in the file nor here: ${plan.removed_links}.`),
         fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
-    } catch (error) { if (here()) wrong(error) }
+    } catch (error) {
+      if (!here()) return
+      wrong(error)
+      // The same file can only be chosen again after this.
+      file.value = ''
+    }
   }
   file.onchange = read
   box.replaceChildren(el('p', {}, 'The file holds every note with its history, also the trash and notes held for review. It is not encrypted, so keep it in a safe place.'),
@@ -3517,6 +3645,8 @@ async function retain(days, before, pick) {
 
 // ---- one memory ----
 
+// Off while the note is read again after a change, because they would act on the version before it.
+let behind = []
 async function view(id, from = document.activeElement) {
   const again = open?.note.id === id && $('detail').open, mine = ++views
   if (!$('detail').open) {
@@ -3531,6 +3661,10 @@ async function view(id, from = document.activeElement) {
   // A refresh keeps the added text, so only a replaced window stops it. Another note also must not cover new typing.
   const here = $('sheet').firstElementChild, unchanged = watchSheet()
   const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
+  if (again) for (const b of $('sheet').querySelectorAll('.top ~ * button:enabled:not(form *,.item)')) {
+    b.disabled = true
+    behind.push(b)
+  }
   try {
     const fresh = await request('detail', {id})
     if (again && $('sheet').contains(composed)) await new Promise(done => uncomposed(composed, done))
@@ -3540,11 +3674,13 @@ async function view(id, from = document.activeElement) {
     if (again && saving()) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
-    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd]
+    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top]
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
     sheet()
+    // It is still the same window for who pressed Undo or Delete before this answer came.
+    if (again && here.matches('.top')) $('sheet').firstElementChild.replaceWith(here)
     for (const [name, value, told] of drafts) {
       const field = $('sheet').querySelector(`[data-draft="${name}"]`)
       if (!field) continue
@@ -3554,24 +3690,34 @@ async function view(id, from = document.activeElement) {
     }
     const field = typing && $('sheet').querySelector(`[data-draft="${typing[0]}"]`)
     if (field) {
+      redrawn = true
       field.focus({preventScroll:true})
+      redrawn = false
       field.setSelectionRange(typing[1], typing[2])
+      // The text above it may have grown.
+      $('detail').scrollTop += field.getBoundingClientRect().top - typing[3]
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
     if (stale()) return
-    if (again && dirty()) return say(sentence(error))
+    if (again && dirty()) {
+      // Beside what is typed, because the notice can hold the Undo of what was just saved. The next drawing takes it away.
+      $('sheet').querySelector('[data-unread]')?.remove()
+      return void (changed().closest('form') || $('sheet')).append(el('p', {role:'alert', data:{unread:''}}, sentence(error)))
+    }
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
         button('Close', close)))
     $('detail-title').focus()
+  } finally {
+    if (mine === views) behind.splice(0).forEach(b => b.disabled = false)
   }
 }
 
 // Browsers normalize line breaks in a field, so stored ones would look like typing.
 const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'textarea' ? '\n' : '')
-const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
+const changed = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].find(f => !same(f)), dirty = () => !!changed()
 const saving = () => $('sheet').querySelector('form[aria-busy]')
 /* True when the note on screen may be left. A running save holds it, because it could still fail. */
 const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || discard()
@@ -3579,7 +3725,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => put(f, f.defaultValue))
-  $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
+  $('sheet').querySelectorAll('.error,[data-unread]').forEach(n => n.textContent = '')
   dropDraft()
   snoozing.delete('sheet' + open?.note.id)
   return true
@@ -3590,7 +3736,7 @@ function watchSheet() {
   const here = $('sheet').firstElementChild
   const typed = () => JSON.stringify([...$('sheet').querySelectorAll('input:not([type=search]),textarea')].map(f => f.value))
   const before = typed()
-  return () => $('detail').open && here.isConnected && typed() === before
+  return () => $('detail').open && here.isConnected && (!dirty() || typed() === before)
 }
 
 function close(event) {
@@ -3687,8 +3833,8 @@ function proposedDates(note, found, title = 'Dates in the text') {
     pressed.disabled = true
     try {
       const saved = await write('set_due', {id:note.id, due, kind, revision:note.revision})
-      if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
       say(`${kind === 'event' ? 'Event' : 'Due date'} set to ${show(due)}.`, () => undo(saved))
+      if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
     } catch (error) {
       pressed.disabled = false
       say(failed('changed', error))
@@ -3722,8 +3868,8 @@ function citations(note, {sources, notes, earlier}) {
     let result
     if (!await submit(form, async () => { result = await write('annotate', {id:note.id, claim:claim.value, source:source.value, kind:kind.value, note:words.value}) })) return load()
     words.value = ''
-    if (form.isConnected && $('detail').open) await view(note.id)
     say('Note added.', result.changed && (() => undo(result)))
+    if (form.isConnected && $('detail').open) await view(note.id)
     load()
   }}, el('div', {className:'fields'}, el('label', {}, 'Line of the summary', claim), el('label', {}, 'Source', source)), pair,
     el('label', {}, 'What you found', kind), el('label', {}, 'Correction or comment', words),
@@ -3759,8 +3905,12 @@ function editor() {
     button.disabled = true
     try {
       result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, due_time:due.value && clock(dueTime.value, base), task:!!task.value && task.value !== 'done'})
-    } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
-    finally { button.disabled = false }
+    } catch (error) {
+      const told = form.querySelector('.error')
+      told.textContent = failed('saved', error)
+      if (error.offer) offerPass(told, error.offer, () => { button.focus(); button.click() })
+      return
+    } finally { button.disabled = false }
     unkeep(DRAFT + note.id)
     if (form.isConnected && $('detail').open) await view(result.id)
     said(result, 'Saved as a new memory. The other one was not changed.')
@@ -3914,6 +4064,7 @@ function addition(note) {
       operation = crypto.randomUUID()
     }
     const saved = await submit(form, async () => {
+      later.replaceChildren()
       tried ||= await triedBefore(note.id, sent)
       const before = tried?.stored
       operation = tried?.operation || crypto.randomUUID()
@@ -3940,8 +4091,8 @@ function addition(note) {
         error.unsure = !!tried
         if (!lost(error)) {
           if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
-            take(text, raw)
             form.querySelector('.error').textContent = ''
+            return take(text, raw)
           })
           if ([...UNREAD, 'failed', 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
           throw error
@@ -3962,11 +4113,10 @@ function addition(note) {
     setTried(triedList().filter(t => t.operation !== operation))
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || tried.latest
-    later.replaceChildren()
     open?.added.clear()
-    if (form.isConnected && $('detail').open) await view(note.id)
     say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
       : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.' + rest, upgraded() && latest && (() => undo(result)))
+    if (form.isConnected && $('detail').open) await view(note.id)
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
@@ -3983,8 +4133,8 @@ function connections(note, links) {
     const here = () => pressed.isConnected && $('detail').open
     try {
       await write(action, {id:note.id, ...typeof fields === 'function' ? await fields() : fields})
-      if (here()) await view(note.id)
       say(message)
+      if (here()) await view(note.id)
       load()
     } catch (error) {
       pressed.disabled = false
@@ -4356,6 +4506,7 @@ function route() {
   form.classList.toggle('folded', name !== 'library' && !$('capture-error').textContent && !begun())
   overview()
   capsule()
+  if (name === 'settings') pushes()
   // The first load asks for these itself. What it could not read is asked for again.
   if (turn && name === 'settings') {
     if (!$('all-settings').querySelector('form')) preferred()
@@ -4378,7 +4529,6 @@ function emptied(sent) {
   const all = !sent || take($('text'), sent.text)
   if (!sent) put($('text'), '')
   $('capture-error').textContent = ''
-  $('capture-later').replaceChildren()
   offerTags()
   return all
 }
@@ -4406,6 +4556,7 @@ $('capture').onsubmit = async event => {
   let result
   const saved = await submit($('capture'), async () => {
     anew.clear()
+    $('capture-later').replaceChildren()
     const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
       tags:split($('tags').value), due:$('due').value, due_time:clock($('due-time').value), task:$('task').checked}
     try { result = await write('save', sent) } catch (error) {
@@ -4486,8 +4637,8 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = begun()
-  // A change that waits for the one before is not sent yet.
-  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
+  // A change that waits for the one before is not sent yet, and one that was sent can still fail.
+  if (held || waiting || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')

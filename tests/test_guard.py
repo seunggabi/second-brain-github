@@ -22,6 +22,15 @@ IDS = [
 ]
 
 # (text, the part that must not survive redaction)
+B, HEX = "a1B2c3D4" * 6, "a1b2c3d4" * 8
+# One invented value of each format that find knows by its start.
+FORMATS = ["sk-" + B, *(f"gh{c}_{B}" for c in "pousr"), "github_pat_" + B, *(f"xox{c}-{B}" for c in "abprs"), "AKIA" + "ABCD1234" * 2, "ASIA" + "ABCD1234" * 2,
+           "AIza" + B, "npm_" + B, "glpat-" + B, "hf_" + B, *(f"{k}_{m}_{B}" for k in ("sk", "rk") for m in ("live", "test")), "dop_v1_" + HEX, "doo_v1_" + HEX, "dor_v1_" + HEX,
+           "dapi" + HEX[:32], *(f"{k}_{HEX[:32]}" for k in ("shpat", "shpca", "shppa", "shpss")), "AGE-SECRET-KEY-1" + "ABCD1234" * 7 + "AB", f"eyJ{B}.eyJ{B}.{B}"]
+NAMES = ["Garden-Club-Spring-Meeting-2026-Final-Notes", "Garden_Club_Spring_Meeting_2026_Final_Notes", "2026-Desk-Booking-System-Migration-Plan-v2", "Task-Force_Risk-Review-2026-Q1-Summary-Draft",
+         "Garden\u2011Club-Spring-Meeting-2026-Final-Notes", "See Ask-The-Experts-2026-Autumn-Session-Three.pdf\nand tell them"]
+
+
 SECRETS = [
     # Provider tokens
     ("key sk-" + "a1" * 12, "a1a1a1"), ("ghp_" + A[:36], A[:36]), ("github_pat_" + A[:30], A[:30]),
@@ -221,6 +230,53 @@ HOSTILE = ["--password " * 12_000, "-token x\\'' " * 8_000, '--password "' * 12_
 
 
 class GuardTableTest(unittest.TestCase):
+    def test_a_token_of_a_known_format_never_counts_as_a_name(self):
+        """Also where find itself says only that it is a random one: behind letters, with other dashes, and over two lines."""
+        unsure = set()
+        for token in FORMATS:
+            cut = len(token) // 2
+            forms = {token, token.replace("-", "\u2011"), token.replace("-", "\u2013"), token.replace("-", "\u2212"), *(token[:n] + "\n" + token[n:] for n in (cut, len(token) - 12))}
+            for form in forms:
+                for before in ("", "My_", "My-", "The_Team_", "Team-2026_my_", "My\u2010", "see:", "Key.", "see/", "a+", "My_\u200b"):
+                    for text in (before + form, f"{NAMES[0]} and {before}{form} here"):
+                        with self.subTest(text):
+                            if guard.find(text):
+                                self.assertFalse(guard.name_only(text))
+                                if guard.find(text) == [guard.RANDOM]:
+                                    unsure.add(token)
+        # The cases that find is not sure about were really met.
+        self.assertGreater(len(unsure), 20, unsure)
+
+    def test_an_ordinary_long_name_counts_as_one(self):
+        for name in NAMES:
+            with self.subTest(name):
+                self.assertEqual(guard.find(name), [guard.RANDOM])
+                self.assertTrue(guard.name_only(name))
+        self.assertTrue(guard.name_only("\n".join(NAMES)))
+        self.assertFalse(guard.name_only("plain words"))
+
+    def test_a_labelled_password_behind_letters_is_no_name(self):
+        for text in ("my_pwd: abcd1234", "the_bearer a1B2c3D4e5F6g7H8", "x_curl -u me:abcd1234 https://example.org"):
+            with self.subTest(text):
+                self.assertFalse(guard.name_only(f"{NAMES[0]}\n{text}"))
+
+    def test_a_jwt_with_a_very_long_first_part_is_no_name(self):
+        for size, dots, name in ((1999, True, False), (2001, True, False), (9000, True, False), (50, False, True)):
+            with self.subTest(size=size, dots=dots):
+                text = f"{NAMES[0]}\nmy_eyJ" + ("ab1" * size)[:size] + ".abcdefgh12.abcdefgh12" * dots
+                self.assertEqual(guard.JOINED["JWT"].search(text) is None, name)
+                if not name:
+                    self.assertFalse(guard.name_only(text))
+
+    def test_a_long_text_is_judged_fast(self):
+        """Also one in which a token could start at every sign."""
+        for run in (f"{NAMES[0]} ", "_", "-", "/", "_eyJ", "_eyJaaaaaaaa", "_ghp_", "_a"):
+            text = (NAMES[0] + " " * (run != "_") + run * 99_900)[:99_900]
+            with self.subTest(run):
+                started = time.perf_counter()
+                guard.name_only(text)
+                self.assertLess(time.perf_counter() - started, 5)
+
     def test_hostile_input_is_fast(self):
         for text in HOSTILE:
             with self.subTest(text[:12]):

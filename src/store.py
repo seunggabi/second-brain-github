@@ -228,6 +228,8 @@ def graphql_errors(output):
 SENT = contextvars.ContextVar("sent", default=None)
 # See checked. mutate asks it on every try, so a change that lands in between counts too.
 CHECK = contextvars.ContextVar("check", default=None)
+# Set by the dashboard alone, for one request of the user. See dashboard.by_hand.
+HAND = contextvars.ContextVar("hand", default=None)
 
 
 def graphql(query, **variables):
@@ -656,6 +658,22 @@ def written_text(row, previous):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
+def said_no_secret(row, previous):
+    """Tell whether the user said of exactly this text, for this one save, that it holds no secret.
+
+    Only what an ordinary long name can look like may pass, only in the text, and only when nothing else was found.
+    """
+    hand, text = HAND.get(), row["text"]
+    if hand is None or WRITER.get() != USER or text == previous.get("text") or not guard.name_only(text):
+        return False
+    if any(map(guard.find, written_text(dict(row, text=previous.get("text")), previous))):
+        return False
+    if hand["allowed"] == hashlib.sha256(text.encode()).hexdigest():
+        return True
+    hand["refused"] = text
+    return False
+
+
 # ---- the one check for everything that comes in ----
 
 # An AI client or HTTP program runs its tools as CLIENT. The dashboard and the command line are the user's own hands.
@@ -906,7 +924,8 @@ def prepared(snapshot, changed, **way):
             raise ValueError("A memory can hold up to 100 KB.")
         if any(row.get(f) != previous.get(f) and len(row.get(f) or "") > 200 for f in ("project", "source")):
             raise ValueError("Project and source can hold up to 200 characters.")
-        guard.check(*written_text(row, previous))
+        if not said_no_secret(row, previous):
+            guard.check(*written_text(row, previous))
     return serialize(snapshot, changed) if changed else {}, rows
 
 

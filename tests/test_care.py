@@ -196,6 +196,26 @@ class DrillTest(DrillCase):
         with self.assertRaisesRegex(ValueError, "The folder .*missing does not exist"):
             care.restore_drill(self.backup, self.root / "missing" / "drill")
 
+    def test_a_note_that_only_the_secret_filter_refuses_is_no_damage(self):
+        """Such a note was saved by hand, or its name was edited away and is left in its history."""
+        document = json.loads(self.backup.read_text("utf-8"))
+        name, [first, second] = "Garden-Club-Spring-Meeting-2026-Final-Notes", document["notes"]
+        first["text"], changed = name, next(n for n in document["notes"] if n["history"])
+        changed["history"][0]["before"]["text"] = name
+        second["project"] = "password: abcd1234"
+        document["sha256"] = hashlib.sha256(portability.canonical(document["notes"])).hexdigest()
+        self.backup.write_text(json.dumps(document), "utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["drill", str(self.backup), str(self.root / "drill"), "--json"]), 0)
+        report = json.loads(out.getvalue())
+        self.assertEqual([report[k] for k in ("status", "notes_in_backup", "notes_restored", "refused")], ["passed", 2, 2, []])
+        self.assertEqual(report["sha256"], report["restored_sha256"])
+        named = report["import_would_refuse"]
+        self.assertEqual((named["count"], [(n["id"], n["project"], n["created_at"]) for n in named["notes"]]),
+                         (2, [(first["id"], first["project"], first["created_at"][:19] + "+00:00"), (second["id"], "[withheld]", second["created_at"][:19] + "+00:00")]))
+        self.assertNotIn(name, out.getvalue())
+        self.assertNotIn("abcd1234", out.getvalue())
+
     def test_the_command_fails_when_a_note_is_refused(self):
         document = json.loads(self.backup.read_text("utf-8"))
         document["notes"][0]["status"] = "odd"
