@@ -200,6 +200,16 @@ def numbered(id, repo, ended):
     return hashlib.sha256(json.dumps([store.repository().casefold(), id, repo.casefold(), ended]).encode()).hexdigest()[:32]
 
 
+def check_mark(id, repo, mark, marks):
+    """Refuse a mark that somebody wrote into the file, because it could name any note there."""
+    if mark["id"] in {numbered(id, repo, n) for n in range(len(marks))}:
+        return
+    # After the own repository got a new name, only the record of the computer that shared the note fits.
+    kept = records().get(mark["id"], {})
+    if kept.get("note") != id or kept.get("repo", "").casefold() != repo.casefold():
+        raise ValueError("The mark does not name a copy of this note, so nothing was done.")
+
+
 def shareable(snapshot, id):
     """Return the note if the user has approved it and nothing keeps it here, else say why not."""
     import brain
@@ -283,6 +293,8 @@ def share(id, to, project="", move=False):
     if len(marks) == portability.SHARES:
         raise ValueError("This note was shared too often. Save its text as a new note to share it again.")
     mark = next((m for m in marks if m["repo"].casefold() == repo.casefold() and not m.get("ended")), None)
+    if mark:
+        check_mark(id, repo, mark, marks)
     if mark and not move:
         return dict(status="This note is shared there already. To send a new text, run unshare first.", repository=repo, copy=mark["id"])
     key = mark["id"] if mark else copy_id(id, repo, marks)
@@ -362,9 +374,7 @@ def unshare(id, to="", changed_too=False):
     repo, _ = other(mark["to"])
     if repo.casefold() != mark["repo"].casefold():
         raise ValueError(f"The note was shared with {mark['repo']}, and the profile {mark['to']} now leads to {repo}. Nothing was done.")
-    # A mark that somebody wrote into the file could name any note there.
-    if mark["id"] not in here and mark["id"] not in {numbered(id, repo, n) for n in range(len(marks))}:
-        raise ValueError("The mark does not name a copy of this note, so nothing was done.")
+    check_mark(id, repo, mark, marks)
     copy = ask(mark["to"], repo, do="look", key=mark["id"])
     if not copy["found"] and mark["id"] not in {m["id"] for m in marks}:
         # A try that never arrived. With a mark, the next share would count it as one that ended.

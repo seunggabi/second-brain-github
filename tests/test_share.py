@@ -122,9 +122,9 @@ class ShareCase(unittest.TestCase):
     def start(self, name, answers="y\ny\n", env=None, **arguments):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_", "GITHUB_"))}
         process = subprocess.Popen([sys.executable, "-c", RUN, json.dumps([name, arguments])], cwd=ROOT / "src", text=True, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(
-                                       kept, HOME=str(self.home), USERPROFILE=str(self.home), BRAIN_REPO="me/private-diary", BRAIN_GH_USER="me",
-                                       PATH=f"{self.home / 'bin'}{os.pathsep}{os.environ['PATH']}", **env or {}))
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={
+                                       **kept, "HOME": str(self.home), "USERPROFILE": str(self.home), "BRAIN_REPO": "me/private-diary", "BRAIN_GH_USER": "me",
+                                       "PATH": f"{self.home / 'bin'}{os.pathsep}{os.environ['PATH']}", **(env or {})})
         process.stdin.write(answers)
         process.stdin.close()
         process.stdin = None
@@ -417,13 +417,34 @@ class UnshareTest(ShareCase):
         self.assertTrue(self.mark()[0]["ended"])
 
     def test_a_mark_that_somebody_wrote_reaches_no_other_note(self):
-        self.add(self.team, OTHER, text="Minutes of the club.")
-        row = self.row(text="Minutes of the club.")
+        text = "Minutes of the club."
+        self.add(self.team, OTHER, text=text)
         for id, words in ((OTHER, "does not name a copy of this note"), ("../x", "damaged")):
-            self.add(self.mine, NOTE, text="x", shared=[dict(id=id, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00",
-                                                               content=share.content(row["text"], row["tags"]))])
-            self.assertIn(words, self.run_share("unshare", changed_too=True))
-        self.assertNotIn("deleted_at", self.notes(self.team)[OTHER])
+            # The same text, so that only the ID says that it is another note.
+            self.add(self.mine, NOTE, text=text, shared=[dict(id=id, to="team", repo="club/notes", at="2026-01-02T00:00:00+00:00", content=share.content(text, []))])
+            before = dict(self.mine.files), dict(self.team.files)
+            for name, more in (("share", {}), ("share", dict(move=True)), ("unshare", {}), ("unshare", dict(changed_too=True))):
+                with self.subTest(name, id=id, **more):
+                    self.assertIn(words, self.run_share(name, **more))
+                    self.assertEqual((self.mine.files, self.team.files), before)
+                    self.assertFalse((self.home / ".second-brain-github/shares.json").exists())
+
+    def test_the_record_counts_only_for_its_note_and_repository(self):
+        self.run_share()
+        self.repos["me/renamed"], self.numbers["me/renamed"] = self.mine, 1
+        renamed = dict(BRAIN_REPO="me/renamed")
+        file = self.home / ".second-brain-github/shares.json"
+        kept = json.loads(file.read_text())
+        key = self.one_copy()["id"]
+        for wrong in (dict(note=OTHER), dict(repo="club/other")):
+            file.write_text(json.dumps({key: {**kept[key], **wrong}}))
+            for name, more in (("share", dict(move=True)), ("unshare", {})):
+                with self.subTest(name, **wrong):
+                    self.assertIn("does not name a copy of this note", self.run_share(name, env=renamed, **more))
+        self.assertNotIn("deleted_at", self.one_copy())
+        file.write_text(json.dumps(kept))
+        self.assertIn("The share has ended", self.run_share("unshare", env=renamed)["status"])
+        self.assertTrue(self.one_copy()["deleted_at"])
 
     def test_a_lost_answer_ends_the_share_once(self):
         self.run_share()

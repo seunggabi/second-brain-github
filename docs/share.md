@@ -2,10 +2,9 @@
 
 `share` copies one of your notes to another private repository, such as one that your team uses. Your own repository stays yours: nobody gets access to it, and nothing else of it goes along.
 
-You need a [profile](cli.md#profiles-for-several-accounts) for the other repository, which must use the current format.
+[Make a profile for the other repository](cli.md#profiles-for-several-accounts) first. That repository must use the current format.
 
 ```sh
-.venv/bin/python src/cli.py profile_add team club/notes my-account
 .venv/bin/python src/cli.py share ID --to team --project office
 .venv/bin/python src/cli.py unshare ID
 ```
