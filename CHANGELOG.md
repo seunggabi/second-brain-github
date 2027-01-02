@@ -180,6 +180,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recalled --record on` records on this computer which revision of a note went to which AI client, without any text or query, and `--show history` lists it. Off by default. (#477)
 - `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
 - `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
+- `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
 
 ### Changed
 

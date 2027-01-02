@@ -7,13 +7,14 @@ import contextlib
 import json
 import re
 import secrets
+from collections import Counter
 from datetime import date, timedelta
 
 import activity
 import profiles
 import store
 
-OPTIONS = ("show", "record", "keep_days", "note", "client", "price", "cite", "quote", "problem", "correction", "apply")
+OPTIONS = ("show", "record", "keep_days", "note", "client", "price", "cite", "quote", "problem", "correction", "apply", "way", "rate", "session")
 WAYS = dict(hook="session hook output", mcp="MCP result", http="HTTP answer")
 DAYS, KEEP, SIZE = (1, 90), 14, 300_000
 ID = re.compile(r"[0-9a-f]{32}")
@@ -21,6 +22,9 @@ ID = re.compile(r"[0-9a-f]{32}")
 SEARCHES = ("recall", "search_memories")
 NOTE = "This is what was handed to the client, by the name it gave itself. Whether its provider received it is unknown."
 
+RATINGS = ("useful", "irrelevant", "missing")
+# With fewer ratings one more answer moves the share by over ten points.
+ENOUGH = 10
 PROBLEMS = dict(
     inaccurate="The note stays as it is, because the quotation is what is wrong. Tell the AI client to read it again.",
     outdated="Nothing was changed. Add --correction with the right text to see a draft for your review.",
@@ -31,9 +35,12 @@ def options(sub):
     group = sub.add_argument_group("record of returned notes", "Which revision went to which AI client. Off by default, without any text or query.")
     group.add_argument("--record", choices=("on", "off", "clear"), help="start the record, stop and delete it, or empty it")
     group.add_argument("--keep_days", type=int, help=f"delete rows after {DAYS[0]} to {DAYS[1]} days, {KEEP} unless you choose")
-    group.add_argument("--show", choices=("history", "usage"), help="history: each note that was returned, newest first. usage: estimated tokens by client, note and day")
+    group.add_argument("--show", choices=("history", "usage", "outcomes"), help="history: each note that was returned, newest first. usage: estimated tokens by client, note and day. outcomes: your ratings by client and project")
     group.add_argument("--note", help="only this note ID")
     group.add_argument("--client", help="only this client, or unknown")
+    group.add_argument("--way", choices=tuple(WAYS), help="only " + ", ".join(f"{k}: {v}" for k, v in WAYS.items()))
+    group.add_argument("--rate", choices=(*RATINGS, "none"), help="say whether the answer of --session helped. none takes the rating back, without --session all of them")
+    group.add_argument("--session", help="a session of history")
     group.add_argument("--price", type=float, help="with usage: your price for a million input tokens, for an estimated cost")
     group.add_argument("--cite", metavar="ID:REVISION", help="with --quote: the note and revision that the AI client quoted, as history shows them")
     group.add_argument("--quote", help="the words that the AI client said are in that note. They are not saved")
@@ -154,7 +161,7 @@ def named(row):
     return (hook.CLIENTS.get(row["client"], row["client"]) if row["way"] == "hook" else row["client"]) or "unknown"
 
 
-def visible(snapshot, rows, project="", note="", client=""):
+def visible(snapshot, rows, project="", note="", client="", way=""):
     """Return [(row, its name, [(note, revision, tokens)])], only with notes that the user may see now.
 
     An answer with nothing else in it is left out whole, so that not even a number tells of it.
@@ -166,7 +173,7 @@ def visible(snapshot, rows, project="", note="", client=""):
     for row in rows:
         notes = [(allowed[k], revision, tokens) for k, revision, tokens in row["notes"] if k in allowed
                  and brain.in_project(allowed[k], project) and note in ("", k)]
-        if (notes or not row["notes"] and not project and not note) and client.casefold() in ("", named(row).casefold(), row["client"].casefold()):
+        if (notes or not row["notes"] and not project and not note) and way in ("", row["way"]) and client.casefold() in ("", named(row).casefold(), row["client"].casefold()):
             out.append((row, named(row), notes))
     return out
 
@@ -176,7 +183,7 @@ def history(rows, limit):
 
     found = []
     for row, client, notes in reversed(rows):
-        about = dict(day=row["day"], client=client, way=WAYS[row["way"]], session=row["session"])
+        about = dict(day=row["day"], client=client, way=WAYS[row["way"]], session=row["session"], **(dict(rating=row["rating"]) if row.get("rating") in RATINGS else {}))
         found += [dict(about, id=n["id"], revision=revision or None, **(dict(cite=f"{n['id']}:{revision}") if revision else {}), title=organize.title(n), project=n["project"], tokens=tokens, **store.mark(n))
                   for n, revision, tokens in notes] or [dict(about, found="nothing")]
     return dict(returned=found[:limit], more=max(0, len(found) - limit), note=NOTE)
@@ -205,6 +212,48 @@ def usage(rows, limit, price=None):
                 days=[dict(day=day, client=client, answers=len(v), **cost(sum(v))) for (day, client), v in sorted(days.items())],
                 method="Estimated from the returned text of each note by counting pieces of words, rather too many. No client tells its exact count.",
                 note="This is context that was returned, not what a provider billed. A client can send it again, shorten it or leave it out.")
+
+
+def rate(rating, session=None):
+    """Keep what the user says about one answer. Nothing else ever counts as a rating."""
+    if not session and rating != "none":
+        raise ValueError("Give the --session that you rate, as recalled --show history lists it.")
+    path, snapshot = store.recalls_path(), store.load()
+    with store.locked(path):
+        data = activity.stored(path)
+        if (record := state(data)) is None:
+            raise ValueError("The record of returned notes is off. Turn it on with recalled --record on.")
+        chosen = [row for row, _, _ in visible(snapshot, record["rows"]) if row["session"] == session] if session else record["rows"]
+        if session and not chosen:
+            raise ValueError("There is no such session in the record.")
+        for row in chosen:
+            row.pop("rating", None)
+            if rating != "none":
+                row["rating"] = rating
+        save(path, data, record)
+    return dict(session=session, rating=rating) if session else dict(rating="none", note="All ratings were taken back.")
+
+
+def outcomes(rows):
+    """Count the user's ratings by client, and by client and project. An answer with notes of two projects counts in both."""
+    def figures(found):
+        given = Counter(row["rating"] for row in found if row.get("rating") in RATINGS)
+        rated = sum(given.values())
+        return dict(sessions=len(found), rated=rated, unrated=len(found) - rated, coverage=round(rated / len(found), 3) if found else None,
+                    **{k: given[k] for k in RATINGS}, useful_of_rated=round(given["useful"] / rated, 3) if rated else None, too_few=rated < ENOUGH)
+    clients, groups = {}, {}
+    for row, client, notes in rows:
+        clients.setdefault(client, []).append(row)
+        # An answer without a note belongs to no project.
+        for project in {note["project"] for note, _, _ in notes} or {None}:
+            groups.setdefault((client, project), []).append(row)
+    table = [dict(client=k, **figures(v)) for k, v in sorted(clients.items())]
+    enough = [c["client"] for c in table if not c["too_few"]]
+    return dict(clients=table, projects=[dict(client=c, project=p, **figures(v)) for (c, p), v in sorted(groups.items(), key=lambda g: (g[0][0], g[0][1] or ""))],
+                comparison=f"Enough ratings to compare: {', '.join(enough)}." if len(enough) > 1 else
+                f"Too few ratings to compare clients. At least two need {ENOUGH} rated sessions each.",
+                note="Only your own ratings count. How often a note was returned says nothing about whether it helped. Compare clients with the "
+                     "same --project, --way and days.")
 
 
 def matched(quote, text):
@@ -298,14 +347,19 @@ def command(given, limit, project):
         if not {"cite", "quote"} <= given.keys() <= set(quoting):
             raise ValueError("Give --cite and --quote together, and only --problem, --correction and --apply with them.")
         return compare(store.load(), **given)
+    if given.keys() & {"rate", "session"}:
+        if "rate" not in given or given.keys() - {"rate", "session"}:
+            raise ValueError("Use --rate with --session, and nothing else with them.")
+        return rate(given["rate"], given.get("session"))
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
     record = state(activity.stored(store.recalls_path()))
     if record is None:
         return dict(recording=False, note="The record of returned notes is off. Turn it on with recalled --record on.")
     snapshot = store.load()
-    rows = visible(snapshot, record["rows"], brain.named_project(snapshot, project), given.get("note", ""), given.get("client", ""))
+    rows = visible(snapshot, record["rows"], brain.named_project(snapshot, project), *(given.get(k, "") for k in ("note", "client", "way")))
     if "price" in given and given.get("show") != "usage":
         raise ValueError("Use --price with --show usage.")
-    found = usage(rows, limit, given.get("price")) if given.get("show") == "usage" else history(rows, limit)
+    shown = given.get("show")
+    found = usage(rows, limit, given.get("price")) if shown == "usage" else outcomes(rows) if shown == "outcomes" else history(rows, limit)
     return dict(recording=True, keep_days=record["days"], **found)

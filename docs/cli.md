@@ -683,8 +683,6 @@ Off by default. Turn it on, and this computer records which revision of which no
 .venv/bin/python src/cli.py recalled --record on --keep_days 14
 .venv/bin/python src/cli.py recalled --show history
 .venv/bin/python src/cli.py recalled --show history --note ID --client codex
-.venv/bin/python src/cli.py recalled --record clear
-.venv/bin/python src/cli.py recalled --record off
 ```
 
 - The record holds the day, the name that the client gave itself, the way, a random session number, note IDs, revisions and estimated sizes. It never holds text, queries or project names.
@@ -703,17 +701,36 @@ See how much space the returned notes took, by client, note and day:
 
 The tokens are an estimate from the text as it was returned, after every cut and mask, and count rather too many. `--price` is your own price for a million input tokens. The sum is returned context and not what a provider billed: a client can send the same text again with each message, or leave it out.
 
-When an AI client misquotes a note, compare its words with the revision that it got. `--show history` lists the `cite` of each one: the note ID and the revision.
+When an AI client misquotes a note, compare its words with the revision that it got. `--show history` lists the `cite` of each one: the note ID, a colon and the revision.
 
 ```sh
-.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June"
-.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June" --problem wrong_match
-.venv/bin/python src/cli.py recalled --cite ID:REVISION --quote "the lease ends in June" --problem outdated --correction "The lease ends in July."
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June"
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June" --problem wrong_match
+.venv/bin/python src/cli.py recalled --cite CITE --quote "the lease ends in June" --problem outdated --correction "The lease ends in July."
 ```
 
 - The answer shows the cited revision and the note as it is now, whether the words are in each, the nearest sentence, other notes that hold the words, and which clients got this revision.
 - `--problem inaccurate` and `wrong_match` change nothing and say what you can do. `--problem outdated` with `--correction` shows a draft, and saves it beside the note only with `--apply`. The note itself never changes here.
 - The quotation is not saved. This program does not see what the client or its provider answered, so it compares only the words that you enter.
+
+Say whether an answer helped, and compare clients by that alone:
+
+```sh
+.venv/bin/python src/cli.py recalled --rate useful --session SESSION
+.venv/bin/python src/cli.py recalled --show outcomes --project home --way mcp
+.venv/bin/python src/cli.py recalled --rate none
+```
+
+- A rating is `useful`, `irrelevant` or `missing`, when context was missing. It stays in the same record, without any text, and goes with its row. `--rate none` takes back the rating of one `--session`, or all of them without it.
+- For each client, and for each project in it, you see all sessions, the rated and the unrated ones, the coverage and the useful ones divided by the rated ones. `too_few` marks fewer than 10 ratings, and clients are only called comparable when at least two have 10 each.
+- Without your rating nothing counts as a success. How often a note was returned says nothing about that.
+
+Empty the record, or stop and delete it:
+
+```sh
+.venv/bin/python src/cli.py recalled --record clear
+.venv/bin/python src/cli.py recalled --record off
+```
 
 ## Privacy scan
 

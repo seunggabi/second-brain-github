@@ -254,6 +254,66 @@ class QuoteTest(Reads, RepositoryTest):
         self.assertIn("automatic recall", self.quote("x", "--problem", "outdated", "--correction", "new", "--apply", code=1))
 
 
+class OutcomeTest(Reads, RepositoryTest):
+    def outcomes(self, *argv):
+        return self.run_command("--show", "outcomes", *argv)
+
+    def rate(self, rating, sessions):
+        for session in sessions:
+            self.run_command("--rate", rating, "--session", session)
+
+    def sessions(self, client):
+        return [r["session"] for r in self.run_command("--show", "history", "--client", client, "--limit", "100")["returned"]]
+
+    def test_uneven_samples_unknown_clients_and_reset(self):
+        home, work = brain.remember("green tea", "home")["id"], brain.remember("black tea", "work")["id"]
+        self.assertFalse(self.outcomes()["recording"])
+        self.assertIn("is off", self.run_command("--rate", "useful", "--session", "0" * 8, code=1))
+        self.run_command("--record", "on")
+        for client, key, times in (("codex", home, 12), ("", work, 11), ("cursor", home, 2)):
+            for _ in range(times):
+                self.ask("get", client, id=key)
+        codex, unknown, cursor = map(self.sessions, ("codex", "unknown", "cursor"))
+        self.assertEqual(self.outcomes()["clients"][0]["useful_of_rated"], None, "a recall alone is no rating")
+        self.rate("useful", codex[:6])
+        self.rate("irrelevant", codex[6:10])
+        self.rate("useful", cursor[:1])
+        found = self.outcomes()
+        self.assertEqual(found["clients"][0], dict(client="codex", sessions=12, rated=10, unrated=2, coverage=0.833, useful=6, irrelevant=4, missing=0,
+                                                   useful_of_rated=0.6, too_few=False))
+        self.assertEqual([(c["client"], c["sessions"], c["rated"], c["useful_of_rated"], c["too_few"]) for c in found["clients"][1:]],
+                         [("cursor", 2, 1, 1.0, True), ("unknown", 11, 0, None, True)])
+        self.assertIn("Too few", found["comparison"])
+        self.rate("missing", unknown[:10])
+        # The same session again replaces its rating.
+        self.rate("missing", codex[:1])
+        found = self.outcomes()
+        self.assertEqual((found["comparison"], found["clients"][0]["useful"], found["clients"][0]["rated"]), ("Enough ratings to compare: codex, unknown.", 5, 10))
+        self.assertEqual([(p["client"], p["project"], p["sessions"]) for p in found["projects"]], [("codex", "home", 12), ("cursor", "home", 2), ("unknown", "work", 11)])
+        self.assertEqual([c["client"] for c in self.outcomes("--project", "home")["clients"]], ["codex", "cursor"])
+        self.assertEqual((self.outcomes("--way", "hook")["clients"], len(self.outcomes("--way", "http")["clients"])), ([], 3))
+        self.rate("none", codex[:1])
+        self.assertEqual(self.outcomes()["clients"][0]["rated"], 9)
+        self.run_command("--rate", "none")
+        self.assertEqual([(c["sessions"], c["rated"]) for c in self.outcomes()["clients"]], [(12, 0), (2, 0), (11, 0)])
+
+    def test_an_answer_without_a_note_can_miss_context_and_a_hidden_one_is_unknown(self):
+        secret = brain.remember("secret tea", "secret")["id"]
+        self.run_command("--record", "on")
+        self.ask("get", "codex", id=secret)
+        session = self.sessions("codex")[0]
+        self.ask("recall", "codex", query="zebra")
+        empty = next(r for r in self.run_command("--show", "history")["returned"] if r.get("found") == "nothing")
+        self.rate("missing", [empty["session"]])
+        with patch("excluded.project_exclusion", side_effect=lambda name: {name == "secret"}):
+            self.assertIn("no such session", self.run_command("--rate", "useful", "--session", session, code=1))
+            found = self.outcomes()
+        self.assertEqual([(p["project"], p["sessions"], p["missing"]) for p in found["projects"]], [(None, 1, 1)])
+        self.assertEqual(found["clients"][0]["sessions"], 1)
+        self.assertNotIn("zebra", store.recalls_path().read_text())
+        self.assertIn("Give the --session", self.run_command("--rate", "useful", code=1))
+
+
 class ListTest(Reads, ServerTest):
     def test_the_lists_over_http_count_too(self):
         key = brain.remember("green tea")["id"]
