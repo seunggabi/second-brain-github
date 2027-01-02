@@ -165,6 +165,8 @@ AT_NOTION = re.compile(r"(?:https?://(?:[\w-]+\.)?notion\.(?:so|com|site))?/[^?#
 def address(url):
     """Return the target of a link, with one form for a page of Notion, or nothing for a link that is none."""
     url = url if isinstance(url, str) else ""
+    if SIGNED.match(url):
+        return ""
     if page := AT_NOTION.fullmatch(url.replace("-", "") if url.startswith("/") else url):
         return f"https://www.notion.so/{page[1].lower()}"
     return re.sub(r"[\s()<>]", lambda m: quote(m[0], safe=""), url) if re.match(r"(?:https?://|mailto:)", url, re.IGNORECASE) else ""
