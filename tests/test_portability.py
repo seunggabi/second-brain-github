@@ -745,6 +745,12 @@ class RollbackTest(PortabilityTest):
             with self.subTest(text), self.assertRaisesRegex(ValueError, "waiting links"):
                 self.load()
         self.assertEqual(len(self.live()), 1)
+        # Deleted, as the message allows. The link is lost, but no note comes twice.
+        del self.github.files[portability.WAITING]
+        self.github.commits += 1
+        self.load()
+        self.load()
+        self.assertEqual((len(self.live()), self.links()), (2, []))
 
     def test_an_edit_during_the_stop_stays(self):
         first, last, other = self.pair()
@@ -851,6 +857,16 @@ class CircleTest(PortabilityTest):
         portability.rollback_import(self.file, True)
         rows = store.load().entries
         self.assertEqual((rows[keys["c"]], [e["target"] for e in rows[mine]["links"]]), (there, [keys["c"]]))
+
+    def test_a_choice_ends_with_a_rollback(self):
+        keys = self.tasks("ab", "ba")
+        first, other = f"{keys['a']}:{keys['b']}", f"{keys['b']}:{keys['a']}"
+        self.bring(first)
+        self.assertEqual(self.edges(), {("b", "a")})
+        portability.rollback_import(self.file, True)
+        self.assertEqual(len(self.bring(apply=False)["circular_links"]), 2)
+        self.bring(other)
+        self.assertEqual(self.edges(), {("a", "b")})
 
     def test_edits_meanwhile_are_seen(self):
         keys = self.tasks("ab", "bc", here="c")

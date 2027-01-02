@@ -493,7 +493,10 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         lost = dict.fromkeys([*refusals, *missing])
         targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries and k not in keep}, **{k: r["id"] for k, r in written.items()}}, []
         waiting = read_waiting(snapshot) if linked else {}
-        before = {(a, b) for a, b in (read_record(snapshot, receipt) or dict(left_out=()))["left_out"]} if tasked else set()
+        record = linked and read_record(snapshot, receipt) or dict(added={}, left_out=())
+        # A choice ends with its task: after a rollback the person is asked again.
+        before = {(a, b) for a, b in record["left_out"] if any(
+            i in record["added"] and (r := snapshot.entries.get(i)) and not r.get("deleted_at") for i in (a, copies.get(a)))}
         cuts = {}
         for a, b in chosen | before:
             cuts.setdefault(a, set()).add(b)
@@ -510,7 +513,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(id=key, project=note["project"], text=start_of(note, known))
             gaps = {*lost, *(e["target"] for e in waiting.get(key, dict(links=()))["links"])}
-            if row and (matches(row, whole := without_prerequisites(note, cuts.get(key)), originals, gaps) or matches(
+            # Without the list of waiting links, such as after somebody deleted it, a note can lack one and is still the same.
+            if row and (record["added"].get(key) == fingerprint(row) or matches(row, whole := without_prerequisites(note, cuts.get(key)), originals, gaps) or matches(
                     brain.digests.unheld(row), brain.digests.unheld(whole), originals, gaps)):
                 targets[key] = key
                 found["identical"].append(item)
