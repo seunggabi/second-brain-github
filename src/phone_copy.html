@@ -83,7 +83,8 @@ function show() {
     element('h2', n.title, box)
     element('small', [n.projects.join(', '), n.changed, ...n.tags.map(t => `#${t}`), ...(n.until ? [`valid until ${n.until}`] : []),
       ...(n.others ? ['written by someone else'] : [])].join(' · '), box)
-    if (n.text !== n.title) element('p', n.text, box)
+    const rest = n.text.startsWith(n.title + '\n') ? n.text.slice(n.title.length + 1) : n.text
+    if (rest !== n.title) element('p', rest, box)
     return box
   }))
 }
