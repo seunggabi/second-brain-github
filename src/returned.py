@@ -92,7 +92,7 @@ def switch(record=None, keep_days=None):
             now = dict(days=keep_days or now["days"], rows=[] if record == "clear" else now["rows"])
             now = state(dict(returned=now))
         save(path, data, now)
-    return dict(recording=bool(now), **(dict(keep_days=now["days"], answers=len(now["rows"])) if now else {}))
+    return dict(recording=bool(now), **(dict(keep_days=now["days"]) if now else {}))
 
 
 # ---- writing ----
@@ -210,7 +210,7 @@ def usage(rows, limit, price=None):
                             **cost(sum(sizes)), **store.mark(note)) for (key, client), (note, sizes) in large[:limit]],
                 more=max(0, len(large) - limit),
                 days=[dict(day=day, client=client, answers=len(v), **cost(sum(v))) for (day, client), v in sorted(days.items())],
-                method="Estimated from the returned text of each note by counting pieces of words, rather too many. No client tells its exact count.",
+                method="Estimated by counting pieces of words in each note as it was returned, with its tags and dates, rather too many. No client tells its exact count.",
                 note="This is context that was returned, not what a provider billed. A client can send it again, shorten it or leave it out.")
 
 

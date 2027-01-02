@@ -7,6 +7,9 @@ import os
 import unittest
 from unittest.mock import patch
 
+from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.types import Implementation
+
 import activity
 import brain
 import cli
@@ -101,7 +104,7 @@ class ReturnedTest(Reads, RepositoryTest):
                 self.ask("get", id=other)
             self.assertLess(len(json.dumps(json.loads(store.recalls_path().read_text())["returned"]["rows"])), 401)
             self.assertTrue(self.shown())
-            self.assertEqual(self.run_command("--record", "clear"), dict(recording=True, keep_days=2, answers=0))
+            self.assertEqual(self.run_command("--record", "clear"), dict(recording=True, keep_days=2))
             self.assertEqual(self.shown(), [])
         self.assertIn("1 to 90", self.run_command("--keep_days", "91", code=1))
 
@@ -127,6 +130,17 @@ class ReturnedTest(Reads, RepositoryTest):
         self.ask("get", "", id=self.tea)
         found = self.run_command("--show", "history", "--client", "unknown")["returned"]
         self.assertEqual([(r["client"], r["way"]) for r in found], [("unknown", "HTTP answer")])
+
+    def test_a_session_of_the_mcp_server_gives_its_own_name(self):
+        self.run_command("--record", "on")
+
+        async def read():
+            async with create_connected_server_and_client_session(
+                    brain.server._mcp_server, client_info=Implementation(name="cursor-vscode", version="1")) as session:
+                await session.call_tool("recall", dict(query="tea"))
+        asyncio.run(read())
+        found = self.run_command("--show", "history")["returned"]
+        self.assertEqual([(r["client"], r["way"], r["id"], r["revision"]) for r in found], [("cursor-vscode", "MCP result", self.tea, 1)])
 
     def test_an_answer_never_fails_because_of_the_record(self):
         self.run_command("--record", "on")
