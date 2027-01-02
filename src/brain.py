@@ -1004,7 +1004,10 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
 
 @server.tool()
 def delete_memory(memory_id: str) -> bool:
-    """Move a memory to the trash. Git history retains previous versions."""
+    """Move a memory to the trash. Git history retains previous versions.
+
+    It cannot tell whether the note changed since you read it. Use forget with expected_revision for that.
+    """
     def change(snapshot):
         row = snapshot.entries.get(memory_id)
         if not row or row.get("deleted_at"):
@@ -1161,12 +1164,21 @@ def set_manual_only(id, on, expected_revision):
 
 
 @server.tool()
-def forget(id: str, reason: str = "") -> dict:
+def forget(id: str, reason: str = "", expected_revision: int = 0) -> dict:
     """Move a memory to the trash when the user asks. undo restores it. Git history keeps the text.
 
+    expected_revision: always pass the revision of the note that you read or showed to the user. A note that changed
+    since then stays. Read it again and ask the user again, never only repeat the call with the newer number.
     still_deprecated in the result: as in set_status.
     """
-    return edit(id, "forget", "Move memory to trash", reason=reason, deleted_at=store.now())
+    def unchanged(row):
+        # store.mutate calls this again after a conflict, with the same expectation.
+        if not expected_revision:
+            return
+        if row["revision"] != expected_revision:
+            raise ValueError("This memory changed elsewhere, so it was not deleted. Read it again with get and ask "
+                             "the user again before you delete it.")
+    return edit(id, "forget", "Move memory to trash", unchanged, reason=reason, deleted_at=store.now())
 
 
 @server.tool()

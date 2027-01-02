@@ -55,7 +55,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
