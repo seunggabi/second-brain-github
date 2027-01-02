@@ -39,6 +39,8 @@ exec node bin/second-brain-github.js "$@"
 const WINDOWS = `@echo off
 rem Checks Node.js and uv, then runs the setup of the package. It downloads nothing by itself.
 setlocal
+rem Look for programs on PATH only, not in the current folder.
+set "NoDefaultCurrentDirectoryInExePath=1"
 title ${TITLE}
 echo ${TITLE}
 echo This build is not signed. Use it for tests only.
@@ -49,7 +51,7 @@ if errorlevel 1 (
   echo Missing: Node.js ${NODE} or newer. Get it from ${NODE_HELP}
   set "missing=1"
 )
-where uv >nul 2>nul
+where $PATH:uv >nul 2>nul
 if errorlevel 1 if not exist "%USERPROFILE%\\.local\\bin\\uv.exe" (
   echo Missing: uv. Get it from ${UV_HELP}
   set "missing=1"
@@ -67,7 +69,7 @@ exit /b %code%
 `.replace(/\n/g, "\r\n");
 
 const readme = (system, start, terminal, example) => `${TITLE} (${system})
-
+${system === "Windows" ? "\nWindows is not supported yet. This archive is only for trying it there.\n" : ""}
 This is an UNSIGNED TEST build. It is not a release. Use it for tests only.
 Nobody signed it, so ${system} will warn you when you open it. That warning is right:
 it cannot tell who made this file. Compare the archive with SHA256SUMS from the person
@@ -90,7 +92,9 @@ Other commands, in ${terminal} in this folder:
   ${example} repair
   ${example} uninstall
 
-Uninstall keeps your private repository on GitHub. It shows what it removes and asks first.
+Uninstall shows what it removes and asks first. It removes the program, its entries in your
+AI clients, and the copy of your notes and the search data on this computer. Your private
+repository on GitHub, your settings and sessions that are not saved yet stay.
 `;
 
 const CRC = Array.from({ length: 256 }, (_, n) => {

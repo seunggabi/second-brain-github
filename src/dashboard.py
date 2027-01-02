@@ -923,8 +923,11 @@ def access_problem():
         return "install"
     # The token is only tested for presence. No timeout, because gh may be refreshing it.
     user = os.environ.get("BRAIN_GH_USER")
-    found = subprocess.run(["gh", "auth", "token", "--hostname", "github.com", *(["--user", user] if user else [])],
-                           capture_output=True)
+    try:
+        found = subprocess.run([store.program("gh"), "auth", "token", "--hostname", "github.com", *(["--user", user] if user else [])],
+                               capture_output=True)
+    except FileNotFoundError:
+        return "install"
     return "github" if found.returncode == 0 else "signin"
 
 

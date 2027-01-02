@@ -1451,6 +1451,32 @@ test("our hook is found with the paths of Windows and a blank in the home folder
   assert.equal(state(`${home}\\hook.py`), "false");
 });
 
+test("on Windows programs come from PATH only, never from the current folder", (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "windows programs ")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "bin"), project = path.join(dir, "project");
+  for (const folder of [bin, project]) {
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, "gh.exe"), "", { mode: 0o755 });
+  }
+  fs.writeFileSync(path.join(project, "uv.exe"), "", { mode: 0o755 });
+  const code = `Object.defineProperty(process, "platform", { value: "win32" });
+    const { which, program } = require(${JSON.stringify(path.join(REPO, "lib", "clients.js"))});
+    let missing; try { program("uv"); } catch (error) { missing = error.message; }
+    console.log(JSON.stringify([program("gh"), which("uv"), missing]));`;
+  const result = spawnSync(process.execPath, ["-e", code], { cwd: project, env: { ...process.env, PATH: [".", "", bin].join(path.delimiter) }, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(result.stdout || result.stderr), [path.join(bin, "gh.exe"), null, "uv was not found on PATH."]);
+});
+
+test("on Windows setup takes no Python from /usr/bin", () => {
+  const code = `Object.defineProperty(process, "platform", { value: process.argv[1] });
+    require("node:fs").existsSync = (file) => file.startsWith("/usr/bin");
+    require("node:child_process").spawnSync = () => ({ status: 0 });
+    console.log(require(${JSON.stringify(path.join(REPO, "lib", "cli.js"))}).systemPython());`;
+  const python = (system) => spawnSync(process.execPath, ["-e", code, system], { encoding: "utf8" }).stdout.trim();
+  assert.deepEqual([python("linux"), python("win32")], ["/usr/bin/python3.14", "null"]);
+});
+
 test("a profile leaves out what could not be read, and setup then keeps the choice of that computer", (t) => {
   const box = sandbox(t, { hook: true, clients: ["cursor"] });
   const hooks = box.file(".cursor", "hooks.json"), saved = box.file("profile.json");

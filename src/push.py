@@ -63,8 +63,8 @@ def expected(out, work):
 def node(state, **work):
     """Run push_seal.cjs. state can name the program, because a scheduler starts with a short PATH."""
     known = (state or {}).get("node", "")
-    program = known if os.path.isfile(known) else shutil.which("node")
     try:
+        program = known if os.path.isfile(known) else shutil.which(store.program("node"))
         if not program:
             raise OSError
         done = subprocess.run([program, str(Path(__file__).with_name("push_seal.cjs"))], input=json.dumps(work).encode(),

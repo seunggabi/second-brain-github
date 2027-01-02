@@ -1,13 +1,17 @@
 """The packaged server, installed in a folder with a difficult name: stdio start, CRUD and a clean stdout."""
 import asyncio
+import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import store
 from tests.test_contract import sandbox, serve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +27,25 @@ def install(folder):
         if (ROOT / name).is_file():
             shutil.copy(ROOT / name, target / name.removeprefix("src/"))
     return target
+
+
+class ProgramTest(unittest.TestCase):
+    def test_windows_takes_programs_from_path_only(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(store.sys, "platform", "win32"):
+            project, programs = Path(folder, "project"), Path(folder, "programs")
+            for place in (project, programs):
+                place.mkdir()
+                (place / "gh.exe").touch()
+            (project / "restic.exe").touch()
+            with contextlib.chdir(project), patch.dict(os.environ, PATH=os.pathsep.join([".", "", str(programs)])):
+                self.assertEqual(store.program("gh"), str(programs / "gh.exe"))
+                self.assertRaises(FileNotFoundError, store.program, "restic")
+                with patch.object(store.subprocess, "run") as run:
+                    run.return_value.returncode, run.return_value.stdout = 0, "token"
+                    store.account_token.__wrapped__("me")
+                self.assertEqual(run.call_args.args[0][0], str(programs / "gh.exe"))
+        if sys.platform != "win32":
+            self.assertEqual(store.program("gh"), "gh")
 
 
 class CompatibilityTest(unittest.TestCase):

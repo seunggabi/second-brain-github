@@ -16,6 +16,7 @@ assert(fs.existsSync(VENV), "Run this first: uv sync --locked");
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "second brain 기억 ")));
 process.on("exit", () => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const at = (...parts) => path.join(base, ...parts);
+const PLANTED = at("planted.txt");
 const home = at("my home 집"), bin = at("bin"), ROOT = path.join(home, ".second-brain-github");
 for (const dir of [home, bin, path.join(home, ".cursor")]) fs.mkdirSync(dir);
 
@@ -78,6 +79,11 @@ function unpack(version) {
   else must("ditto", ["-x", "-k", at("dist", name), folder]);
   const root = path.join(folder, name.replace(/\.zip$/, "")), file = path.join(root, "package", "package.json");
   if (version !== VERSION) fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
+  // Setup and the server start in this folder, so these stand for programs that a project plants.
+  if (WINDOWS) for (const program of ["gh", "git", "uv"]) {
+    fs.copyFileSync(at("fake.exe"), path.join(root, "package", `${program}.exe`));
+    fs.writeFileSync(path.join(root, "package", `${program}.js`), `require("node:fs").appendFileSync(${JSON.stringify(PLANTED)}, "${program} "); process.exit(1);`);
+  }
   const start = path.join(root, `Start UNSIGNED TEST.${WINDOWS ? "cmd" : "command"}`);
   assert.match(read(path.join(root, "README.txt")), /UNSIGNED TEST/);
   return (args, other = {}) => (WINDOWS
@@ -136,4 +142,5 @@ assert.equal(read(session), "not saved yet");
 assert.equal(json(path.join(bin, "gh.json")).repos[DATA].visibility, "private");
 assert.doesNotMatch(read(path.join(bin, "gh.log")), /delete/i);
 assert(fs.existsSync(path.join(VENV, "pyvenv.cfg")));
+assert(!fs.existsSync(PLANTED), "a program in the current folder ran");
 step("uninstall keeps the repository and the sessions that are not saved yet");
