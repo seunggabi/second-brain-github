@@ -701,7 +701,7 @@ Searches use the votes only after you turn on the setting `rank_by_votes`. It is
 
 - A vote counts only for the same query (case and spacing do not matter), the same repository and the same GitHub account.
 - A useful result moves up to 3 places up, an irrelevant one up to 3 places down. With opposite votes around, no result ends more than 6 places from where it was.
-- The order changes after the results are chosen, so a vote never adds or removes one. A note whose ID is the query stays first.
+- The order changes after the results are chosen, so a vote never adds or removes one. A note whose ID is the query stays first. `vote_preview` orders 20 results, so a search with a smaller limit can begin with other notes than the preview.
 - A `recall` question that names days keeps its order.
 - `--no-votes` on `search_memories` or `recall` gives the order without votes once. In the dashboard, turn the setting off.
 - `votes --reset --yes` deletes the votes. A damaged file of votes leaves the order as it is.

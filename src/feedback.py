@@ -41,6 +41,7 @@ def fingerprint(salt, query):
 
 def account(salt):
     # Salted like a query, so that an exported file does not name the account.
+    # shortcut: without BRAIN_GH_USER all accounts of gh share one mark and only profiles separate them; ask gh when that matters.
     return fingerprint(salt, os.environ.get("BRAIN_GH_USER", ""))
 
 
