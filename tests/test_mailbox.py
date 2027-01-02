@@ -1,0 +1,201 @@
+"""Mail of an IMAP server. The server runs in this process, and every message is made up."""
+import re
+import socketserver
+import ssl
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+from unittest.mock import patch
+
+import mail
+import mailbox
+from tests.test_mail import MailCase, message
+
+PASSWORD = 'plant "pass\\word'
+
+
+def setUpModule():
+    global FOLDER, CERTIFICATE
+    FOLDER = tempfile.TemporaryDirectory()
+    CERTIFICATE = Path(FOLDER.name, "both.pem")
+    # Python cannot make a certificate. Without openssl this fails, so that nobody takes the tests for passed.
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext",
+                    "subjectAltName=DNS:localhost", "-keyout", CERTIFICATE, "-out", f"{CERTIFICATE}.crt"], check=True, capture_output=True)
+    with CERTIFICATE.open("a") as file:
+        file.write(Path(f"{CERTIFICATE}.crt").read_text())
+
+
+def tearDownModule():
+    FOLDER.cleanup()
+
+
+class Session(socketserver.StreamRequestHandler):
+    def setup(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(CERTIFICATE)
+        self.request = context.wrap_socket(self.request, server_side=True)
+        super().setup()
+
+    def handle(self):
+        server = self.server
+        self.wfile.write(b"* OK ready\r\n")
+        for line in self.rfile:
+            tag, words = line.decode().rstrip("\r\n").split(" ", 1)
+            server.lines.append(words)
+            name = next(n for n in ("CAPABILITY", "LOGIN", "EXAMINE", "SEARCH", "SIZE", "BODY", "LOGOUT", "") if n in words)
+            uid = int((re.findall(r"FETCH (\d+)", words) or [0])[0])
+            raw = server.mail.get(uid, b"")
+            reply = dict(CAPABILITY=b"* CAPABILITY IMAP4rev1\r\n", EXAMINE=b"* 3 EXISTS\r\n* OK [UIDVALIDITY 1] fine\r\n", LOGOUT=b"* BYE\r\n",
+                         SEARCH=b"* SEARCH %s\r\n" % b" ".join(b"%d" % n for n in server.mail), SIZE=b"* 1 FETCH (UID %d RFC822.SIZE %d)\r\n" % (uid, len(raw)),
+                         BODY=b"* 1 FETCH (UID %d BODY[] {%d}\r\n%s)\r\n" % (uid, len(raw), raw)).get(name, b"")
+            reply = server.odd.get(name, reply)
+            if reply == "wait":
+                server.stop.wait(20)
+                return
+            if reply == "close":
+                return
+            signed = name != "LOGIN" or words.endswith(mailbox.quoted(PASSWORD, "password"))
+            # A server can repeat what it was sent.
+            self.wfile.write(reply + tag.encode() + (b" OK done\r\n" if signed else b" NO " + words.encode() + b"\r\n"))
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            self.request.close()
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+    def __init__(self, mail, odd=()):
+        super().__init__(("127.0.0.1", 0), Session)
+        self.mail, self.odd, self.lines, self.stop = {n: m.as_bytes() for n, m in mail.items()}, dict(odd), [], threading.Event()
+
+    def handle_error(self, request, client_address):
+        """A client that leaves is part of these tests."""
+
+
+class MailboxCase(MailCase):
+    def server(self, mail, **odd):
+        server = Server(mail, odd)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        for step in (server.server_close, server.shutdown, server.stop.set):
+            self.addCleanup(step)
+        return server
+
+    def fetch(self, server, password=PASSWORD, name="INBOX", trusted=True, **options):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.copies = Path(folder.name)
+        given = {**dict(since="2026-03-01", until="2026-03-03", limit=20), **options}
+        return mailbox.fetch("localhost", "me@example.org", password, name, folder=folder.name, port=server.server_address[1],
+                             context=ssl.create_default_context(cafile=CERTIFICATE) if trusted else None, **given)
+
+    def refused(self, words, server, **options):
+        """Expect this error, and nothing of the password or of the server in it."""
+        with self.assertRaisesRegex(mail.Refused, words) as caught:
+            self.fetch(server, **options)
+        self.assertNotRegex(str(caught.exception), r"plant|pass.word|SECRET|example\.org")
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__)
+
+
+class FetchTest(MailboxCase):
+    def test_it_only_reads(self):
+        server = self.server({7: message("<7@x>"), 9: message("<9@x>"), 8: message("<8@x>")})
+        self.assertEqual(self.fetch(server), dict(found=3, fetched=3, too_large=0, unreadable=0, over_the_limit=0))
+        self.assertEqual(sorted(p.name for p in self.copies.iterdir()), ["7.eml", "8.eml", "9.eml"])
+        # One day more on each side, for the clock of the server.
+        self.assertEqual([n for n in server.lines if not n.startswith("LOGIN")], [
+            "CAPABILITY", 'EXAMINE "INBOX"', "UID SEARCH SINCE 28-Feb-2026 BEFORE 05-Mar-2026",
+            *(f"UID FETCH {n} {part}" for n in (9, 8, 7) for part in ("(RFC822.SIZE)", "(BODY.PEEK[])")), "LOGOUT"])
+
+    def test_the_newest_come_first(self):
+        server = self.server({n: message(f"<{n}@x>") for n in range(1, 6)})
+        counts = self.fetch(server, limit=2, until="")
+        self.assertEqual((counts["fetched"], counts["over_the_limit"]), (2, 3))
+        self.assertEqual(sorted(p.name for p in self.copies.iterdir()), ["4.eml", "5.eml"])
+        self.assertEqual(server.lines[3], "UID SEARCH SINCE 28-Feb-2026")
+
+    def test_wrong_password(self):
+        server = self.server({1: message("<1@x>")})
+        self.refused("refused the sign-in", server, password="plant-other")
+        self.assertFalse([n for n in server.lines if "EXAMINE" in n])
+        for password in ("plant-pässword", "plant\r\nA1 DELETE INBOX", ""):
+            with self.subTest(password), self.assertRaises(ValueError) as caught:
+                self.fetch(server, password=password)
+            self.assertNotRegex(str(caught.exception), "plant|ä|xe4")
+        self.assertFalse([n for n in server.lines if "DELETE" in n])
+
+    def test_wrong_certificate(self):
+        server = self.server({1: message("<1@x>")})
+        self.refused("certificate", server, trusted=False)
+        self.assertEqual(server.lines, [])
+
+    def test_slow_server(self):
+        with patch.object(mailbox, "WAIT", 0.3):
+            for step in ("LOGIN", "SEARCH", "BODY"):
+                with self.subTest(step):
+                    self.refused("did not answer in time", self.server({1: message("<1@x>")}, **{step: "wait"}))
+        with patch.object(mailbox, "TIME_LIMIT", -1):
+            self.refused("took too long", self.server({}))
+
+    def test_a_connection_that_breaks_off(self):
+        for step in ("LOGIN", "EXAMINE", "SEARCH", "BODY"):
+            with self.subTest(step):
+                self.refused("broke off", self.server({1: message("<1@x>")}, **{step: "close"}))
+        self.assertEqual(self.fetch(self.server({1: message("<1@x>")}, LOGOUT="close"))["fetched"], 1)
+
+    def test_huge_message(self):
+        with patch.object(mailbox, "SIZE_LIMIT", 2_000):
+            server = self.server({1: message("<1@x>", "long " * 1_000), 2: message("<2@x>")})
+            counts = self.fetch(server)
+            self.assertEqual((counts["fetched"], counts["too_large"]), (1, 1))
+            self.assertNotIn("UID FETCH 1 (BODY.PEEK[])", server.lines)
+            # The server says it is small, and then sends more.
+            self.refused("more than it had announced", self.server({1: message("<1@x>", "long " * 1_000)}, SIZE=b"* 1 FETCH (RFC822.SIZE 5)\r\n"))
+
+    def test_malformed_answers(self):
+        one = {1: message("<1@x>")}
+        for step, reply, words in (
+                ("SEARCH", b"* SEARCH ../../SECRET 1\r\n", "cannot be read"), ("SEARCH", b"SECRET nonsense\r\n", "broke off"),
+                ("CAPABILITY", b"* CAPABILITY SECRET\r\n", "No secure connection"), ("SEARCH", b"x" * 1_100_000 + b"\r\n", "cannot be read"),
+                ("BODY", b"* 1 FETCH (BODY[] {99999999999}\r\n", "more than it had announced")):
+            with self.subTest(step, reply=reply[:30]):
+                self.refused(words, self.server(one, **{step: reply}))
+                self.assertEqual(list(self.copies.iterdir()), [])
+        for step, reply in (("SIZE", b""), ("SIZE", b"* 1 FETCH (RFC822.SIZE many)\r\n"), ("BODY", b""), ("BODY", b"* 1 FETCH (BODY[] NIL)\r\n")):
+            with self.subTest(step, reply=reply):
+                self.assertEqual(self.fetch(self.server(one, **{step: reply}))["unreadable"], 1)
+        # No answer to a search means that nothing was found.
+        self.assertEqual(self.fetch(self.server(one, SEARCH=b""))["found"], 0)
+
+    def test_strange_mailbox_names(self):
+        for name, sent in (("보낸편지함", '"&vPSwuNO4ycDVaA-"'), ("R&D", '"R&-D"'), ('My "best" mail\\x', '"My \\"best\\" mail\\\\x"'), ("~peter/台北", '"~peter/&U,BTFw-"')):
+            with self.subTest(name):
+                server = self.server({})
+                self.fetch(server, name=name)
+                self.assertEqual(server.lines[2], f"EXAMINE {sent}")
+        for name in ("INBOX\r\nA1 DELETE INBOX", "a\0b", "", "\udcff"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "mailbox"):
+                self.fetch(server := self.server({}), name=name)
+            self.assertEqual(server.lines, [])
+
+
+class ImportTest(MailboxCase):
+    def take(self, mail_of_server):
+        self.fetch(self.server(mail_of_server))
+        return mail.save_mail([self.copies], since="2026-03-01", until="2026-03-03", apply=True)
+
+    def test_a_second_import_and_changed_uids_make_no_second_note(self):
+        first, other = message("<1@x>", "First words"), message("<2@x>", "Other words", "Lunch")
+        self.assertEqual([n["status"] for n in self.take({1: first, 2: other})["notes"]], ["new", "new"])
+        self.assertEqual([n["status"] for n in self.take({1: first, 2: other})["notes"]], ["unchanged", "unchanged"])
+        # The server numbers its messages again, and an answer came.
+        answer = message("<3@x>", "An answer", "Re: Trip", In_Reply_To="<1@x>")
+        found = self.take({501: other, 502: first, 1: answer})
+        self.assertEqual(sorted(n["status"] for n in found["notes"]), ["unchanged", "updated"])
+        self.assertEqual(len(self.texts()), 2)
+        self.assertEqual(sum("First words" in t and "An answer" in t for t in self.texts()), 1)

@@ -35,11 +35,11 @@ class Connection(imaplib.IMAP4_SSL):
         return super().readline()
 
 
-def quoted(value, what):
+def quoted(value, what, encode=str):
     """Return a value as IMAP text. A line break in it would start a command of its own."""
     if not value or any(unicodedata.category(c) in ("Cc", "Cs") for c in value):
         raise ValueError(f"Enter a {what} without line breaks or control characters.")
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + encode(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def encoded(name):
@@ -64,7 +64,7 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
     since, until = brain.day(since, "since"), brain.day(until, "until")
     # The server uses the day of arrival on its own clock. save_mail looks at the exact day.
     window = ["SINCE", on(since, -1), *(["BEFORE", on(until, 2)] if until else [])]
-    name, login = quoted(encoded(mailbox), "mailbox"), (quoted(user, "user"), password)
+    name, login = quoted(mailbox, "mailbox name", encoded), (quoted(user, "user"), password)
     quoted(password, "password")
     client, step = None, "connect"
     try:
@@ -87,7 +87,9 @@ def fetch(host, user, password, mailbox, since, until, limit, folder, port=993, 
         raise mail.Refused(str(error) if isinstance(error, mail.Refused) else why(error, step)) from None
     finally:
         if client:
-            client.shutdown()
+            # Closed already after a logout.
+            with contextlib.suppress(OSError):
+                client.shutdown()
 
 
 def answer(result):
