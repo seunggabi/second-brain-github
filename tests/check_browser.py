@@ -5108,6 +5108,36 @@ def kept_while_saving(page):
     world.offline = False
 
 
+def asks_while_moving(page):
+    """Leaving the page asks until every change is saved, also those that wait for the one before them."""
+    page.click("nav a[href='#tasks']")
+    warns = lambda: page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    moves = (("회의록", "Done"), ("Pick a paint color", "Blocked"))
+    held, arrive = hold_back(page, "move")
+    assert not warns()
+    for text, state in moves:
+        card = page.locator(".card").filter(has_text=text)
+        card.get_by_text("Move", exact=True).click()
+        card.get_by_role("button", name=state).click()
+    happens(page, lambda: held)
+    # The end of the last press comes a moment after its click.
+    page.wait_for_timeout(500)
+    assert len(held) == 1 and warns(), "nothing asked while two moves wait"
+    arrive()
+    happens(page, lambda: held)
+    assert warns(), "nothing asked while the last move waits"
+    # Who stays on the page loses nothing.
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    page.evaluate("setTimeout(() => location.reload())")
+    happens(page, lambda: asked)
+    assert asked == ["beforeunload"], asked
+    arrive()
+    answered(page)
+    assert not warns(), "a saved move still asks"
+    assert (note_with("회의록")["task"], note_with("Pick a paint color")["task"]) == ("done", "blocked")
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -7757,7 +7787,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

@@ -4501,8 +4501,8 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = begun()
-  // A change that waits for the one before is not sent yet.
-  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
+  // A change that waits for the one before is not sent yet, and one that was sent can still fail.
+  if (held || waiting || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')
