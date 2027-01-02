@@ -439,8 +439,8 @@ def listing(api):
     rows, more = api.search()
     for row in rows:
         if key := page_id(row.get("id")):
-            title = "".join(c if c.isprintable() else " " for c in title_of(row))[:80]
-            tell(f"{key}  {str(row.get('last_edited_time'))[:16]:16}  {digest.NOT_SHOWN if digest.waits(title_of(row)) else obsidian.shown(title)}")
+            title = obsidian.shown("".join(c if c.isprintable() else " " for c in title_of(row)))
+            tell(f"{key}  {str(row.get('last_edited_time'))[:16]:16}  {digest.NOT_SHOWN if digest.waits(title) else title[:80]}")
     tell(f"{len(rows)} pages{', the newest ones. Name an older one with --page' if more else ''}.")
 
 
