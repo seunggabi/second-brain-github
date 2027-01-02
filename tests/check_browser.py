@@ -5411,6 +5411,72 @@ def two_presses(page):
     page.unroute("**/api")
 
 
+def still_field(page):
+    """The field that someone types in stays where it is while the text above it grows, and a long text in it does not scroll."""
+    field = page.locator(UPDATE)
+    page.set_viewport_size(dict(width=900, height=500))
+    open_note(page, "Morning walks")
+    field.fill("\n".join(f"line {n}" for n in range(30)))
+    # In the middle first, and then a moment for the browser that brings the caret into sight.
+    field.evaluate("n => { n.focus(); n.setSelectionRange(60, 60); n.scrollIntoView({block: 'center'}) }")
+    page.wait_for_timeout(400)
+    field.evaluate("n => { n.scrollTop = 90 }")
+    place = lambda: field.evaluate("n => [Math.round(n.getBoundingClientRect().top), n.scrollTop, n.selectionStart, n === document.activeElement]")
+    before = place()
+    assert before[1] > 50, before
+    brain.append(note_with("Morning walks")["id"], "\n".join(f"Their line {n}" for n in range(20)))
+    page.evaluate("view(open.note.id)")
+    expect(page.locator("#sheet .text")).to_contain_text("Their line 19")
+    page.wait_for_timeout(400)
+    after = place()
+    assert abs(after[0] - before[0]) <= 2 and after[1:] == before[1:], (before, after)
+
+
+def older_settings(page):
+    """An answer from before a setting was saved does not bring the old value back."""
+    page.click("nav a[href='#settings']")
+    field = page.locator("#set-search_least_letters")
+    expect(field).to_have_value(re.compile("."))
+    answered(page)
+    old = []
+    # The server has answered this one already, and the answer is still on its way.
+    page.route("**/api", lambda r: old.append((r, r.fetch())) if r.request.post_data_json["action"] == "settings" else r.fallback())
+    page.evaluate("void preferred()")
+    happens(page, lambda: old)
+    held, arrive = hold_back(page, "load")
+    field.fill("50")
+    field.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    happens(page, lambda: held)
+    route, answer = old.pop()
+    with page.expect_response(lambda r: r.request == route.request):
+        route.fulfill(response=answer)
+    page.wait_for_timeout(300)
+    expect(field).to_have_value("50")
+    held.pop().continue_()
+    page.unroute("**/api")
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    expect(field).to_have_value("50")
+
+
+def still_window(page):
+    """A refresh of the page in the background does not scroll an open note, also when the message lies over the field."""
+    page.set_viewport_size(dict(width=900, height=500))
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "\n".join(f"line {n}" for n in range(20)))
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    answered(page)
+    page.locator(UPDATE).focus()
+    page.wait_for_timeout(400)
+    page.evaluate("$('detail').scrollTop += document.activeElement.getBoundingClientRect().bottom - innerHeight + 4")
+    assert page.evaluate("covered()"), "the message does not lie over the field"
+    at = page.evaluate("$('detail').scrollTop")
+    page.evaluate("load()")
+    page.wait_for_timeout(300)
+    assert page.evaluate("$('detail').scrollTop") == at, (at, page.evaluate("$('detail').scrollTop"))
+
+
 def steady_settings(page):
     """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
     page.click("nav a[href='#settings']")
@@ -8327,7 +8393,7 @@ CHECKS = dict(push_messages=push_messages, push_delivered=push_delivered, accept
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

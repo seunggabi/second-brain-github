@@ -3689,7 +3689,7 @@ async function view(id, from = document.activeElement) {
     if (again && dirty() && $('sheet').querySelector('[data-editing]')) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
-    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top]
+    const was = document.activeElement, typing = again && was.matches('textarea[data-draft]') && [was.dataset.draft, was.selectionStart, was.selectionEnd, was.getBoundingClientRect().top, was.scrollTop]
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
@@ -3709,6 +3709,7 @@ async function view(id, from = document.activeElement) {
       field.focus({preventScroll:true})
       redrawn = false
       field.setSelectionRange(typing[1], typing[2])
+      field.scrollTop = typing[4]
       // The text above it may have grown.
       $('detail').scrollTop += field.getBoundingClientRect().top - typing[3]
     }
