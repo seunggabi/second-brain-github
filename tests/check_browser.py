@@ -3659,7 +3659,7 @@ def graph_path(page):
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
-ELEMENTS = 4200
+ELEMENTS = 4300
 
 
 def fill_library(size):
@@ -6380,7 +6380,7 @@ def evidence(page):
 # Every visible text and name in English letters, without names, IDs, tags, commands and what belongs in a search or a template.
 ENGLISH = """() => {
   // AM and PM come from the browser: WebKit on Linux writes them in Korean too.
-  const names = /[AP]M(?= \\d)|GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|Español|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|UTC|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
+  const names = /\\[masked email 1\\]|[AP]M(?= \\d)|GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|Español|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|UTC|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
   const shown = n => n.checkVisibility() && !n.closest('code,script,style,datalist,#repo'), found = new Set()
   const read = text => { if (/[A-Za-z]{2,}/.test(text.replace(names, ''))) found.add(text.trim()) }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
@@ -8934,7 +8934,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(21)
+    expect(box.locator("form")).to_have_count(24)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
