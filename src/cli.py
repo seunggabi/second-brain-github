@@ -39,6 +39,7 @@ import phone
 import portability
 import preferences
 import privacy
+import reports
 import profiles
 import proposals
 import readers
@@ -342,6 +343,15 @@ def build_parser(tools):
     sub.add_argument("--with-children", action="store_true", help="also read the pages below the chosen ones")
     sub.add_argument("--project", default="default")
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
+                            "quality: what to review, and how that changed. topics: months by project and tag.\n"
+                            "closeout: what is open before a project is archived.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout"])
+    sub.add_argument("--project", default="")
+    sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
+    sub.add_argument("--to", dest="second", default="", help="compare: the later one")
+    sub.add_argument("--period", action="append", default=[], help="topics: 2026-01 or 2026-01..2026-03, once for each")
+    sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -487,6 +497,8 @@ def delete_shown(name, arguments, seen):
 
 
 def run(name, arguments, confirmed, seen=None):
+    if name == "report":
+        return reports.run(seen=arguments.pop("report_seen"), **arguments)
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":

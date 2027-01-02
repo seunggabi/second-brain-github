@@ -70,6 +70,8 @@ class FakeGitHub:
             return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob", mode=self.modes.get(t, "100644")) for p, t in files.items()])
         if path == "rate_limit":
             return dict(resources=dict(core=dict(reset=int(time.time()))))
+        if "&until=" in path:
+            return []
         if "/commits?sha=" in path:
             return [dict(sha=self.head)] if path.split("&path=")[1].split("&")[0] in self.written else []
         assert path == "graphql", path

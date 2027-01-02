@@ -427,7 +427,7 @@ class Commands:
             for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
-            list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
+            list_page=[], activity=[], recalled=[], report=["compare", "--project", "p", "--from", "2026-01-01", "--to", "2026-02-01"], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
@@ -467,6 +467,10 @@ class OutTest(GateCase):
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)
             self.judge(name, json.loads(out.getvalue()))
+        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"]):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["report", *argv, "--json"]), 0, argv)
+            self.judge("report", json.loads(out.getvalue()))
         # A backup holds everything. The other files are for reading.
         self.assertIn(HELD, (self.home / "out.json").read_text("utf-8"))
         files = "".join(p.read_text("utf-8") for p in [self.home / "out.ics", *(self.home / "out-vault").rglob("*")] if p.is_file())
