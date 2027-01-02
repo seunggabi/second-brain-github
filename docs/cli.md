@@ -309,6 +309,7 @@ The first command shows every setting of this computer with its range and defaul
 - `decision_review_days` (1 to 365, default 30) is the first suggestion when to look at an open [decision](decisions.md) again. Each later one is half of the time before.
 - `trigger_least_meaning` (30 to 100, default 40) is how close in meaning a question must be, in percent, to bring up a [standing instruction](decisions.md#standing-instructions) without one of its trigger words. Of the 53 made-up questions that the default was chosen on and that do not mean the trigger, none brings it up at 40 and 1 does at 30. Of 21 others it is 1 and 2. At 100 nearly only the words count.
 - `burst_notes` (10 to 60, default 30) is how many notes within 10 minutes make the next ones of AI clients [wait for you](#review-held-notes). It cannot be turned off.
+- `recall_budgets` is the most tokens that automatic recall sends to a client, such as `claude:1500`. See [token budget](hooks.md#a-token-budget-for-each-client).
 - Each [profile](#profiles-for-several-accounts) has its own values for the two `search_` settings and the five after them. What you set without a profile does not count in one.
 - When the file with such numbers, `choices.json` or `search.json`, cannot be read, the defaults count and the settings name the `problem`. Saving a number then needs `--apply`, because it starts a new file without the other numbers.
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.

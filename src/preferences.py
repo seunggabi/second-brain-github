@@ -5,6 +5,7 @@ HTTP programs may read them, without the lists that name projects or people.
 import contextlib
 import json
 import os
+import re
 from typing import NamedTuple
 
 import brain
@@ -103,6 +104,25 @@ def leave_out(value, named=()):
     hook.discard_excluded()
 
 
+def read_budgets():
+    return [f"{client}:{most}" for client, most in hook.budgets().items()]
+
+
+def parsed_budgets(value):
+    """Return {client: tokens} of entries such as claude:1500."""
+    found = [re.fullmatch(r"\s*(\w+)\s*:\s*([0-9]{1,6})\s*", entry, re.ASCII) for entry in value]
+    low, high = hook.BUDGETS
+    out = {m[1]: int(m[2]) for m in found if m and m[1] in hook.CLIENTS and low <= int(m[2]) <= high}
+    if len(out) != len(value):
+        raise ValueError(f"recall_budgets takes {BUDGET_RANGE}, each client once. Nothing was changed.")
+    return out
+
+
+def check_budgets(value):
+    parsed_budgets(value)
+    return {}
+
+
 def check_logins(value):
     phone.logins(value)
     return {}
@@ -152,6 +172,7 @@ def ranking():
 
 
 ON_OFF = "on or off"
+BUDGET_RANGE = f"CLIENT:TOKENS pairs with {hook.BUDGETS[0]} to {hook.BUDGETS[1]} tokens, where the clients are {', '.join(hook.CLIENTS)}"
 TABLE = dict(
     trash_days=Setting(0, f"0 to {trash.LONGEST} days, and 0 keeps notes in the trash", lambda: trash.days() or 0,
                        lambda value: counted(trash.retention(value, True)), ALWAYS, lambda value: counted(trash.retention(value))),
@@ -177,6 +198,9 @@ TABLE = dict(
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
+    recall_budgets=Setting([], BUDGET_RANGE, read_budgets, lambda value: hook.replace(hook.budgets_file(), json.dumps(parsed_budgets(value)) + "\n"),
+                           lambda old, new: False, check_budgets, lambda: hook.budgets_file(),
+                           about="Automatic recall sends a client at most this many tokens, and never more than 6,000 characters. The tokens are an estimate that counts rather too many, because no client tells its exact count."),
     phone_import_at_start=Setting(False, ON_OFF, lambda: phone.settings()["at_start"],
                                   lambda value: phone.command(on=value, off=not value), TURNED_ON),
     phone_allowed_logins=Setting([], "GitHub logins", lambda: phone.settings()["allow"], lambda value: phone.change(False, False, value),

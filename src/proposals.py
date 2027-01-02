@@ -317,7 +317,7 @@ def dated(entry, before, after):
 
 def recorded(entry, before, after):
     """Tell whether an entry holds the note as it was, or as store.revise writes it down with the mark of a kept note."""
-    was = {k: v for k, v in before.items() if k not in ("history", "id", "approved", "shared")}
+    was = {k: v for k, v in before.items() if k not in store.BESIDE}
     return entry["before"] in (was, store.revise(before, entry["action"], text=after["text"])["history"][-1]["before"])
 
 
@@ -384,7 +384,7 @@ def follow(new, before):
     # No preview shows the states in between, so each has to come from the one before it. An undo of a group can have three.
     return (len(new) <= 3 and {*actions} <= {"undo", "unlink", *brain.DERIVED} and sum(a not in brain.DERIVED for a in actions) <= 1
             and all(a != b for a, b in zip(actions, actions[1:]))
-            and all(h["before"].get("created_at") == before["created_at"] and not h["before"].keys() & {"history", "id", "approved", "shared"}
+            and all(h["before"].get("created_at") == before["created_at"] and not h["before"].keys() & {*store.BESIDE}
                     and digest.unheld({"status": "", "tags": [], **h["before"]})["status"] in known for h in new[1:]))
 
 
@@ -395,8 +395,8 @@ def acceptable(before, after):
     """
     import portability
 
-    # Only share and unshare of the user write this mark.
-    if "shared" in after and not before or before and before.get("shared") != after.get("shared"):
+    # Only the user writes these marks.
+    if any((before or {}).get(k) != after.get(k) for k in ("shared", "manual_only")):
         return False
     new = added(before, after)
     # problem() quotes nothing, because the words of the branch must not look like ours.

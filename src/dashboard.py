@@ -745,27 +745,36 @@ def refused_names(waiting):
     return found
 
 
-def capturing():
-    """Return for each client that is used here whether its settings hold the hook that captures: on, off or unknown.
+def hook_state(client, event="end"):
+    """Return whether the settings of a client hold the hook for this event: on, off, unknown, or None when nobody uses the client here.
 
     Nothing else of these files leaves here, because they can hold keys.
     """
-    def state(client):
-        file = hook.capture_file(client)
-        try:
-            # Without its folder nobody uses this client here. OpenCode gets a file one folder deeper.
-            if not file.parents[client == "opencode"].is_dir():
-                return None
-            text = file.read_text("utf-8")
-            # The file of OpenCode is a program.
-            if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
-                return "unknown"
-        except FileNotFoundError:
-            return "off"
-        except (OSError, ValueError, RecursionError):
+    file = hook.capture_file(client)
+    try:
+        # Without its folder nobody uses this client here. OpenCode and Copilot get a file one folder deeper.
+        if not file.parents[client in ("opencode", "copilot")].is_dir():
+            return None
+        text = file.read_text("utf-8")
+        # The file of OpenCode is a program.
+        if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
             return "unknown"
-        return "on" if hook.capture_on(client) else "off"
-    return {name: found for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY and (found := state(client))}
+    except FileNotFoundError:
+        return "off"
+    except (OSError, ValueError, RecursionError):
+        return "unknown"
+    return "on" if hook.capture_on(client, event) else "off"
+
+
+def capturing():
+    """Return hook_state of the hook that captures for each client that can have it and is used here."""
+    return {name: found for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY and (found := hook_state(client))}
+
+
+def recall_preview(data):
+    """Return the exact text that automatic recall would send. Nothing is sent, changed or logged."""
+    client = known(data["client"], tuple(hook.CLIENTS))
+    return dict(hook.preview(client, os.path.expanduser(data["folder"].strip())), on=hook_state(client, "start") or "off")
 
 
 def captures(data=None):
@@ -954,11 +963,14 @@ ACTIONS = dict(
     propose_again=lambda d: dict(proposals.again(d["number"], proposals.named(d.get("commit"))), **proposals.page()),
     annotate=by_hand(annotate),
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
+    # It is no edit, so the page offers no undo.
+    manual_only=lambda d: dict(brain.set_manual_only(d["id"], d["on"] is True, d["seen"]), changed=False),
     delete=lambda d: confirmed_delete(d, brain.delete_memory),
     forget=as_seen(lambda d: confirmed_delete(d, brain.forget)),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),
+    recall_preview=recall_preview,
     set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
     undo=undo,
     resolve=by_hand(resolve),

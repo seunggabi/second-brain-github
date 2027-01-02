@@ -168,6 +168,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `phone_shortcut` shows how to build iPhone shortcuts that open GitHub's page for a new note with shared, typed or dictated text filled in. A note from a phone with a line that starts with `Source:` is text by others, and private fields are removed from its addresses. Not tried on an iPhone.
 - The setting `rank_by_votes`, off until you turn it on, lets your votes on search results move them a few places for the same query. `--no-votes` gives the order without them, and `votes --reset` now needs `--yes`.
 - Before a note goes to the trash, the dashboard and `cli.py forget` or `delete_memory` name what depends on it: summaries that stop being valid, tasks that lose a task they wait for and links that break. Nothing is deleted until you agree, and a change since then asks again. **Move all notes to the trash** names them too. Without dependents nothing changes, and the tools of AI clients answer as before.
+- **Automatic recall** under **Settings** shows the exact text that a client would get at the start of a session in a folder, or why it gets nothing. It only reads and works while recall is off.
+- **Make manual only** at a note keeps it out of automatic recall. Searches and reads still find it. An older version does not know the mark: it still recalls the note and cannot import an export that holds it.
+- A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
 
 ### Changed
 

@@ -490,13 +490,15 @@ FROM_OTHERS = store.FROM_OTHERS
 
 def view(row):
     # part is for the server: search_memories has a fixed result.
-    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as", "shared") and v not in ([], None)}
+    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as", "shared", "manual_only") and v not in ([], None)}
     # A time without a day, or one that cannot be read, counts as none.
     out.pop("due_time", None)
     if at := tasks.due_at(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    if row.get("manual_only") and store.WRITER.get() == store.USER:
+        out["manual_only"] = True
     return out
 
 
@@ -1139,6 +1141,23 @@ def set_status(id: str, status: Literal["active", "canonical", "draft", "depreca
     still_deprecated in the result: memories that this one had replaced and that stay out of recall too. Tell the user.
     """
     return edit(id, "status", "Set memory status", reason=reason, status=status)
+
+
+def set_manual_only(id, on, expected_revision):
+    """Keep one note out of automatic recall, or let it in again. Only the user does this, and explicit searches still find the note.
+
+    It is no edit: the revision and the history stay, so no undo meets it.
+    """
+    if store.WRITER.get() != store.USER:
+        raise ValueError("Only the user can change settings, in the dashboard or on the command line.")
+
+    def change(snapshot):
+        row = pick(snapshot, id)
+        if row["revision"] != expected_revision:
+            raise store.Conflict("This memory changed elsewhere.")
+        new = {**{k: v for k, v in row.items() if k != "manual_only"}, **(dict(manual_only=True) if on else {})}
+        return dict(id=id, manual_only=on), {id: new} if new != row else {}
+    return store.mutate(change, "Set automatic recall", owns=(store.MANUAL,))
 
 
 @server.tool()

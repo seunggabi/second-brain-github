@@ -638,6 +638,82 @@ def card_focus(page):
     expect(page.locator("#tasks h1")).to_be_focused()
 
 
+def automatic_recall(page):
+    """One note can be kept out of automatic recall, and Settings show the exact text that a client would get, within its token budget."""
+    import excluded
+    import hook
+    key = note_with("회의록")["id"]
+    open_note(page, "회의록")
+    sheet, toast = page.locator("#sheet"), page.locator("#toast")
+    switch = sheet.get_by_role("button", name="Make manual only")
+    expect(switch).to_have_accessible_description(re.compile("^Automatic recall can send this note"))
+    switch.focus()
+    page.keyboard.press("Enter")
+    expect(toast).to_contain_text("Automatic recall leaves this note out.")
+    off = sheet.get_by_role("button", name="Turn manual only off")
+    expect(off).to_be_visible()
+    expect(sheet.locator(".meta").first).to_contain_text("Manual only")
+    assert note_with("회의록")["manual_only"] is True
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    # Another device changed the note, so nothing is written over a version that nobody saw here.
+    brain.append(key, "from the phone")
+    off.click()
+    expect(toast).to_contain_text("This try changed nothing.")
+    assert note_with("회의록")["manual_only"] is True
+    expect(sheet).to_contain_text("from the phone")
+    off.click()
+    expect(switch).to_be_visible()
+    assert "manual_only" not in note_with("회의록")
+    sheet.get_by_role("button", name="Close").click()
+    brain.set_manual_only(key, True, note_with("회의록")["revision"])
+    folder = Path(tempfile.mkdtemp(dir=hook.home())) / note_with("회의록")["project"]
+    (folder / ".git").mkdir(parents=True)
+    brain.remember("Recall this <b>one</b>", folder.name, task=True)
+    brain.remember("And this note " + "한글 메모 " * 40, folder.name)
+    page.click("nav a[href='#settings']")
+    form, box = page.locator("#recall-preview"), page.locator("#recall-text")
+    form.get_by_label("AI client").select_option("codex")
+    form.get_by_label("Full path").fill(str(folder))
+    page.keyboard.press("Enter")
+    shown = box.get_by_role("group", name="Text of automatic recall")
+    text = hook.preview("codex", str(folder))["text"]
+    expect(shown).to_be_visible()
+    # The very characters, and no markup of a note as markup.
+    assert shown.text_content() == text and "Recall this &lt;b>one" in text and "And this note" in text and "회의록" not in text, text
+    expect(box).to_contain_text(f"{len(text)} characters, about {hook.estimate(text)} tokens.")
+    expect(box).to_contain_text("Recall is off in Codex, so it gets nothing now.")
+    expect(box.locator("code")).to_have_text("node bin/second-brain-github.js --recall")
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    budget = page.get_by_label("Most tokens that automatic recall sends")
+    budget.fill("codex:5")
+    budget.press("Enter")
+    expect(page.locator("#all-settings")).to_contain_text("recall_budgets takes CLIENT:TOKENS")
+    assert not hook.budgets()
+    whole = hook.estimate(text)
+    budget.fill(f"codex:{whole - 1}")
+    budget.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    form.get_by_role("button", name="Show the text").click()
+    expect(box).to_contain_text(f"The token budget of Codex is {whole - 1}.")
+    expect(box).to_contain_text("not fit.")
+    assert shown.text_content() == hook.preview("codex", str(folder))["text"] != text
+    # A folder that is left out says so and names nothing.
+    excluded.configure(exclude=str(folder))
+    form.get_by_role("button", name="Show the text").click()
+    expect(box).to_contain_text("This folder gives nothing. Your hook settings leave out this folder")
+    expect(shown).to_have_count(0)
+    expect(box).not_to_contain_text("Recall this")
+    excluded.configure(include=str(folder))
+    hook.budgets_file().unlink()
+    brain.set_manual_only(key, False, note_with("회의록")["revision"])
+
+
 def snoozed_card(page):
     """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
     page.click("nav a[href='#tasks']")
@@ -8830,7 +8906,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(19)
+    expect(box.locator("form")).to_have_count(20)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -9103,7 +9179,7 @@ def push_delivered(page):
     assert worker.evaluate("() => self.shown") == ["Second Brain", "Something is due. Your dashboard shows what."]
 
 
-CHECKS = dict(dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(automatic_recall=automatic_recall, dependents=dependents, extension=extension, push_messages=push_messages, push_delivered=push_delivered, accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

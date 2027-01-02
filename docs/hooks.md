@@ -6,9 +6,45 @@
 
 | Part | Event | What it does |
 | --- | --- | --- |
-| Recall | `start` | Gives the model overdue items, items due within a week, open tasks and up to 5 notes for the current project. At most 6,000 characters. |
+| Recall | `start` | Gives the model overdue items, items due within a week, open tasks and up to 5 notes for the current project. At most 6,000 characters, or [less](#a-token-budget-for-each-client). |
 | Capture | `end` | Saves a short extract of your last 3 messages as a draft. |
 | Capture | `stop` | Cursor only, and needed there. Remembers after each turn which project the conversation is in. Saves nothing. |
+
+## See what recall would send
+
+**Settings** in the dashboard has **Automatic recall**. Choose a client and type the full path of a folder, and it shows the exact text that a new session there would get.
+
+- The hook and this preview use the same function, so the text is the same as long as your notes, settings and the date stay the same.
+- It works while recall is off, and says whether the settings of the client hold the hook. It starts no client, sends and changes nothing, and writes no text of a note to a log.
+- It uses the repository and the profile of the dashboard. A hook that was set up with others reads those instead.
+- A folder that gives nothing says why, for example because you leave it out. It never names or counts the notes that are left out.
+- The hook stops after 5 seconds, and the preview does not. With a slow connection a session can get nothing although the preview shows a text. `hooks.log` then says so.
+
+## Keep one note out of recall
+
+Open a note in the dashboard and press **Make manual only**. Automatic recall then never sends it, also not as a task, as an item with a date or through another project that it belongs to.
+
+- **Searches and reads still find it**, yours and those of an AI client. To keep a note away from AI clients, this is not enough.
+- New digests, also those that the dashboard writes, do not use the note. A digest that was written from it before stays out of automatic recall while the note is manual only.
+- The mark stays when the note is edited, moved, undone, restored from the trash, exported or imported. Only you can change it, in the dashboard. It is no edit, so **Undo last edit** does not take it back.
+- When you turn it off, the exclusions of folders and projects count as before.
+- A copy that you [share](share.md) into another repository does not have the mark.
+- **Update all your computers first.** A version before this one does not know the mark, so its recall still sends the note, and it cannot import an export that holds the mark.
+
+## A token budget for each client
+
+```sh
+.venv/bin/python src/cli.py settings recall_budgets --add claude:1500
+.venv/bin/python src/cli.py settings recall_budgets --remove claude:1500
+```
+
+The same setting is under **Settings** in the dashboard. A budget is 200 to 12,000 tokens, and without one nothing changes. The limit of 6,000 characters always stays.
+
+- **The number is an estimate.** No client tells how it counts, so this counts rather too many: two tokens for a Korean syllable, one for about three letters of English, and one for each digit, sign and line break. It was not compared with the tokenizer of any client.
+- The heading, the labels and the line breaks count too.
+- Entries stay whole and in their order: overdue, due, open tasks, then notes. The first one that does not fit ends the text. If not even the first fits, nothing is sent.
+- The preview shows the estimate and how many entries did not fit.
+- The budgets are in `recall-budgets.json`, for each [profile](cli.md#profiles-for-several-accounts) its own. If the file is damaged, recall sends nothing and `hooks.log` says so.
 
 ## What capture saves
 
