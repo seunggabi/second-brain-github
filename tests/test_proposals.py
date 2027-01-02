@@ -332,7 +332,7 @@ class EveryToolTest(ProposalTest):
         import tasks
 
         new, old, tagged, other = self.notes("new", "old", "tagged", "other")
-        todo, repeating = self.notes("todo", "repeating", task=True, when=brain.today())
+        todo, repeating, claimed = self.notes("todo", "repeating", "claimed", task=True, when=brain.today())
         proposals.switch(False)
         brain.link(new, old, "supersedes")
         tasks.set_repeat(repeating, "daily", "UTC")
@@ -343,6 +343,8 @@ class EveryToolTest(ProposalTest):
         brain.move_project("x", "y", True)
         judged = decisions.record_decision("It works", 60, "2099-01-01", "a")["id"]
         rule = decisions.add_standing_instruction("Answer in short sentences", "a")["id"]
+        handed = brain.handoff.draft_handoff("a", "Go on", [], [], "Look", [brain.Source(id=other, revision=self.row(other)["revision"])])["id"]
+        brain.set_status(handed, "active")
         proposals.switch(True)
         now, row = brain.today(), self.row
         period = dict(start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
@@ -358,6 +360,8 @@ class EveryToolTest(ProposalTest):
             save_digest=dict(project="a", text="Summary", sources=[dict(id=tagged, revision=row(tagged)["revision"])], **period),
             resolve=dict(id=todo, action="done"), move_task=dict(id=todo, state="done"), set_repeat=dict(id=todo, every="weekly", timezone="UTC"),
             finish_occurrence=dict(id=repeating, occurrence=now, action="done"),
+            draft_handoff=dict(project="a", goal="Go on", verified=[], open_questions=[], next_action="Look", sources=[dict(id=other, revision=row(other)["revision"])]),
+            claim_task=dict(id=claimed, action="claim", key="k" * 16, expected_revision=row(claimed)["revision"]),
             record_decision=dict(prediction="It rains", confidence=50, review_on="2099-01-01"),
             resolve_decision=dict(id=judged, outcome="right"), add_standing_instruction=dict(instruction="Be kind", project="a"),
             set_standing_instruction=dict(id=rule, action="stop"),
@@ -365,7 +369,7 @@ class EveryToolTest(ProposalTest):
             search_memories={}, recall=dict(query="new"), get=dict(id=new), list_recent={}, history=dict(id=new), list_projects={},
             connections=dict(id=new), brief={}, get_prompt_capsule=dict(kind="core"), digest=dict(project="a"), review_stale={},
             suggest_links=dict(project="a"), suggest_merges=dict(project="a"), review_held={}, identity={}, find_memories=dict(query="new"),
-            list_tags={}, check_links={}, blocked_tasks={}, list_decisions={}, calibration={}, explore_memory={},
+            list_tags={}, check_links={}, blocked_tasks={}, issue_work=dict(repo="a/b", number=5), get_handoff=dict(id=handed), list_decisions={}, calibration={}, explore_memory={},
             standing_instructions=dict(project="a"))
         self.assertEqual({t.name for t in asyncio.run(brain.server.list_tools())}, set(calls))
         files, proposed, wrote = dict(self.github.files), set(), set()
@@ -384,7 +388,7 @@ class EveryToolTest(ProposalTest):
             self.github.commits += 1
         self.assertEqual(proposed, {"link", "unlink", "undo", "move_project", "rename_tag", "bulk_edit", "undo_bulk", "set_project",
                                     "save_digest"})
-        self.assertEqual(wrote, set(list(calls)[:26]) - proposed)
+        self.assertEqual(wrote, set(list(calls)[:28]) - proposed)
 
     def test_only_store_commits(self):
         """Tools reach GitHub through store.mutate alone, where the decision is."""

@@ -1,4 +1,5 @@
 import contextlib
+import contextvars
 import hashlib
 import inspect
 import json
@@ -37,6 +38,7 @@ from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match,
 import digest as digests
 import explorer
 import proposals
+import returned
 import walkthrough
 
 
@@ -54,9 +56,9 @@ class Server(FastMCP):
                 key = self.get_context().request_context.meta.model_extra.get(operations.META)
             if key is None:
                 key = operations.CURRENT.get()
-            if key is None:
-                return await self.checked_call(name, arguments)
-            return await self.once(key, name, arguments)
+            result = await (self.checked_call(name, arguments) if key is None else self.once(key, name, arguments))
+            returned.answered(name, arguments, result)
+            return result
         finally:
             store.WRITER.reset(token)
 
@@ -498,6 +500,12 @@ def view(row):
         out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
+    # Here, because every tool that answers with a changed note comes here. Only get_handoff checks what it needs.
+    if digests.for_user_only(row):
+        out["text"] = digests.HANDOFF_TEXT
+    # The name in the claim of a held note is text that waits too.
+    if claims.live(row) and not digests.is_held(row):
+        out["claim"] = claims.shown(row)
     if row.get("manual_only") and store.WRITER.get() == store.USER:
         out["manual_only"] = True
     return out
@@ -522,7 +530,9 @@ def shown(snapshot, row, version=None, asked=False):
     if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
         out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
-        out["text"] = digests.WITHHELD
+        out["text"] = digests.HANDOFF_TEXT if digests.for_user_only(row) else digests.WITHHELD
+    if not version:
+        out.update(noted.said(snapshot, row))
     if row.get("shared") and store.WRITER.get() == store.USER:
         out["shared"] = row["shared"]
     return out
@@ -740,6 +750,11 @@ def embed(texts):
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 
 
+# For simulate.py only, which compares without writing: (model, compute) in place of the active one, and other least values.
+OTHER_MODEL = contextvars.ContextVar("other_model", default=None)
+TRIED = contextvars.ContextVar("tried", default={})
+
+
 def named(rows, query):
     """Return the position of the one note whose ID is the query or begins with it, else None.
 
@@ -784,7 +799,8 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
             texts[i], *more = parts(row["text"])
             places[i] = [i, *range(len(texts), len(texts) + len(more))]
             texts += more
-    wanted, vectors = memo.embed(embedding_model(), query, texts, embed)
+    model, compute = OTHER_MODEL.get() or (embedding_model(), embed)
+    wanted, vectors = memo.embed(model, query, texts, compute)
     close = vectors @ wanted
     best = {i: at[close[at].argmax()] for i, at in places.items()}
     similarity = close[:len(rows)].astype(float).round(4)
@@ -821,7 +837,7 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
 
 def least_needed():
     """Return what a note found by meaning or shared letters alone must reach: by meaning, the same for a long note, by letters."""
-    chosen = needed()
+    chosen = {**needed(), **TRIED.get()}
     return chosen["meaning"] / 100, (chosen["meaning"] + LONG_NOTE) / 100, chosen["letters"] / 100
 
 
@@ -1238,6 +1254,8 @@ def undoing(id, to_revision=0, expected_revision=0):
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
+        # A claim that was given back must not come back with an earlier version.
+        changed[id]["tags"] = claims.without(changed[id]["tags"])
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
         # Checked here already, because a note that waits blocks no other one with the same text.
@@ -1314,17 +1332,17 @@ def settle_ties(rows):
     rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
 
 
-def search_days(rows, query, project, period, limit):
+def search_days(rows, query, project, period, limit, explain=False):
     """Search the notes of these days, then all. Return at most limit in order, the mode and {ID: the words that found it}."""
     inside, rest, ranked, asked = [r for r in rows if in_period(r, period)], period.pop("rest"), [], {}
     ways = set()
     # The words for the days can also find a note, as in "it is my turn this week".
     for words in (rest, query):
-        found, way = search(inside, words, project, "hybrid", drop_weak=True)
+        found, way = search(inside, words, project, "hybrid", drop_weak=True, explain=explain)
         ways.add(way)
         ranked += [r for r in found if r["id"] not in asked]
         asked = {**{r["id"]: words for r in found}, **asked}
-    every, used = search(rows, query, project, "hybrid", drop_weak=True)
+    every, used = search(rows, query, project, "hybrid", drop_weak=True, explain=explain)
     ranked += [r for r in every if r["id"] not in asked]
     # A period may not push out the best notes of the normal search.
     kept = {r["id"] for r in every[:max(1, min(2, limit // 2))]}
@@ -1410,7 +1428,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     if not as_of:
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
-        results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
+        results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {}), **noted.said(snapshot, allowed[r["id"]])) for r in results]
     found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
 
     def by_meaning(texts):
@@ -2137,7 +2155,10 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    return capsule(store.load(), kind, project)[0]
+    found, slots = capsule(store.load(), kind, project)
+    # The answer is one text that names no note.
+    returned.answered("get_prompt_capsule", {}, ([], [view(slots[s][0]) for s in slots if s not in found["omitted"]]))
+    return found
 
 
 def capsule(snapshot, kind, project=""):
@@ -2283,6 +2304,8 @@ def keep(id: str, expected_revision: int) -> dict:
             raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
+        if digests.for_user_only(row):
+            raise ValueError("Only the user can keep a handoff.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
             raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
@@ -2400,9 +2423,13 @@ if __name__ == "__main__":
     # Modules that add tools import "brain" and must get this module, not a second copy with its own server.
     sys.modules["brain"] = sys.modules[__name__]
 
+import evidence as noted  # noqa: E402
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
+import claims  # noqa: E402  registers the claim tool
+import issue_work  # noqa: E402,F401  registers the view of an issue
+import handoff  # noqa: E402,F401  registers the handoff tools
 
 if __name__ == "__main__":
     import phone

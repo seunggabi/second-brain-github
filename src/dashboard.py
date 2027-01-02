@@ -44,6 +44,7 @@ import portability
 import proposals
 import push
 import search_text
+import storage
 import store
 import tasks
 import trash
@@ -899,7 +900,7 @@ def import_file(data):
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
             known(True)
-        found = portability.import_notes(data["file"], apply, wrote=run["wrote"], run=key,
+        found = storage.import_notes(data["file"], apply, wrote=run["wrote"], run=key,
                                          leave_out=data["leave_out"].split(",") if data.get("leave_out") else (),
                                          progress=lambda written, total: run.update(written=written, total=total))
         if apply:

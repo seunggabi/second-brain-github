@@ -241,6 +241,60 @@
   },
   "output": null
  },
+ "claim_task": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "claim",
+      "renew",
+      "progress",
+      "done",
+      "release",
+      "take_over"
+     ],
+     "type": "string"
+    },
+    "expected_revision": {
+     "default": 0,
+     "type": "integer"
+    },
+    "id": {
+     "type": "string"
+    },
+    "key": {
+     "default": "",
+     "type": "string"
+    },
+    "minutes": {
+     "default": 60,
+     "maximum": 240,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "note": {
+     "default": "",
+     "type": "string"
+    },
+    "state": {
+     "default": "in_progress",
+     "enum": [
+      "todo",
+      "in_progress",
+      "in_review",
+      "blocked"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "action"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "connections": {
   "input": {
    "properties": {
@@ -336,6 +390,76 @@
    },
    "required": [
     "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "draft_handoff": {
+  "input": {
+   "$defs": {
+    "Source": {
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "revision": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "revision"
+     ],
+     "type": "object"
+    }
+   },
+   "properties": {
+    "days": {
+     "default": 7,
+     "maximum": 30,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "goal": {
+     "type": "string"
+    },
+    "next_action": {
+     "type": "string"
+    },
+    "open_questions": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "type": "array"
+    },
+    "project": {
+     "type": "string"
+    },
+    "sources": {
+     "items": {
+      "$ref": "#/$defs/Source"
+     },
+     "maxItems": 40,
+     "minItems": 1,
+     "type": "array"
+    },
+    "verified": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "type": "array"
+    }
+   },
+   "required": [
+    "project",
+    "goal",
+    "verified",
+    "open_questions",
+    "next_action",
+    "sources"
    ],
    "type": "object"
   },
@@ -466,6 +590,20 @@
   },
   "output": null
  },
+ "get_handoff": {
+  "input": {
+   "properties": {
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "get_prompt_capsule": {
   "input": {
    "properties": {
@@ -519,6 +657,24 @@
  "identity": {
   "input": {
    "properties": {},
+   "type": "object"
+  },
+  "output": null
+ },
+ "issue_work": {
+  "input": {
+   "properties": {
+    "number": {
+     "type": "integer"
+    },
+    "repo": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "repo",
+    "number"
+   ],
    "type": "object"
   },
   "output": null

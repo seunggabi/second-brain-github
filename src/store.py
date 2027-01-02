@@ -788,6 +788,8 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     only lists it for a later review. owns: the beginnings of the reserved tags and sources that this way sets itself.
     Any other one a caller can neither add nor remove.
     """
+    import brain
+
     writer = writer or WRITER.get()
     row = keep_fixed(keep_fixed(row, before, owns, "shared", SHARED), before, owns, "manual_only", MANUAL)
     # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
@@ -802,8 +804,6 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.
     if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
-        import brain
-
         # The name of a project that exists is no new text, also in the tags that this program writes with it.
         if broken - {start + r["project"] for r in snapshot.entries.values() for start in ("", brain.ALIAS, brain.MEMBER, "capsule:project:")}:
             raise ValueError(ONE_LINE)
@@ -824,6 +824,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
         raise ValueError(UNCONFIRMED)
     row = keep_mark(row, before, snapshot, writer)
+    if owns == ANY and writer == CLIENT and before:
+        # An undo by a client: what a person found out stays as it is now, or disputed would turn into checked again.
+        mine = lambda t: digest.fold(t).startswith("evidence:")
+        row = dict(row, tags=[*(t for t in row["tags"] if not mine(t)), *(t for t in before["tags"] if mine(t))])
+        if len(row["tags"]) > 64:
+            raise ValueError("Use at most 64 tags of 128 characters each.")
     # An undo never brings an approval back.
     if owns != ANY:
         row = keep_reach(row, before, writer)
@@ -833,6 +839,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         row = row if before else digest.unheld(row)
     elif not settled and owns != ANY:
         row = keep_reserved(row, before, writer, strict, owns)
+    # Here, so that no tool can forget them.
+    if writer == CLIENT and before:
+        brain.handoff.refuse(row, before)
+        # claim_task has compared the key.
+        if owns != (brain.claims.PREFIX,):
+            brain.claims.refuse(row, before)
     if settled or digest.is_held(row):
         return row
 
@@ -900,6 +912,10 @@ def keep_reserved(row, before, writer, strict, owns):
         return digest.queue_tag(tag) or (
             writer == CLIENT and digest.has_own_tool(tag) and not digest.fold(tag).startswith(owns))
 
+    if from_others(row) and "evidence:" not in owns:
+        # Only a person who looked at a note says that it was checked, never the file or page that it came from.
+        known = {t for r in (before, *(h["before"] for h in before["history"])) for t in r["tags"]} if before else ()
+        row = dict(row, tags=[t for t in row["tags"] if not digest.fold(t).startswith("evidence:") or t in known])
     undated = before and before.get("due") and not row.get("due")
     have = [t for t in before["tags"] if fixed(t) and not (undated and t == digest.EVENT)] if before else []
     if wrong := next((t for t in row["tags"] if fixed(t) and t not in have), None):
@@ -1037,6 +1053,7 @@ def mutate(change, message="Update memories", reason="", **way):
     """
     import brain
     import proposals
+    import storage
 
     with activity.recorded(activity_path(), message) as entry:
         # The notes of a proposal are signed already, and the user who picks some did not write them.
@@ -1057,6 +1074,7 @@ def mutate(change, message="Update memories", reason="", **way):
             files = {**files, **(extra[0] if extra else {})}
             if operation := operations.CURRENT.get():
                 operation.begin({k: rows.get(k) for k in changed}, snapshot)
+            storage.check(snapshot, rows)
             refused = check(snapshot, rows) if (check := CHECK.get()) else None
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):

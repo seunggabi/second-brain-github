@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import facts
 import feed
 import walkthrough
 import webpage
@@ -24,6 +25,8 @@ import care
 import chats
 import compare
 import completions
+import derived
+import device
 import feedback
 import github_capture
 import imap_mail
@@ -34,21 +37,27 @@ import notion
 import notion_pages
 import organize
 import obsidian
+import evidence
 import outbox
 import phone
 import portability
 import preferences
 import privacy
+import reports
 import profiles
 import proposals
 import readers
+import returned
 import share
+import simulate
 import sources
+import storage
 import store
 import tasks
 import team
 import trash
 import vault
+import watch
 
 
 class ConfirmationRequired(ValueError):
@@ -135,6 +144,7 @@ def build_parser(tools):
     switch = sub.add_mutually_exclusive_group()
     switch.add_argument("--off", action="store_true", help="stop counting and delete the counts")
     switch.add_argument("--on", action="store_true", help="count again")
+    returned.options(sub)
     command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
     for name, about in (("model_export", "Write the search model and its manifest to a folder."),
                         ("model_check", "Check a model bundle against the hashes of this version."),
@@ -143,6 +153,7 @@ def build_parser(tools):
     sub = command("compare_models", "Try another local model beside the active one on made-up sentences. Changes nothing.")
     sub.add_argument("first", help="a model folder, or `active`")
     sub.add_argument("second", help="a model folder, or `active`")
+    sub.add_argument("--query", action="append", help="compare the search of your own notes for this query instead; repeat it. Nothing is written")
     sub = command("vote", "Record on this computer whether a search result was useful.")
     sub.add_argument("id")
     sub.add_argument("verdict", choices=feedback.VOTES)
@@ -209,6 +220,15 @@ def build_parser(tools):
     sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
     sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
     sub.add_argument("id", nargs="?", help="the pending ID from the list")
+    sub = command("evidence", "Mark a note as checked against one revision of its source, or find what draws on a wrong one. Asks in a terminal before it writes.")
+    sub.add_argument("action", choices=(*evidence.STATES, "wrong", "trace", *derived.DECISIONS, "conflicts", "apart"),
+                     help="wrong: mark a revision of this note as wrong; trace: list what draws on it; confirm, correct, dismiss: decide on one of these; conflicts: list facts that cannot both hold; apart: keep both of a pair")
+    sub.add_argument("id", nargs="?", default="")
+    sub.add_argument("--source", default="", metavar="ID", help="the memory that the note is checked against or draws on")
+    sub.add_argument("--revision", type=int, default=0, help="the revision of the source that you looked at, or the wrong one")
+    sub.add_argument("--on", default="", help="the day of the review, by default today")
+    sub.add_argument("--text", default="", help="the corrected text, for correct")
+    sub.add_argument("--project", default="", help="only the facts of this project, for conflicts")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -220,6 +240,9 @@ def build_parser(tools):
     sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
     sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
     sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
+    sub = command("watch", "Watch tasks that others wait for, and list which work a change to one of them affects. Changes no task.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "review", "remove"))
+    sub.add_argument("item", nargs="?", default="", metavar="ID", help="the task, and for review ID:REVISION as the list shows it")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -238,10 +261,18 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    which = sub.add_mutually_exclusive_group()
+    which.add_argument("--device", action="store_true", help="only show which revision this computer last read, and whether GitHub has a newer one")
+    which.add_argument("--clear", action="store_true", help="remove the local copy and that record")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("disk", "Show the space this program uses on this computer.")
     sub.add_argument("--clear", action="store_true", help="show what can be cleared")
     sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
+    sub.add_argument("--projects", action="store_true", help="show the bytes of each project in the data repository instead")
+    sub.add_argument("--text", default="", help="with --projects: what saving this text would add. Saves nothing")
+    sub.add_argument("--project", default="default", help="the project for --text")
+    sub.add_argument("--warn", type=int, metavar="BYTES", help="with --projects: from now on, previews warn above this. 0 is never")
+    sub.add_argument("--most", type=int, metavar="BYTES", help="with --projects: from now on, refuse what brings a project above this. 0 is no limit")
     sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
@@ -298,9 +329,11 @@ def build_parser(tools):
     sub.add_argument("--remove", action="append", default=[], metavar="ENTRY", help="take one entry off a list; repeat it")
     sub.add_argument("--reset", action="store_true", help="set it back to its default")
     sub.add_argument("--apply", action="store_true", help="save a change that can delete or open something")
+    sub.add_argument("--compare", action="append", metavar="QUERY", help="search your notes with the stored value and with VALUE; repeat it. Nothing is changed")
     sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
-    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
-    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick", "impact"))
+    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again, pick and impact")
+    sub.add_argument("--query", action="append", help="a search to run before and after the proposal; repeat it (impact)")
     sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
     sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
     sub.add_argument("--commit", default="", metavar="SHA", help="the commit that you saw, as the list and the preview name it. Nothing newer is taken (needed for merge, again and pick --apply)")
@@ -338,6 +371,15 @@ def build_parser(tools):
     sub.add_argument("--with-children", action="store_true", help="also read the pages below the chosen ones")
     sub.add_argument("--project", default="default")
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
+    sub = command("report", "Reports that change no note. compare: the notes of a project at two commits or times.\n"
+                            "quality: what to review, and how that changed. topics: months by project and tag.\n"
+                            "closeout: what is open before a project is archived.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout"])
+    sub.add_argument("--project", default="")
+    sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
+    sub.add_argument("--to", dest="second", default="", help="compare: the later one")
+    sub.add_argument("--period", action="append", default=[], help="topics: 2026-01 or 2026-01..2026-03, once for each")
+    sub.add_argument("--seen", dest="report_seen", default="", help="closeout: the value of an earlier report")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -483,10 +525,17 @@ def delete_shown(name, arguments, seen):
 
 
 def run(name, arguments, confirmed, seen=None):
+    if name == "report":
+        return reports.run(seen=arguments.pop("report_seen"), **arguments)
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":
         path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
+        chosen = {k: arguments.pop(k) for k in returned.OPTIONS if k in arguments}
+        if any(v is not None for v in chosen.values()):
+            if off or on:
+                raise ValueError("Use --off and --on alone. --off also deletes the record of returned notes.")
+            return returned.command(chosen, **arguments)
         # Without the lock, a recall that is writing could turn counting on again.
         if off or on:
             with store.locked(path):
@@ -508,7 +557,8 @@ def run(name, arguments, confirmed, seen=None):
             at_terminal("It asks before it writes.")
         return mend.check_notes(**arguments, agree=agreed)
     if name == "compare_models":
-        return compare.compare(**arguments)
+        queries = arguments.pop("query")
+        return simulate.settings(queries, **arguments) if queries else compare.compare(**arguments)
     if name == "votes" and arguments["reset"] and not confirmed:
         raise ConfirmationRequired("This deletes all votes on this computer. Pass --yes to delete them.")
     if name in ("vote", "votes", "vote_preview"):
@@ -539,6 +589,10 @@ def run(name, arguments, confirmed, seen=None):
         return phone.command(**arguments)
     if name == "outbox":
         return outbox_command(**arguments)
+    if name == "evidence":
+        return evidence_command(**arguments)
+    if name == "watch":
+        return watch.watch(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -551,6 +605,9 @@ def run(name, arguments, confirmed, seen=None):
     if name == "list_page":
         return list_page(**arguments)
     if name == "proposals":
+        queries = arguments.pop("query")
+        if arguments["action"] == "impact":
+            return simulate.proposal(arguments["number"], queries or [])
         return proposals.command(**arguments)
     if name == "settings":
         return settings_command(**arguments)
@@ -574,7 +631,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "export":
         return portability.export_notes(**arguments)
     if name == "check_cache":
-        return care.check_cache(**arguments)
+        shown, cleared = arguments.pop("device"), arguments.pop("clear")
+        if (shown or cleared) and arguments["repair"]:
+            raise ValueError("Use --repair alone.")
+        return device.state() if shown else device.clear() if cleared else care.check_cache(**arguments)
     if name == "drill":
         snapshot = arguments.pop("restic")
         if snapshot:
@@ -591,7 +651,8 @@ def run(name, arguments, confirmed, seen=None):
     if name == "sources":
         return sources.show(**arguments)
     if name == "disk":
-        return care.disk_use(**arguments)
+        by_project = {k: arguments.pop(k) for k in ("text", "project", "warn", "most")}
+        return storage.show(**by_project) if arguments.pop("projects") else care.disk_use(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":
@@ -600,7 +661,7 @@ def run(name, arguments, confirmed, seen=None):
         return calendar_import.import_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
-    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
+    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, storage.import_notes)
     result = run_import(**arguments, progress=report_progress if watching else None)
     if result.get("circular_links"):
         result["how_to_import_the_circle"] = "Run the same command with --leave-out ID:TARGET, with the id and the target of one link above that says can_leave_out."
@@ -640,6 +701,30 @@ def read_mailbox(host, user, folder_name, port, **choice):
             care.finish()
 
 
+def evidence_command(action, id, source, revision, on, text, project):
+    if action == "conflicts":
+        return facts.conflicts(project)
+    if not id:
+        raise ValueError("Give the ID of the note.")
+    if action == "trace":
+        return derived.trace(id, revision)
+    if not revision or bool(source) == (action == "wrong"):
+        raise ValueError("Give --revision, and --source with every action but wrong.")
+    at_terminal("It asks before it writes.")
+    note, about = brain.get(id), brain.get(source or id, revision)
+    question = dict(wrong=f"Mark revision {revision} of this note as wrong?", confirm="Confirm that this note holds the error too?", correct="Replace the text of this note?",
+                    dismiss="Dismiss this note, because the error does not reach it?", apart="Keep both, and list this pair again only when one of them changes?").get(action, f"Mark this note as {action} against revision {revision} of that source?")
+    if not agreed(dict(note=note, source=about, **(dict(new_text=text) if text else {})), question):
+        return dict(status="Nothing was changed.")
+    if action == "wrong":
+        return derived.wrong(id, revision, note["revision"])
+    if action == "apart":
+        return facts.apart(id, source, revision, note["revision"])
+    if action in derived.DECISIONS:
+        return derived.settle(id, action, source, revision, note["revision"], text)
+    return evidence.mark(id, action, source, revision, note["revision"], on)
+
+
 def outbox_command(action, id):
     if action == "list":
         if id:
@@ -654,7 +739,11 @@ def outbox_command(action, id):
     return dict(send=outbox.send, discard=outbox.discard)[action](id)
 
 
-def settings_command(setting, value, reset, apply, add, remove):
+def settings_command(setting, value, reset, apply, add, remove, compare=None):
+    if compare:
+        if add or remove or reset or apply:
+            raise ValueError("--compare takes only a setting, its value and queries.")
+        return simulate.settings(compare, setting=setting, value=value)
     given = (value is not None) + reset + bool(add or remove)
     if not given:
         if apply:

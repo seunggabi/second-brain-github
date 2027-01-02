@@ -46,7 +46,7 @@ STORED = {
     "save_memory": {"text", "project"}, "update_memory": {"text", "project"}, "remember": {"content", "project", "tags", "source", "owed_by", "owed_to"},
     "append": {"addition"}, "update": {"content", "project", "tags"}, "record_decision": {"prediction", "project"}, "resolve_decision": {"notes"},
     "add_standing_instruction": {"instruction", "project", "triggers"}, "save_digest": {"text"}, "bulk_edit": {"project", "add_tags"},
-    "rename_tag": {"target"}, "move_project": {"target"}, "set_project": {"description", "aliases"}, "finish_occurrence": {"note"}}
+    "rename_tag": {"target"}, "move_project": {"target"}, "set_project": {"description", "aliases"}, "finish_occurrence": {"note"}, "claim_task": {"note"}, "draft_handoff": {"goal", "next_action", "verified", "open_questions"}}
 # These show a held note, because that is what they are for. Its status says so.
 SHOWS_HELD = {"get", "review_held"}
 # The functions that write. Each says in its call to store.mutate how its text comes in, or gets the strict rules.
@@ -55,7 +55,9 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held", "set_manual_only"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save", "review"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "claims.py": {"claim_task"}, "handoff.py": {"draft_handoff"}, "weekly.py": {"keep_pattern"},
+    # It changes tags only.
+    "evidence.py": {"mark"}, "derived.py": {"wrong", "settle"}, "facts.py": {"apart"},
     # It changes who owes a task.
     "team.py": {"hand_over"},
     # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
@@ -118,6 +120,8 @@ class GateCase(test_digest.DigestCase):
         k["task"] = brain.remember("water the plants", "p", task=True, when=on)["id"]
         brain.tasks.set_repeat(k["task"], "daily", "Asia/Seoul")
         k["job"] = brain.remember("paint the door", "p", task=True, when=on)["id"]
+        k["shelf"] = brain.remember("build a shelf", "p", task=True)["id"]
+        brain.claims.claim_task(k["shelf"], "claim", "k" * 16, 1)
         k["decision"] = brain.decisions.record_decision("It rains", 60, "2030-01-01", "p")["id"]
         k["closed"] = brain.decisions.record_decision("It snows", 60, "2030-01-01", "p")["id"]
         brain.decisions.resolve_decision(k["closed"], "right")
@@ -146,6 +150,8 @@ class GateCase(test_digest.DigestCase):
         k["proposal"] = brain.save_digest("p", f"{OTHERS} summary", found["start"], found["end"], [brain.Source(**s) for s in used])["id"]
         k["digest"] = brain.save_digest("p", "The roof is done.", found["start"], found["end"], [brain.Source(**s) for s in used])["id"]
         brain.set_status(k["digest"], "active")
+        k["handoff"] = brain.handoff.draft_handoff("p", f"{OTHERS} goal", [], [], "go on", [brain.Source(**s) for s in used])["id"]
+        brain.set_status(k["handoff"], "active")
         brain.recall("roof")
         k.update(start=found["start"], end=found["end"], sources=used, on=on)
         return k
@@ -178,7 +184,10 @@ class GateCase(test_digest.DigestCase):
             bulk_edit=dict(ids=[plain, k["theirs"]], add_tags=["new"], apply=True), undo_bulk=dict(group="x"),
             set_project=dict(project="p", description="new", apply=True), list_tags={}, rename_tag=dict(source="mine", target="new", apply=True),
             check_links={}, set_repeat=dict(id=job, every="weekly", timezone="Asia/Seoul"),
-            finish_occurrence=dict(id=k["task"], occurrence=on, action="edit", note="new"), blocked_tasks={})
+            finish_occurrence=dict(id=k["task"], occurrence=on, action="edit", note="new"), blocked_tasks={},
+            claim_task=dict(id=k["shelf"], action="progress", key="k" * 16, expected_revision=self.revision(k["shelf"]), note="new"),
+            issue_work=dict(repo="a/b", number=5), get_handoff=dict(id=k["handoff"]),
+            draft_handoff=dict(project="p", goal="new", verified=["new"], open_questions=["new"], next_action="new", sources=k["sources"]))
 
     def client(self, name, arguments):
         """Call a tool as an AI client does. Return (result, None) or (None, error)."""
@@ -427,8 +436,8 @@ class Commands:
             for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
         calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
-            list_page=[], activity=[], recalled=[], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            outbox=[], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
+            list_page=[], activity=[], recalled=["--show", "history"], report=["compare", "--project", "p", "--from", "2026-01-01", "--to", "2026-02-01"], privacy_scan=[], remote=["sessions"], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
+            outbox=[], watch=[], evidence=["conflicts"], walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], check_backup=[f"{file}.json"], check_notes=[], sources=[], settings=[])
 
 
@@ -462,11 +471,19 @@ class OutTest(GateCase):
 
     def test_commands(self):
         k = self.library()
-        brain.recall("roof")
+        cli.run("recalled", dict(limit=5, project="", off=False, on=False, record="on"), True)
+        for query in ("roof", HELD):
+            self.client("recall", dict(query=query))
+        for key in ("held", "theirs"):
+            self.client("get", dict(id=k[key]))
         for name, argv in Commands(self, k).calls.items():
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main([name, *argv, "--json"]), 0, name)
             self.judge(name, json.loads(out.getvalue()))
+        for argv in (["quality"], ["topics"], ["closeout", "--project", "p"]):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["report", *argv, "--json"]), 0, argv)
+            self.judge("report", json.loads(out.getvalue()))
         # A backup holds everything. The other files are for reading.
         self.assertIn(HELD, (self.home / "out.json").read_text("utf-8"))
         files = "".join(p.read_text("utf-8") for p in [self.home / "out.ics", *(self.home / "out-vault").rglob("*")] if p.is_file())

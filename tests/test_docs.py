@@ -193,8 +193,11 @@ class ExampleRunTest(RepositoryTest):
         ids = dict(SOURCE_ID=brain.remember("first note", "old name")["id"],
                    TARGET_ID=brain.remember("holiday plans", "home")["id"])
         ids["ID"] = ids["SOURCE_ID"]
+        ids["CITE"] = f"{ids['ID']}:1"
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
-        ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
+        ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID", "CLAIMED_ID")})
+        ids["NEEDED_ID:REVISION"] = f"{ids['NEEDED_ID']}:1"
+        ids["HANDOFF_ID"] = brain.handoff.draft_handoff("printer", "Go on", [], [], "Look", [brain.Source(id=brain.remember("printer log", "printer")["id"], revision=1)])["id"]
         ids["OWED_ID"] = brain.remember("a promise", "home", owed_by="Robin")["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         rubbish = brain.remember("rubbish", "home")["id"]
@@ -231,8 +234,8 @@ class ExampleRunTest(RepositoryTest):
         with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])), \
                 patch("calendar_import.ask_address"), patch("calendar_import.download", return_value=Path(folder.name, "events.ics").read_bytes()):
             for words in examples:
-                # These need a model on disk, a thread or issues on GitHub, a copied page, a terminal, a mail server or restic. Their own tests run them.
-                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_", "phone_", "save_page", "mailbox", "notion_pages", "team", "share", "unshare")):
+                # These need a session that an AI client opened, a model on disk, a thread or issues on GitHub, a copied page, a terminal, a mail server or restic. Their own tests run them.
+                if "--help" in words or "--restic" in words or "SESSION" in words or words[0].startswith(("model_", "compare_", "github_", "phone_", "save_page", "mailbox", "notion_pages", "team", "share", "unshare")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
                 if words[0] == "export":

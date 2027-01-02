@@ -32,6 +32,7 @@ import maintenance
 import profiles
 import push
 import store
+import watch
 import weekly
 
 TITLE = "Second brain"
@@ -180,7 +181,7 @@ def actions(show_text=False, again=False):
     def maintain():
         maintenance.run() if again else maintenance.daily()
         return True, sum(maintenance.summary()["waiting"].values())
-    return dict(reminders=lambda: (True, remind(show_text)), weekly=weekly_review, maintain=maintain,
+    return dict(reminders=lambda: (True, remind(show_text) + watch.announce()), weekly=weekly_review, maintain=maintain,
                 index=lambda: (True, maintenance.check_index()))
 
 

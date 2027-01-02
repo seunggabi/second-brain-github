@@ -28,7 +28,8 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Resolve item", "Move task", "Migrate", "Roll back format", "Restore broken note",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest", "Mark memory as shared", "Set automatic recall",
-              "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently")
+              "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently", "Claim task", "Propose handoff",
+              "Keep two facts", "Mark a revision as wrong", "Mark evidence", "Review a derived memory")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -128,8 +129,18 @@ def recalled(path):
 
 
 def save_recalled(path, counts):
-    """Write the counts, or turn counting off with None, which also deletes them."""
-    replace(path, [dict(off=True) if counts is None else dict(counts=counts)])
+    """Write the counts, or turn counting off with None, which also deletes them and the record of returned.py in the same file."""
+    record = {} if counts is None else {k: v for k, v in stored(path).items() if k == "returned"}
+    replace(path, [dict(off=True) if counts is None else dict(counts=counts, **record)])
+
+
+def stored(path):
+    """Return the whole file, or nothing when it is missing or damaged."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def count_recalled(path, ids, known):
