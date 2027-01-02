@@ -158,14 +158,17 @@ def account_token(user):
     return result.stdout.strip()
 
 
-def api(path, payload=None):
+def api(path, payload=None, method=""):
+    """method: PUT, PATCH or DELETE, for a change that has no mutation. Such an answer can be empty, and is None then."""
     if profiles.removed():
         raise ValueError(profiles.REMOVED)
     args = ["gh", "api", "--hostname", "github.com", path, "--include"]
+    if payload is not None or method:
+        args += ["--method", method or "POST"]
     if payload is not None:
-        args += ["--method", "POST", "--input", "-"]
+        args += ["--input", "-"]
     env = dict(os.environ)
-    writes = bool(payload) and payload.get("query", "").startswith("mutation")
+    writes = bool(method) or bool(payload) and payload.get("query", "").startswith("mutation")
     unclear, unreached = (Unconfirmed, Unconfirmed) if writes else (RuntimeError, Offline)
     try:
         if env.get("BRAIN_GH_USER"):
@@ -209,7 +212,10 @@ def api(path, payload=None):
             "GitHub request failed. Check gh authentication, permissions and your connection.")
         # Refused whatever the size of the request. Not a class of its own, because callers ask for the exact type.
         failure.denied = bool(denied)
+        failure.missing = bool(re.search(rb"HTTP 404\b", result.stderr or b""))
         raise failure
+    if method and not result.stdout.strip():
+        return None
     try:
         return json.loads(result.stdout)
     except ValueError:
@@ -270,8 +276,15 @@ def whole(sha, text):
         return False
 
 
+def ended_path(repo):
+    """Name the file that says that GitHub refused this account the repository of a team. See repository_info."""
+    return cache_path(repo).with_suffix(".ended")
+
+
 def read_cache(repo):
     """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
+    if ended_path(repo).exists():
+        return None
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
@@ -366,6 +379,23 @@ def gone(snapshot, keys):
     return found
 
 
+def changed_by(snapshot, rows, node):
+    """Return those of these notes that a commit of this account changed. None when GitHub does not say."""
+    owner, name = snapshot.repo.split("/")
+    found = []
+    for start in range(0, len(rows), 50):
+        batch = rows[start:start + 50]
+        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(r['id']))},author:{{id:{json.dumps(node)}}}){{nodes{{oid}}}}"
+                          for i, r in enumerate(batch))
+        try:
+            commit = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                                   f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
+            found += [r for i, r in enumerate(batch) if commit[f"h{i}"]["nodes"]]
+        except (RuntimeError, KeyError, TypeError):
+            return None
+    return found
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
@@ -396,13 +426,22 @@ def repository_info(repo):
         info = graphql(STATE, owner=owner, name=name)["repository"]
         if not info:
             raise NotFound("Repository not found, or this account cannot read it.")
-    except NotFound as error:
+    except (NotFound, RuntimeError) as error:
+        if profiles.team() and (isinstance(error, NotFound) or getattr(error, "denied", False)):
+            # No program uses the copy from now on, until GitHub shows the repository again.
+            write_file(ended_path(repo), b"")
+            error = NotFound(f"GitHub does not let this account read the repository of the team profile {profiles.chosen()} any more. Access ended, "
+                             "or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again.")
+        elif not isinstance(error, NotFound):
+            raise
         copy = cache_path(repo)
         if not copy.exists():
-            raise
+            raise error from None
         # It may be the last copy of a deleted repository, so it stays, but nothing is read from it.
         raise NotFound(f"{error} A local copy of your notes is still at {copy}. "
                        "Delete that file if you no longer need it.") from None
+    if profiles.team():
+        ended_path(repo).unlink(missing_ok=True)
     if info["visibility"] != "PRIVATE":
         raise ValueError("Only private repositories are supported.")
     if not info["defaultBranchRef"]:
@@ -653,8 +692,8 @@ def serialize(snapshot, changed):
 def written_text(row, previous):
     """Yield the text this write adds. Unchanged text stays editable even if an old note holds a secret."""
     for name, value in row.items():
-        # approved is a hash the server computes, and its digit runs must not be read as a card number.
-        if name not in ("id", "history", "links", "approved") and value != previous.get(name):
+        # approved and shared hold hashes the server computes, and their digit runs must not be read as a card number.
+        if name not in ("id", "history", "links", "approved", "shared") and value != previous.get(name):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
@@ -684,6 +723,8 @@ WRITER = contextvars.ContextVar("writer", default=USER)
 REMOTE = contextvars.ContextVar("remote", default=None)
 # For owns, when a change brings back an earlier state with all its tags.
 ANY = ("",)
+# For owns too. No tag begins like this.
+SHARED = "shared:"
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
@@ -716,6 +757,7 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     Any other one a caller can neither add nor remove.
     """
     writer = writer or WRITER.get()
+    row = keep_shared(row, before, owns)
     # An instruction reaches every other AI at once. This holds for each tool, also one that changes many notes.
     if REMOTE.get() and any("standing" in r.get("tags", ()) for r in (row, before or {})):
         raise ValueError("A program on another computer cannot make or change a standing instruction. Do it on the computer of the owner.")
@@ -793,6 +835,14 @@ def keep_mark(row, before, snapshot, writer):
             from_others(snapshot.entries[k]) for k in digest.drawn_from(row) if k in snapshot.entries):
         return dict(row, from_others=True)
     return row
+
+
+def keep_shared(row, before, owns):
+    """Keep where a note was shared, whatever a change or a file says about it. Only share.set_mark writes it."""
+    known = (before or {}).get("shared")
+    if SHARED in owns or row.get("shared") == known:
+        return row
+    return {**{k: v for k, v in row.items() if k != "shared"}, **(dict(shared=known) if known else {})}
 
 
 def keep_reach(row, before, writer):
@@ -1058,7 +1108,9 @@ def revise(entry, action, **fields):
     if action != "undo" and digest.kept_as_it_is(entry):
         entry = {**entry, "kept_as": digest.text_mark(entry["text"])}
     # The approval stays out of history, so no undo in any version can bring it back.
-    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
+    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved", "shared")}
+    # Only share.py writes where a note was shared, and no undo takes that back.
+    fields.pop("shared", None)
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
     if row.get("kept_as") and row["kept_as"] != digest.text_mark(row["text"]):

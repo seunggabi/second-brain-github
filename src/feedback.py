@@ -5,6 +5,7 @@ import os
 import secrets
 
 import brain
+import profiles
 import store
 
 VOTES = ("useful", "irrelevant")
@@ -61,6 +62,9 @@ def preview(query):
     data = read() or dict(salt="", votes=[])
     mine = {v["id"]: v["vote"] for v in data["votes"] if v["query"] == fingerprint(data["salt"], query)}
     # From the local copy and by words only, so that the same votes and copy always give the same order.
+    if profiles.team():
+        # Who is no member any more sees nothing of it, and only GitHub knows.
+        store.repository_info(store.repository())
     copy = store.read_cache(store.repository())
     if not copy or not copy["head"]:
         raise ValueError("There is no local copy of your notes yet. Run a search first.")

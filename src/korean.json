@@ -1378,6 +1378,7 @@
   "Broken note file: {}. It will not be overwritten. Fix it first.": "손상된 기억 파일입니다: {1}. 덮어쓰지 않습니다. 먼저 고쳐 주세요.",
   "{} in {} is broken: {}. Repair it on GitHub. Its history there holds earlier versions.": "{2}의 {1}이(가) 손상되었습니다: {3}. GitHub에서 고쳐 주세요. 그곳의 기록에 이전 버전이 있습니다.",
   "The tag {} is reserved. Only the tool that it belongs to sets it.": "태그 {1}은(는) 예약되어 있습니다. 그 태그를 쓰는 기능만 정할 수 있습니다.",
+  "GitHub does not let this account read the repository of the team profile {} any more. Access ended, or the sign-in must be renewed. No notes of this profile are shown until GitHub allows it again.": "GitHub이 이 계정에 팀 프로필 {1}의 저장소를 더 이상 보여 주지 않습니다. 권한이 끝났거나 다시 로그인해야 합니다. GitHub이 다시 허용할 때까지 이 프로필의 기억은 보여 주지 않습니다.",
   "{} A local copy of your notes is still at {}. Delete that file if you no longer need it.": "{1*} 기억의 사본이 이 컴퓨터의 {2}에 남아 있습니다. 필요 없으면 그 파일을 지워 주세요.",
   "The original format is full (950 KB). {}": "기존 형식의 용량(950 KB)이 다 찼습니다. {1*}",
   "The original format has no tasks. {}": "기존 형식에는 할 일이 없습니다. {1*}",

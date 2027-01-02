@@ -487,7 +487,10 @@ class HiddenEverywhereTest(DigestCase):
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
     FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "notion", "notion_pages", "vault", "calendar",
              "check_cache", "disk", "drill", "remote", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
-             "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import"}
+             "sources", "chats", "mail", "mailbox", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import",
+             # test_team looks at what its preview of a removal names.
+             "team",
+             "share", "unshare"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):

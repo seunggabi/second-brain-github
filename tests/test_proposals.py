@@ -1016,6 +1016,34 @@ class MergeTest(ProposalTest):
             with self.subTest(name):
                 self.refused("cannot be accepted", self.alone(change))
 
+    def test_no_proposal_writes_where_a_note_was_shared(self):
+        mark = dict(id="c" * 32, to="team", repo="club/notes", number=2, at="2026-01-02T00:00:00+00:00", content="")
+
+        def marked(action, had, shared, **fields):
+            def change(tree, keys):
+                path = store.entry_path(keys[0])
+                before = {**self.row(keys[0]), **(dict(shared=had) if had else {})}
+                self.github.files[path] = store.dump(before)
+                self.github.commits += 1
+                self.github.trees[self.github.head] = dict(self.github.files)
+                row = store.revise(before, action, **fields)
+                row["history"][-1]["by"] = "brain"
+                row.pop("shared", None)
+                tree[path] = store.dump({**row, **(dict(shared=shared) if shared else {})})
+            return change
+
+        def new(tree, keys):
+            row = store.new_entry("made up", "a", shared=[mark])
+            tree[store.entry_path(row["id"])] = store.dump(row)
+        for name, change in (
+                ("a new note", new), ("added", marked("bulk", None, [mark], tags=["nice"])), ("taken away", marked("bulk", [mark], None, tags=["nice"])),
+                ("another target", marked("update", [mark], [dict(mark, id="d" * 32)], text="other words")),
+                ("ended by an undo", marked("undo", [mark], None, tags=[])), ("added by an undo", marked("undo", None, [mark], tags=[]))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+        self.alone(marked("bulk", [mark], [mark], tags=["nice"]))
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1)), (0, dict(number=1, merged=True)))
+
     def test_an_undo_that_brings_a_link_back_twice_is_refused(self):
         link = dict(target="f" * 32, type="relates_to")
 

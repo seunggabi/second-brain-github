@@ -56,6 +56,10 @@ WRITERS = {
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "notion_pages.py": {"renew"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    # It changes who owes a task.
+    "team.py": {"hand_over"},
+    # put brings text into another repository as the words of others, see test_share. The rest sets a mark or uses the trash.
+    "share.py": {"put", "trash", "set_mark", "to_trash"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -406,7 +410,11 @@ class Commands:
              # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
              "phone_form", "phone_import",
              # test_mailbox.CommandTest.test_orders_to_an_ai_wait_for_review answers its question.
-             "mailbox"}
+             "mailbox",
+             # It changes who owes a task and no text. test_team shows that the preview leaves out the text of what waits.
+             "team",
+             # test_share answers their questions and sends orders and secrets.
+             "share", "unshare"}
 
     def __init__(self, case, k):
         file, events = case.home / "out", case.home / "empty.ics"

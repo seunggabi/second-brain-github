@@ -151,6 +151,7 @@ More ways to use your notes:
 - **[Calendar file import](docs/cli.md#events-from-a-calendar-file).** Save events of an exported `.ics` file as notes, or of one calendar by its [private address](docs/cli.md#events-from-the-address-of-a-calendar). No account needed.
 - **[Pages straight from Notion](docs/cli.md#pages-straight-from-notion).** Choose pages from a list and read them from Notion, read only. You type a token each time, and it is not saved. Not tried with the real service yet.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
+- **[A team profile](docs/team.md).** Use one private repository with other GitHub accounts, see who has access and remove people after a preview. Your personal notes stay apart.
 - **[Access from other computers](docs/remote.md).** AI apps elsewhere can sign in when you put an HTTPS proxy of your own in front. You allow each one on your computer and can end it alone. Off by default.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
 - **[Desktop reminders](docs/reminders.md)** for due notes, as [messages of your browser](docs/reminders.md#messages-of-your-browser) if you like, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.
@@ -232,7 +233,7 @@ What upstream has and this project does not:
 - AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect, unless you run [an HTTPS proxy of your own](docs/remote.md).
 - A desktop app for Windows and macOS. This project runs on macOS and Linux.
 - Search by meaning runs in Cloudflare. Here a model of about 530 MB is downloaded first.
-- Sharing in a team, with a private and a shared layer.
+- Sharing in a team, with a private and a shared layer. Here you can [share one note](docs/share.md) with the private repository of another profile.
 
 What this project has and upstream does not:
 

@@ -60,10 +60,11 @@ def write(row, path, paths, titles):
             text += f"- {link['type']}: [{title}]({address})\n"
     lost = [reason for reason, applies in (
         ("earlier versions", row["history"]), ("the approval of a standing instruction", "approved" in row),
+        ("where it was shared", "shared" in row),
         ("links to notes that are not in this export", len(links) < len(row["links"])),
         ("line ends other than a line feed", "\r" in row["text"]),
         ("space around the text", row["text"].strip() != row["text"]),
-        ("fields that this version does not know", set(row) - {*FIELDS, "text", "links", "history", "approved",
+        ("fields that this version does not know", set(row) - {*FIELDS, "text", "links", "history", "approved", "shared",
                                                                "revision", "updated_at"})) if applies]
     return text, lost
 

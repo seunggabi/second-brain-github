@@ -38,9 +38,11 @@ import preferences
 import privacy
 import profiles
 import proposals
+import share
 import sources
 import store
 import tasks
+import team
 import trash
 import vault
 
@@ -236,6 +238,23 @@ def build_parser(tools):
     sub.add_argument("name")
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
+    sub.add_argument("--team", action="store_true", help="other people use this repository too, see docs/team.md")
+    sub = command("team", "Show who can use the repository of each profile, or change it on GitHub. See docs/team.md.\n\n"
+                  "add, role and remove need BRAIN_PROFILE and ask at this terminal.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "role", "remove"))
+    sub.add_argument("user", nargs="?", default="", help="a GitHub account")
+    sub.add_argument("new_role", nargs="?", choices=team.ROLES, metavar="ROLE", help="read, write or admin, for role")
+    sub.add_argument("--role", choices=team.ROLES, help="for add")
+    sub.add_argument("--tasks-to", metavar="USER", help="with remove: who gets the open tasks")
+    sub = command("share", "Copy one note to the repository of another profile, after a preview. Only in a terminal.")
+    sub.add_argument("id")
+    sub.add_argument("--to", required=True, metavar="PROFILE", help="the profile of the other repository")
+    sub.add_argument("--project", default="", help="the project there; default if not given")
+    sub.add_argument("--move", action="store_true", help="put your note into the trash once the copy was compared")
+    sub = command("unshare", "Put the shared copy of a note into the trash of the other repository, after a preview. Only in a terminal.")
+    sub.add_argument("id", help="the ID of your own note")
+    sub.add_argument("--to", default="", metavar="PROFILE", help="needed only when the note is shared more than once")
+    sub.add_argument("--changed-too", action="store_true", help="also when someone changed the copy there")
     sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
     sub.add_argument("action", choices=["release", "reject"])
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
@@ -453,6 +472,12 @@ def run(name, arguments, confirmed):
         return read_mailbox(**arguments)
     if name == "notion_pages":
         return notion_pages.notion_pages(**arguments, show=lambda report: print(render(report), file=sys.stderr, flush=True))
+    if name == "team":
+        if arguments["action"] != "list":
+            at_terminal("It asks before it changes who has access.")
+        return team.command(**arguments, agree=agreed)
+    if name in ("share", "unshare"):
+        return dict(share=share.share, unshare=share.unshare)[name](**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -524,10 +549,22 @@ def run(name, arguments, confirmed):
     return run_import(**arguments, progress=report_progress if watching else None)
 
 
+def at_terminal(why):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError(f"Run this command yourself in a terminal. {why}")
+
+
+def agreed(preview, question):
+    print(render(preview))
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
 def read_mailbox(host, user, folder_name, port, **choice):
     # A person types the password and looks at the mail. No job and no AI client can do either for them.
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ValueError("Run this command yourself in a terminal. It asks for the password and before it saves.")
+    at_terminal("It asks for the password and before it saves.")
     since, until, limit = choice["since"], choice["until"], choice["limit"]
     mail.chooser(choice["senders"], choice["subjects"], None, since, until)
     imap_mail.window(since, until)
@@ -540,12 +577,7 @@ def read_mailbox(host, user, folder_name, port, **choice):
             preview.update(server=counts, status="preview, nothing was written")
             if not any(n["status"] in ("new", "updated") for n in preview["notes"]):
                 return preview
-            print(render(preview))
-            try:
-                agreed = input("Save these notes? [y/N] ").strip().lower() in ("y", "yes")
-            except EOFError:
-                agreed = False
-            return mail.save_mail([folder], **choice, apply=True) if agreed else dict(status="Nothing was saved.")
+            return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
 

@@ -5581,6 +5581,151 @@ def used_folds(page):
     assert not is_open("review")
 
 
+def found_again(page):
+    """A search for a memory to link to comes back when the note is drawn again, once, and nothing is linked by that."""
+    page.set_viewport_size(dict(width=900, height=500))
+    brain.remember("Water the ferns", "garden", task=True)
+    page.reload()
+    open_note(page, "Water the ferns")
+    fold = page.locator("#sheet [data-fold=link]")
+    words, kind = fold.locator("[data-draft=link-words]"), fold.locator("[data-draft=link-kind]")
+    find, results, state = fold.locator("form > button"), fold.get_by_role("button", name="Link to this", exact=True), fold.get_by_role("status")
+    sent = []
+    page.on("request", lambda r: r.url.endswith("/api") and sent.append(r.post_data_json))
+    searches = lambda: [r["query"] for r in sent if r["action"] == "load" and r.get("query")]
+    place = lambda: page.evaluate("[$('detail').scrollTop, document.activeElement.dataset.draft || document.activeElement.textContent]")
+    draws = iter(range(20))
+
+    def draw_again(arrive=None, more=""):
+        """Draw the window again. With a function in between, that runs while the reading is on its way."""
+        line = f"Theirs {next(draws)}."
+        # As long as the line before, so the text above does not grow.
+        brain.append(note_with("Water the ferns")["id"], line + more)
+        held, go = hold_back(page, "detail")
+        page.evaluate("void view(open.note.id)")
+        happens(page, lambda: held)
+        if arrive:
+            arrive()
+        sent.clear()
+        go()
+        page.unroute("**/api")
+        expect(page.locator("#sheet .text")).to_contain_text(line)
+        answered(page)
+    fold.locator("summary").click()
+    # Results on screen, with the focus in the field and on the button.
+    for press in (lambda: words.press("Enter"), lambda: find.click()):
+        words.fill("Morning walks")
+        press()
+        expect(results).to_have_count(1)
+        find.evaluate("n => n.scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(300)
+        where = find.bounding_box()["y"]
+        draw_again()
+        expect(results).to_have_count(1)
+        assert searches() == ["Morning walks"], searches()
+        assert abs(find.bounding_box()["y"] - where) <= 2, (where, find.bounding_box()["y"])
+        assert place()[1] in ("link-words", "Find"), place()
+    # A search under way.
+    held, arrive = hold_back(page, "load")
+    words.fill("Use one commit")
+    find.click()
+    happens(page, lambda: held)
+    page.evaluate("void view(open.note.id)")
+    happens(page, lambda: len(held) == 2)
+    assert [r.request.post_data_json["query"] for r in held] == ["Use one commit"] * 2
+    arrive()
+    expect(results).to_have_count(0)
+    arrive()
+    page.unroute("**/api")
+    expect(results).to_have_count(1)
+    answered(page)
+    # Nothing found is said again.
+    words.fill("zzqx")
+    find.click()
+    expect(state).to_have_text("No other memory has these words.")
+    draw_again()
+    expect(state).to_have_text("No other memory has these words.")
+    assert searches() == ["zzqx"], searches()
+    # Other words, or none, are not searched before somebody asks.
+    for changed in ("Renew", ""):
+        words.fill("Morning walks")
+        find.click()
+        expect(results).to_have_count(1)
+        draw_again(lambda: words.fill(changed))
+        expect(words).to_have_value(changed)
+        assert not searches(), searches()
+    # The newer of two searches stays, also when the older one answers last.
+    held, _ = hold_back(page, "load")
+    for query in ("Morning walks", "zzqx"):
+        words.fill(query)
+        find.click()
+    happens(page, lambda: len(held) == 2)
+    for route in reversed(held):
+        with page.expect_response(lambda r: r.request == route.request):
+            route.continue_()
+        page.wait_for_timeout(300)
+    page.unroute("**/api")
+    expect(state).to_have_text("No other memory has these words.")
+    expect(results).to_have_count(0)
+    # With a project chosen the same button links, so nothing is sent. The late answer of the search brings nothing either.
+    held, arrive = hold_back(page, "load")
+    words.fill("Morning walks")
+    find.click()
+    happens(page, lambda: held)
+    kind.select_option("part_of_project")
+    arrive()
+    page.unroute("**/api")
+    expect(results).to_have_count(0)
+    draw_again()
+    expect(kind).to_have_value("part_of_project")
+    assert not [r for r in sent if r["action"] in ("load", "link", "set_project")], sent
+    assert not note_with("Water the ferns").get("links")
+    # A link that was made uses the search up.
+    kind.select_option("relates_to")
+    words.fill("Morning walks")
+    find.click()
+    results.click()
+    expect(page.locator("#toast")).to_contain_text("Linked.")
+    answered(page)
+    draw_again()
+    assert not searches(), searches()
+    expect(words).to_have_value("")
+    # Without the focus, a reader at the top of the window stays there. The button out of sight does not pull.
+    fold.locator("summary").click()
+    words.fill("Use one commit")
+    find.click()
+    expect(results).to_have_count(1)
+    page.evaluate("document.activeElement.blur(); $('detail').scrollTop = 0")
+    assert find.bounding_box()["y"] > 500, "the button is in sight"
+    draw_again(more="\nOne more line." * 6)
+    expect(results).to_have_count(1)
+    assert page.evaluate("[$('detail').scrollTop, document.activeElement.id]") == [0, "detail-title"], place()
+    # The note is drawn again while a link is on its way. That link uses up the new form, but not the next word in it.
+    for target, meanwhile in (("Use one commit", ""), ("Renew", "a next word")):
+        if not fold.evaluate("n => n.open"):
+            fold.locator("summary").click()
+        words.fill(target)
+        find.click()
+        expect(results.first).to_be_visible()
+        links = len(note_with("Water the ferns")["links"])
+        held, arrive = hold_back(page, "link")
+        results.first.click()
+        happens(page, lambda: held)
+        page.evaluate("view(open.note.id)")
+        expect(results.first).to_be_enabled()
+        if meanwhile:
+            words.fill(meanwhile)
+        arrive()
+        page.unroute("**/api")
+        answered(page)
+        assert len(note_with("Water the ferns")["links"]) == links + 1
+        expect(words).to_have_value(meanwhile)
+        expect(results).to_have_count(0)
+        assert fold.evaluate("n => n.open") == bool(meanwhile)
+        # The window shows the new link.
+        expect(page.locator("#sheet").get_by_role("button", name="Remove link")).to_have_count(links + 1)
+
+
 def still_field(page):
     """The field that someone types in stays where it is while the text above it grows, and a long text in it does not scroll."""
     field = page.locator(UPDATE)
@@ -8868,7 +9013,7 @@ CHECKS = dict(extension=extension, push_messages=push_messages, push_delivered=p
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, used_folds=used_folds, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, early_file=early_file, notice_stays=notice_stays, kept_while_saving=kept_while_saving, asks_while_moving=asks_while_moving, part_late=part_late, unread_window=unread_window, pressed_early=pressed_early, typed_in_editor=typed_in_editor, typed_while_undoing=typed_while_undoing, two_presses=two_presses, kept_editor=kept_editor, kept_fields=kept_fields, used_folds=used_folds, found_again=found_again, still_field=still_field, older_settings=older_settings, still_window=still_window, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
