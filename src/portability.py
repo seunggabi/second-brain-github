@@ -11,6 +11,7 @@ from typing import get_args
 
 import brain
 import digest
+import evidence
 import guard
 import limits
 import organize
@@ -171,13 +172,24 @@ def parse(text):
     return json.loads(text)
 
 
+WRONG_COUNT = "The note count does not match. The file is incomplete or was changed."
+WRONG_SUM = "The checksum does not match. The file is damaged or was changed."
+
+
 def read(path, compose=True):
     """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
 
     path: a file, or its bytes.
     """
+    import backup_lines
+
+    checksum = None
     try:
-        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
+        if document := backup_lines.header(path):
+            document["notes"] = []
+            checksum = backup_lines.summed(path, document["notes"])[1]
+        else:
+            document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -186,13 +198,13 @@ def read(path, compose=True):
         raise ValueError("This export has an unknown version. Upgrade second-brain-github.")
     rows = document.get("notes")
     if not isinstance(rows, list) or document.get("count") != len(rows):
-        raise ValueError("The note count does not match. The file is incomplete or was changed.")
+        raise ValueError(WRONG_COUNT)
     try:
-        intact = document.get("sha256") == hashlib.sha256(canonical(rows)).hexdigest()
+        intact = document.get("sha256") == (checksum or hashlib.sha256(canonical(rows)).hexdigest())
     except RecursionError:
         intact = False
     if not intact:
-        raise ValueError("The checksum does not match. The file is damaged or was changed.")
+        raise ValueError(WRONG_SUM)
     found, notes, refused = {}, {}, {}
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None
@@ -267,7 +279,7 @@ def relink(note, targets):
 
 def matches(row, note, originals, lost):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
-    row = relink(row, originals)
+    row = relink(evidence.reset(row), originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
     # The mark alone is no difference. The stored note keeps its own, see store.keep_fixed.
     unmarked = lambda n: {k: v for k, v in n.items() if k != "manual_only"}
@@ -329,7 +341,7 @@ def origin(note):
 
 
 def same_note(row, note):
-    return origin(note) in map(origin, states(row))
+    return origin(note) in map(origin, states(evidence.reset(row)))
 
 
 def read_waiting(snapshot):
@@ -476,6 +488,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     run: a key under which the record names what this import adds, so that rollback_import can take back only that.
     """
     notes, refusals = read(path)
+    came, notes = notes, {key: evidence.reset(note) for key, note in notes.items()}
+    unproven = {key for key, note in notes.items() if note != came[key]}
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
     copies = {key: hashlib.sha256(canonical([note])).hexdigest()[:32] for key, note in notes.items()}
     if set(copies.values()) & set(notes):
@@ -483,7 +497,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     originals = {copy: key for key, copy in copies.items()}
     # Such a note may have been deleted for good before the export.
     missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
-    written, receipt, given, remapped = {}, receipt_path(notes), sources.rules(), {}
+    written, receipt, given, remapped = {}, receipt_path(came), sources.rules(), {}
     chosen, tasked = chosen_links(leave_out), any(brain.tasks.prerequisites(s) for n in notes.values() for s in states(n))
     if wrong := chosen - {(k, t) for k, n in notes.items() for t in brain.tasks.prerequisites(n)}:
         raise ValueError(f"The file has no such prerequisite: {':'.join(min(wrong))[:100]}. Nothing was imported.")
@@ -567,6 +581,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             del fixes[key]
             if key in waiting:
                 after[key] = waiting[key]
+        if marked := len(unproven & rows.keys()):
+            found["evidence_not_kept"] = marked
         if fixes:
             found["completed_notes"] = [*fixes]
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:

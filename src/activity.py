@@ -28,7 +28,8 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Resolve item", "Move task", "Migrate", "Roll back format", "Restore broken note",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest", "Mark memory as shared", "Set automatic recall",
-              "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently")
+              "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently", "Claim task", "Propose handoff",
+              "Keep two facts", "Mark a revision as wrong", "Mark evidence", "Review a derived memory")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")

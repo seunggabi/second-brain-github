@@ -30,6 +30,10 @@ def install(folder):
 
 
 class ProgramTest(unittest.TestCase):
+    def test_every_module_is_published(self):
+        files = json.loads((ROOT / "package.json").read_text("utf-8"))["files"]
+        self.assertEqual({f"src/{p.name}" for p in (ROOT / "src").glob("*.py")} - set(files), set())
+
     def test_windows_takes_programs_from_path_only(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(store.sys, "platform", "win32"):
             project, programs = Path(folder, "project"), Path(folder, "programs")

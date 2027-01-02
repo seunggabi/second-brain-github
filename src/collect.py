@@ -14,6 +14,7 @@ import brain
 import decisions
 import digest
 import guard
+import handoff
 import links
 import organize
 import returned
@@ -300,22 +301,6 @@ def compact(project, days=30, apply=False, seen=""):
     return propose(name, chosen, text, apply, seen, report)
 
 
-def reviewed(row):
-    """Tell whether the text and the sources are still the ones that the person confirmed, as handoff.reviewed does."""
-    in_use = lambda r: r["status"] in ("active", "canonical") and not r.get("deleted_at")
-    if digest.is_proposal(row) or not in_use(row):
-        return False
-    for entry in reversed(row["history"]):
-        before = entry["before"]
-        if before["status"] == "draft" and not before.get("deleted_at"):
-            return (entry["action"] == "status" and all(before.get(k) == row.get(k) for k in ("text", "source", "project"))
-                    and digest.drawn_from(before) == digest.drawn_from(row))
-        # Taken out of use since then, which ended the confirmation, whoever brought it back.
-        if not in_use(before):
-            return False
-    return False
-
-
 def substitute(notes, rows):
     """For a session start: put a confirmed compact summary in place of its sources.
 
@@ -323,6 +308,6 @@ def substitute(notes, rows):
     """
     allowed = {r["id"] for r in rows}
     compact_ones = [r for r in notes if digest.is_digest(r) and r["text"].startswith(HEAD)]
-    stands = [r for r in compact_ones if reviewed(r) and allowed.issuperset(digest.drawn_from(r))]
+    stands = [r for r in compact_ones if handoff.reviewed(r) and allowed.issuperset(digest.drawn_from(r))]
     covered = {k for r in stands for k in digest.drawn_from(r)}
     return stands + [r for r in notes if r not in compact_ones and (r["id"] not in covered or "standing" in r["tags"])]

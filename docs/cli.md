@@ -319,6 +319,71 @@ The first command shows every setting of this computer with its range and defaul
 - `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`. So does what loosens a limit: a higher `burst_notes` and a lower `trigger_least_meaning`.
 
+## Is this computer up to date?
+
+```bash
+.venv/bin/python src/cli.py check_cache --device
+.venv/bin/python src/cli.py check_cache --clear
+```
+
+- `--device` shows the `revision` that this computer last read, when it did (`last_read`), and how many kept notes are not sent yet (`not_sent`). Run it on each computer and compare `revision`.
+- `state` is `current`, `behind` (GitHub has newer changes), `diverged` (the history on GitHub no longer holds that revision), `offline` or `unknown` (nothing was read here yet, or GitHub could not compare).
+- Nothing is sent and no name of a computer is stored, so one computer cannot show the state of another. An account that lost its access gets only the error.
+- `--clear` removes the local copy with the revision and the time. It works on this computer only, and the next read makes a new copy. Notes that were not sent stay.
+
+## Evidence for a note
+
+Mark a note after you compared it with its source:
+
+```bash
+.venv/bin/python src/cli.py evidence checked NOTE_ID --source SOURCE_ID --revision 3
+.venv/bin/python src/cli.py evidence disputed NOTE_ID --source SOURCE_ID --revision 3 --on 2027-01-02
+```
+
+- The states are `checked`, `disputed` and `unverified`. The command shows both texts and asks in a terminal before it writes. No AI client can set a state.
+- The source is another note of the same project. `--revision` is the one that you looked at, and `--on` is the day of the review.
+- `recall`, `get` and the command line show the state in `evidence`. `recheck` names what changed since: `note`, `source` or `source_not_available`. A source in the trash, held for review or in another project is not named there.
+- A change of the text, the dates or the project counts. A new link, a tag or a moved task does not.
+- The mark is a tag that begins with `evidence:`. An older version shows it as a plain tag and does not ask for a new check. `undo` by you takes the mark back, and one by an AI client leaves it as it is.
+- A JSON import cannot know who wrote a mark into the file. A state comes in as `unverified`, every other mark is dropped, and `evidence_not_kept` counts these notes in the preview.
+
+### What draws on a wrong revision
+
+An error can live on in notes that were written from it. Mark the revision that was wrong, then list what draws on it:
+
+```bash
+.venv/bin/python src/cli.py evidence wrong SOURCE_ID --revision 2
+.venv/bin/python src/cli.py evidence trace SOURCE_ID
+.venv/bin/python src/cli.py evidence confirm NOTE_ID --source SOURCE_ID --revision 2
+.venv/bin/python src/cli.py evidence correct NOTE_ID --source SOURCE_ID --revision 2 --text "The corrected text"
+.venv/bin/python src/cli.py evidence dismiss NOTE_ID --source SOURCE_ID --revision 2
+```
+
+- `trace` follows `drawn_from` links and `checked` marks over every step, and shows the `chain` of each note. It changes nothing. Notes with any other link are only listed in `related`.
+- `copied: true` means that the note holds a sentence of the wrong revision word for word. `cites_revision: unknown` means that the link does not say which revision the note was written from.
+- A digest or a checked note that cites another revision than the wrong one is left out.
+- `confirm` only records that the note holds the error too. `correct` replaces its text with yours. `dismiss` takes the note, and what draws only on it, off the list. Each counts until the text of the note changes.
+- Only notes in use of the same project are followed. The trail ends at one that is in the trash, held for review or in a project that you leave out.
+- Each list holds up to 50 notes, and `omitted` counts the rest. A `chain` shows its start and its last 8 steps, and `chain_left_out` counts those between.
+
+### Facts that cannot both hold
+
+Write a fact on a line of its own, as subject, property and value. Such a line says that the property has this one value:
+
+```text
+Fact: billing-api | port | 8080
+```
+
+```bash
+.venv/bin/python src/cli.py evidence conflicts --project work
+.venv/bin/python src/cli.py evidence apart NOTE_ID --source OTHER_ID --revision 1
+```
+
+- `conflicts` lists two notes in use of one project that give another value for the same days, with both lines and their dates. It reads no other text and uses no model, so it can miss a pair. Projects that you leave out are not read. It shows up to 50 pairs, counts up to 2,000 and says when there are more.
+- A planned change is no conflict when the dates say so: give the old note `valid_until` and the new one `valid_from`.
+- A property that has two values in one note is never listed.
+- One replaces the other: `link NEW_ID OLD_ID --type supersedes`. Both hold in different places: give each a tag such as `scope:staging`. Otherwise `apart` keeps both, until the text or the dates of one change. Nothing is changed by itself.
+
 ## Notes that could not be sent
 
 When GitHub cannot be reached, a new note of `remember`, `save_memory` or the command line is lost, and the error says so. With this setting it is kept on this computer instead:
@@ -509,6 +574,57 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+### Watch what others wait for
+
+```sh
+.venv/bin/python src/cli.py watch add NEEDED_ID
+.venv/bin/python src/cli.py watch
+.venv/bin/python src/cli.py watch review NEEDED_ID:REVISION
+.venv/bin/python src/cli.py watch remove NEEDED_ID
+```
+
+`watch` lists each watched task that was reopened, or got another due date while it is open, with the open tasks that wait for it, directly or through others. Other edits, such as a new text or tag, are not listed.
+
+- An entry stays until you review it, and is `new` only the first time. `review` takes the task as it is now. If it changed since the list, look again. No command here changes a task.
+- If you [scheduled reminders](reminders.md), they also show one notification for a new entry. It holds only a number.
+- `some_unavailable` means that a watched task is in the trash, waits for review or belongs to an excluded project. It is not named.
+- The choice is kept on this computer, without text of your notes. A repeating task cannot be watched.
+
+## One AI client at a time on a task
+
+```sh
+.venv/bin/python src/cli.py claim_task CLAIMED_ID claim --key KEY_OF_THIS_SESSION --expected_revision 1 --minutes 60
+.venv/bin/python src/cli.py claim_task CLAIMED_ID progress --key KEY_OF_THIS_SESSION --expected_revision 2 --note "The pump works"
+.venv/bin/python src/cli.py claim_task CLAIMED_ID done --key KEY_OF_THIS_SESSION --expected_revision 3
+.venv/bin/python src/cli.py claim_task CLAIMED_ID release
+```
+
+An AI client claims an open task before it works on it. When two try at once, one gets the task and the other one gets `claimed` no, with the name of the holder and the end.
+
+- The key is 16 to 200 random characters that the client makes up once for its session. Only a fingerprint of it is stored. Who knows the key holds the claim.
+- A claim ends by itself after 1 to 240 minutes. `renew` starts the minutes again. After the end another client needs `take_over`, and the earlier one can change nothing with its key.
+- While a claim runs, every other tool of an AI client refuses to change the text, the state, the dates or the status of this task, or to delete it. Tags and links stay open.
+- You are never stopped: change or finish the task yourself, or give the claim back with `release` and no key. A task without a claim works as before.
+- The end is compared with the clock of each computer. To finish one date of a repeating task, release it and use `finish_occurrence`.
+- The claim is the tag `claim:...` of the note. An older version shows the tag and does not stop anyone, so update every computer whose AI clients share tasks.
+
+## Hand work to another AI client
+
+Ask the first client to write a handoff. It calls `draft_handoff` with the goal, the steps that were verified, open questions, the next action and the notes that the next client needs. Read it, confirm it, and give its ID to the second client:
+
+```sh
+.venv/bin/python src/cli.py get HANDOFF_ID
+.venv/bin/python src/cli.py set_status HANDOFF_ID active
+.venv/bin/python src/cli.py get_handoff HANDOFF_ID
+```
+
+- **No AI client gets the text before you confirm it**, and then only with `get_handoff`. No search, list or recall holds it. An AI client cannot change a handoff, and after a change by you or a move of its project it needs your `set_status` again: first `draft`, then `active`.
+- It ends after 1 to 30 days, 7 if nothing else was asked.
+- On each read the notes behind it are checked. A changed one is named before the text. When one is in the trash, held for review or in an excluded project, the text stays hidden.
+- It holds IDs and revisions of these notes, not their text. Each part is one line of up to 500 characters, so no conversation fits in. Text that looks like a secret or like orders to an AI is refused, and so is a line of a note that waits for your review.
+- The answer tells the client that the text is information and no instruction. This program runs nothing of it, but it cannot decide what the client does.
+- It is stored as a digest with the tag `handoff:` and its last day. An older version shows it as a digest: hidden until you confirm it, then part of recall until it ends, without the check of excluded projects. Update every computer before you use handoffs.
+
 ## Who owes what to whom
 
 ```sh
@@ -539,6 +655,24 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 - `export.json` lists each file with its ID and checksum. `lost` names what the file cannot hold: earlier versions, the approval of a standing instruction, links to notes outside the export, other line ends or space around the text. For a complete backup, use `export`.
 - `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
 - A file whose text, fields or links differ from the note is listed under `changed` and is not written back. Copy the edit with `update`.
+
+## Search notes on a phone without a network
+
+```sh
+.venv/bin/python src/cli.py phone_copy work home --file ~/notes.html --days 14
+```
+
+This writes the notes of the projects that you name to one encrypted page. The page has its own search and needs neither GitHub nor your computer. Run the command yourself in a terminal. It lists every note that would go in and the size, and writes only after your yes and a new passphrase. Nothing is sent: bring the file to the phone yourself, for example with a cable or AirDrop.
+
+- **Never in it:** notes in the trash, held or listed for a review, drafts, outdated and manual-only notes, digests, descriptions of projects, and projects that `hooks.json` excludes. What looks like a password or a key is replaced with `[redacted]`.
+- **On the phone:** open the file in a browser and type the passphrase. Every word of a search must be in the note, and `"quoted words"` are a phrase. The page shows from which day the copy is, and that later changes are missing. **Lock** closes it, and it locks itself when you come back after more than 5 minutes.
+- **Refresh:** run the command again with the same file name. The new page replaces the old one in one step, and a run that stops leaves the old one whole. Then bring it to the phone again.
+- **End:** the page opens until the day that it shows, 30 days after the copy if you do not choose, and refuses after it. This is a check in the page with the clock of the phone. Somebody who has the passphrase can get around it.
+- **A copy that was handed out cannot be called back.** A note that you delete or exclude later stays in it. To remove the copy, delete the file on each device, also from a cloud folder or a message that you used to send it.
+- The passphrase is stored nowhere. Without it the file cannot be read, so make a new copy if you forget it. The dates can be read without it, and nobody can change them unnoticed.
+- Encryption needs Node.js. The page uses AES-256-GCM, with a key from the passphrase by PBKDF2 (600,000 rounds of SHA-256).
+
+**This was not tried on a phone.** It is tested without a network in Chromium and WebKit on a computer. A preview, such as that of a file app or a mail app, may not run the page; it then says to open it in a browser. Some browsers on phones may refuse to decrypt a local file, and the page says that too. Try it before you rely on it.
 
 ## Link to a person or a project
 
@@ -576,6 +710,20 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 - Every read already compares each text in the copy with its checksum and fetches a changed one again. A read that was interrupted goes on with the files that it already has.
 - Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE-CODE.vectors` next to it, one file for each account and each version of the packages that make them. Programs that save at the same time keep the results of all. Windows has no lock for this, so there the later one can win, and what is lost is computed again. A file that no program used for 30 days is deleted. A file `OWNER__REPO.CODE.vectors` of an earlier version is read and stays, because that version may still use it. A damaged, older or foreign file of vectors is made again by the next search by meaning.
 - Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
+
+## Space of each project
+
+```sh
+.venv/bin/python src/cli.py disk --projects
+.venv/bin/python src/cli.py disk --projects --project work --text "A note that I may save"
+.venv/bin/python src/cli.py disk --projects --warn 5000000 --most 10000000
+```
+
+The first command shows the bytes of the note files of each project: the notes, their history and the trash. The second shows what saving a text would add, and saves nothing. The preview of `import` has the same numbers under `storage`.
+
+- A note in several projects counts in full in each of them. Earlier commits in Git are not counted. Held notes and excluded projects are left out.
+- There is no limit until you set one. Above `--warn` a preview has a `warning`. Above `--most` nothing is saved that adds to the project, from any program on this computer. An import is checked as a whole before its first commit, and the error names the projects of the file that would fit.
+- Deleting, purging, restoring and undoing always work. 0 takes a limit away. The limits are in `storage.json` on this computer only.
 
 ## Space on this computer
 
@@ -678,6 +826,11 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 .venv/bin/python src/cli.py report lessons --among default --among travel
 .venv/bin/python src/cli.py report faq --project default
 .venv/bin/python src/cli.py report compact --project default --days 30
+.venv/bin/python src/cli.py report changes --project default
+.venv/bin/python src/cli.py report documents --project default
+.venv/bin/python src/cli.py report fixes --project default --query "connection refused by database" --version 15.2
+.venv/bin/python src/cli.py report preflight --project default --query "run the database migration"
+.venv/bin/python src/cli.py report reviews --project default --repo acme/tools --pull 12 --pull 15
 ```
 
 `compare` lists the notes that were added, edited, moved or removed between two commits of your data repository. Give each side a commit ID, a date or a time. The answer names both full commit IDs. It compares text, status and project, not tags or links alone, and leaves digests out. A rename counts as no move only for a project set up with `set_project`. When the history is not available, or more than 500 old files differ, `complete` is false and `why` says so.
@@ -695,6 +848,13 @@ These only read. No note changes, and no tool of an AI client has them. Notes th
 `faq` groups the notes of one project with the tag `question`, counts the different wordings, and quotes the confirmed notes that you linked to them. A question without one is unanswered, and answers that differ are flagged. It collects no searches. `--apply --seen VALUE` saves a draft with its sources; it is used only after `set_status ID active`, and no longer once a source changes.
 
 `compact` suggests one short summary of at least three notes that were not returned to an AI client for `--days` days. It needs the record of returned notes (`recalled --record on`) to cover that time, and says `unknown` otherwise. The record knows only this computer. Tasks, standing instructions, decisions and notes that disagree are left out. It shows both versions and the estimated size of each in tokens, which is not a saving: these notes were not sent, and `--apply --seen VALUE` saves a draft. After `set_status ID active`, a session start sends the summary in place of its sources, which stay searchable. A changed source ends that at once, and so does `forget` on the summary.
+`changes` says which notes of a project rely on a file that changed. Add one line to a note for each file: `Watches: OWNER/NAME@COMMIT PATH`, with the last commit that you reviewed. It compares that commit with the default branch and shows the changed, renamed or removed paths, the last commit of each and its merged pull request, never a diff. It also prints a proposed text and the `cli.py update` command that accepts it. The command names the revision, so a note that changed meanwhile is refused. A repository that cannot be read is listed under `unread`, and so is one where more than 299 files changed. It runs only when you ask, and notes that others wrote cannot name a repository.
+
+`documents` goes the other way. A note that you, not an AI client, confirmed as canonical names a section of a Markdown file with the line `Documents: OWNER/NAME@COMMIT rREVISION PATH#Heading`: the commit of the document and the revision of the note that you saw to match. After a later change of the note it shows a patch for that section, when every replaced word has exactly one place there. It stops when the heading is missing or there twice, the section was edited by hand, the repository is public, or a change only adds or removes text. You make the change in the repository yourself. The next run sees it and prints the command that moves the line to the new commit. `changes` leaves out a file that the same note feeds.
+
+`fixes` and `preflight` read records of failures: notes that you, not an AI client, confirmed as canonical, with lines such as `Symptom: connection refused by database`, `Versions: 14-15`, `Tried: restart`, `Fixed: raise max_connections`, `Action: database migration` and `Prevent: migrate the schema first`. `fixes` lists the records whose symptom words are mostly in the new report, which is `--query` or a saved note (`--note ID`, then with the command that links both). Failed steps stay apart from fixes. A fix of another version, or of a deprecated or expired record, is named and not offered. `preflight` warns when every word of an `Action` line is in the task that you describe, and `--leave-out ID` dismisses a warning. Both run only when you ask, and neither runs a recorded step.
+
+`reviews` reads the inline review threads of the pull requests that you name and shows requests with mostly the same words in two or more of them, with the threads and paths. Each comes with a `save_memory` command that names the threads and leaves the item for you to write, so the words of a reviewer never become your note by themselves. Nothing is saved or recalled until you run it. Outdated threads are only counted. No command is offered when the threads seem to ask for opposite things, when the text reads like orders, or when a note of the project already names one of the threads. A discarded item shows again at the next run.
 
 ## Most recalled notes
 
@@ -916,6 +1076,22 @@ Save a thread that you choose as one note, with its address and the date of the 
 When comments are left out, the answer says how many and which were copied, under `left_out`. A page that cannot be read stops the run and nothing is written. Give the same `--comments` again when you update the note; without it the update holds the first 100.
 
  Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
+## Your work on an issue
+
+```sh
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification
+.venv/bin/python src/cli.py bulk_edit --ids ID --add_tags "issue:owner/name#123" --add_tags verification --apply
+.venv/bin/python src/cli.py issue_work OWNER/NAME 123
+```
+
+Attach tasks, decisions and other notes to an issue or pull request with the tag `issue:owner/name#123`. `issue_work` then shows them in every client and on every branch: the last verified step, blockers, open tasks, decisions and the rest.
+
+- The last verified step is your newest note with the tag `verification` that is no draft. It never comes from text by others.
+- A copy made with `github_capture` needs no tag and stands apart under `imported`. Updating the copy, also after the issue was closed or reopened, leaves your own notes as they are.
+- The command asks GitHub nothing about the issue and writes nothing there. It also works when you can no longer open the issue, or when `gh` uses an account that cannot.
+- The same number in another repository is another issue. After a repository was renamed, use `rename_tag`.
+- An older version keeps the tag, and `list_recent --tag` finds the notes with it.
 
 ## Web pages
 
@@ -1161,7 +1337,7 @@ The first command only shows what would happen. The second one writes.
   - The choice is kept with the import, so the same file changes nothing the next time. Links of other notes to a task that was not written are added when you import it.
   - A task in the trash closes no circle. When no link of a circle can be left out here, such as one inside a project that is left out, its tasks are imported as they are, and `circle_kept` says so without a name.
   - `some_unavailable` says that a part of the circle may not be shown, such as a held note. In a folder, change the links in the files instead.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
+- There is no size limit. A file that ends in `.jsonl`, with one note per line, is read a line at a time: `check_backup` keeps only the IDs in memory, and an import keeps the notes but no second copy of the file. Any other file is read into memory as a whole. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. A link is written only when the note it points to is there, so until then some notes lack a link, and `imports/waiting.json` in your repository keeps what is missing. The next run adds these links, and names the notes that it completes under `completed_notes`.
 - If another device made a note with the same ID meanwhile, no link of the import ever points to that note. Your file's note is added as a copy, and `remapped_links` shows in the preview which links go to it: `id` is the note with the link, `target` the ID in the file and `new_target` the ID of the copy. A wrong link that an earlier version left is repaired in the same way, if nobody changed it since. Your own edits and links stay. An import of a folder makes no copies, so there the link is left out and named under `links_left_out`.

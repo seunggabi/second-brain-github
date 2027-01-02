@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import facts
 import feed
 import walkthrough
 import webpage
@@ -24,6 +25,8 @@ import care
 import chats
 import compare
 import completions
+import derived
+import device
 import feedback
 import github_capture
 import imap_mail
@@ -34,8 +37,10 @@ import notion
 import notion_pages
 import organize
 import obsidian
+import evidence
 import outbox
 import phone
+import phone_copy
 import portability
 import preferences
 import privacy
@@ -47,11 +52,13 @@ import returned
 import share
 import simulate
 import sources
+import storage
 import store
 import tasks
 import team
 import trash
 import vault
+import watch
 
 
 class ConfirmationRequired(ValueError):
@@ -214,6 +221,15 @@ def build_parser(tools):
     sub = command("outbox", "List new notes that could not be sent and are kept on this computer. Send or discard one yourself in a terminal.")
     sub.add_argument("action", nargs="?", choices=("list", "send", "discard"), default="list")
     sub.add_argument("id", nargs="?", help="the pending ID from the list")
+    sub = command("evidence", "Mark a note as checked against one revision of its source, or find what draws on a wrong one. Asks in a terminal before it writes.")
+    sub.add_argument("action", choices=(*evidence.STATES, "wrong", "trace", *derived.DECISIONS, "conflicts", "apart"),
+                     help="wrong: mark a revision of this note as wrong; trace: list what draws on it; confirm, correct, dismiss: decide on one of these; conflicts: list facts that cannot both hold; apart: keep both of a pair")
+    sub.add_argument("id", nargs="?", default="")
+    sub.add_argument("--source", default="", metavar="ID", help="the memory that the note is checked against or draws on")
+    sub.add_argument("--revision", type=int, default=0, help="the revision of the source that you looked at, or the wrong one")
+    sub.add_argument("--on", default="", help="the day of the review, by default today")
+    sub.add_argument("--text", default="", help="the corrected text, for correct")
+    sub.add_argument("--project", default="", help="only the facts of this project, for conflicts")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -225,11 +241,18 @@ def build_parser(tools):
     sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
     sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
     sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
+    sub = command("watch", "Watch tasks that others wait for, and list which work a change to one of them affects. Changes no task.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "add", "review", "remove"))
+    sub.add_argument("item", nargs="?", default="", metavar="ID", help="the task, and for review ID:REVISION as the list shows it")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
     sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
     sub.add_argument("folder")
+    sub = command("phone_copy", "Write the notes of chosen projects to one encrypted page that a phone can search offline, after a preview. Only in a terminal.")
+    sub.add_argument("projects", nargs="+", metavar="PROJECT")
+    sub.add_argument("--file", required=True, help="the page to write, such as notes.html. An earlier copy is replaced")
+    sub.add_argument("--days", type=int, default=30, help="how long the page opens, 1 to 365 days")
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
@@ -243,10 +266,18 @@ def build_parser(tools):
     sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    which = sub.add_mutually_exclusive_group()
+    which.add_argument("--device", action="store_true", help="only show which revision this computer last read, and whether GitHub has a newer one")
+    which.add_argument("--clear", action="store_true", help="remove the local copy and that record")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("disk", "Show the space this program uses on this computer.")
     sub.add_argument("--clear", action="store_true", help="show what can be cleared")
     sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
+    sub.add_argument("--projects", action="store_true", help="show the bytes of each project in the data repository instead")
+    sub.add_argument("--text", default="", help="with --projects: what saving this text would add. Saves nothing")
+    sub.add_argument("--project", default="default", help="the project for --text")
+    sub.add_argument("--warn", type=int, metavar="BYTES", help="with --projects: from now on, previews warn above this. 0 is never")
+    sub.add_argument("--most", type=int, metavar="BYTES", help="with --projects: from now on, refuse what brings a project above this. 0 is no limit")
     sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
@@ -349,8 +380,11 @@ def build_parser(tools):
                             "quality: what to review, and how that changed. topics: months by project and tag.\n"
                             "closeout: what is open before a project is archived. guide: an onboarding guide of one project in Markdown.\n"
                             "lessons: notes that several named projects each have. faq: a FAQ from notes tagged question.\n"
-                            "compact: one short summary of notes that were not returned for a while.")
-    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "guide", "lessons", "faq", "compact"])
+                            "compact: one short summary of notes that were not returned for a while.\n"
+                            "changes: notes whose watched files changed. documents: sections that a confirmed note feeds.\n"
+                            "fixes: recorded failures like a new report. preflight: recorded failures of the action that a task names.\n"
+                            "reviews: review requests that came back in several pull requests.")
+    sub.add_argument("kind", choices=["compare", "quality", "topics", "closeout", "guide", "lessons", "faq", "compact", "changes", "documents", "fixes", "preflight", "reviews"])
     sub.add_argument("--project", default="")
     sub.add_argument("--from", dest="first", default="", help="compare: a commit ID, a date or a time")
     sub.add_argument("--to", dest="second", default="", help="compare: the later one")
@@ -362,6 +396,12 @@ def build_parser(tools):
     sub.add_argument("--among", action="append", default=[], help="lessons: a project to compare, at least two")
     sub.add_argument("--dismiss", default="", help="lessons: the key of a suggestion to leave out from now on")
     sub.add_argument("--days", type=int, default=30, help="compact: how long a note was not returned, 30 unless you choose")
+    sub.add_argument("--query", default="", help="fixes: the new report. preflight: the task that you plan")
+    sub.add_argument("--note", default="", help="fixes: a saved note as the new report")
+    sub.add_argument("--version", default="", help="fixes, preflight: the version that you use, such as 3.2")
+    sub.add_argument("--leave-out", action="append", default=[], metavar="ID", help="preflight: a warning that you dismissed for this task")
+    sub.add_argument("--repo", default="", help="reviews: OWNER/NAME")
+    sub.add_argument("--pull", type=int, action="append", default=[], help="reviews: a pull request; repeat it")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -559,6 +599,8 @@ def run(name, arguments, confirmed, seen=None):
         return team.command(**arguments, agree=agreed)
     if name in ("share", "unshare"):
         return dict(share=share.share, unshare=share.unshare)[name](**arguments)
+    if name == "phone_copy":
+        return phone_copy.phone_copy(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -571,6 +613,10 @@ def run(name, arguments, confirmed, seen=None):
         return phone.command(**arguments)
     if name == "outbox":
         return outbox_command(**arguments)
+    if name == "evidence":
+        return evidence_command(**arguments)
+    if name == "watch":
+        return watch.watch(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -609,7 +655,10 @@ def run(name, arguments, confirmed, seen=None):
     if name == "export":
         return portability.export_notes(**arguments)
     if name == "check_cache":
-        return care.check_cache(**arguments)
+        shown, cleared = arguments.pop("device"), arguments.pop("clear")
+        if (shown or cleared) and arguments["repair"]:
+            raise ValueError("Use --repair alone.")
+        return device.state() if shown else device.clear() if cleared else care.check_cache(**arguments)
     if name == "drill":
         snapshot = arguments.pop("restic")
         if snapshot:
@@ -626,7 +675,8 @@ def run(name, arguments, confirmed, seen=None):
     if name == "sources":
         return sources.show(**arguments)
     if name == "disk":
-        return care.disk_use(**arguments)
+        by_project = {k: arguments.pop(k) for k in ("text", "project", "warn", "most")}
+        return storage.show(**by_project) if arguments.pop("projects") else care.disk_use(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":
@@ -635,7 +685,7 @@ def run(name, arguments, confirmed, seen=None):
         return calendar_import.import_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
-    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
+    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, storage.import_notes)
     result = run_import(**arguments, progress=report_progress if watching else None)
     if result.get("circular_links"):
         result["how_to_import_the_circle"] = "Run the same command with --leave-out ID:TARGET, with the id and the target of one link above that says can_leave_out."
@@ -673,6 +723,30 @@ def read_mailbox(host, user, folder_name, port, **choice):
             return mail.save_mail([folder], **choice, apply=True) if agreed(preview, "Save these notes?") else dict(status="Nothing was saved.")
         finally:
             care.finish()
+
+
+def evidence_command(action, id, source, revision, on, text, project):
+    if action == "conflicts":
+        return facts.conflicts(project)
+    if not id:
+        raise ValueError("Give the ID of the note.")
+    if action == "trace":
+        return derived.trace(id, revision)
+    if not revision or bool(source) == (action == "wrong"):
+        raise ValueError("Give --revision, and --source with every action but wrong.")
+    at_terminal("It asks before it writes.")
+    note, about = brain.get(id), brain.get(source or id, revision)
+    question = dict(wrong=f"Mark revision {revision} of this note as wrong?", confirm="Confirm that this note holds the error too?", correct="Replace the text of this note?",
+                    dismiss="Dismiss this note, because the error does not reach it?", apart="Keep both, and list this pair again only when one of them changes?").get(action, f"Mark this note as {action} against revision {revision} of that source?")
+    if not agreed(dict(note=note, source=about, **(dict(new_text=text) if text else {})), question):
+        return dict(status="Nothing was changed.")
+    if action == "wrong":
+        return derived.wrong(id, revision, note["revision"])
+    if action == "apart":
+        return facts.apart(id, source, revision, note["revision"])
+    if action in derived.DECISIONS:
+        return derived.settle(id, action, source, revision, note["revision"], text)
+    return evidence.mark(id, action, source, revision, note["revision"], on)
 
 
 def outbox_command(action, id):

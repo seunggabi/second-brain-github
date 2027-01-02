@@ -22,6 +22,11 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py report lessons` suggests notes that several projects you name each recorded. It writes no note. (#456)
 - `cli.py report faq` drafts a FAQ from notes tagged `question` and the notes linked to them. It waits for your approval. (#480)
 - `cli.py report compact` suggests a short summary of notes that were not returned for a while. Approved, it stands for them at session start until a source changes. (#482)
+- `cli.py phone_copy` writes the notes of chosen projects to one encrypted page that a phone can search without a network, after a preview. The page shows its date and stops opening after its end date. Nothing is sent, and a copy that was handed out cannot be called back. (#434)
+- `cli.py report changes` lists notes whose watched files changed in a GitHub repository, and proposes a new text that you accept yourself. (#445)
+- `cli.py report documents` shows a patch for the Markdown section that a confirmed note feeds, after the note changed. (#457)
+- `cli.py report fixes` finds recorded failures like a new one, and `cli.py report preflight` warns before a task that failed before. (#454, #458)
+- `cli.py report reviews` shows review requests that came back in several pull requests, as checklist items that you save yourself. (#463)
 
 - `scripts/build_firefox.py` makes a Firefox package of the browser extension from the same files. It is unsigned and was not run in Firefox.
 - `cli.py github_capture --comments` chooses comments of a long issue or pull request by number, such as `101-180` or `last:20`, and the answer says when some were left out.
@@ -186,12 +191,23 @@ Nothing has been released yet. This is what the first version holds so far.
 - A new setting, `recall_budgets`, limits the tokens that automatic recall sends to each client. The tokens are an estimate. Without a budget nothing changes.
 - Background work stops before it uses up the requests of GitHub that you need to save a note: imports and syncs that write, scheduled jobs except reminders, and what the dashboard or the server does at its start. It says when it goes on, and a second run writes nothing twice. A tenth of each hourly allowance is kept; `BRAIN_GH_RESERVE` changes that. (#451)
 - A new setting, `keep_unsent`, keeps a new note of the command line or an AI client on this computer when it surely could not be sent to GitHub. It is off until you turn it on. `cli.py outbox` and the dashboard list these notes, and only you can send or discard one.
+- `cli.py evidence` marks a note as checked, disputed or unverified against one revision of its source. `recall` shows the state and says when the note or the source changed since. (#439)
+- `cli.py evidence trace` lists every note that draws on a revision that you marked as wrong, also over several steps. You confirm, correct or dismiss each one. (#448)
+- `cli.py evidence conflicts` lists two notes of a project whose `Fact: subject | property | value` lines differ for the same days. (#438)
+- `cli.py check_cache --device` shows which revision this computer last read, whether GitHub has a newer one and how many notes wait to be sent. (#475)
 - `settings --compare`, `compare_models --query` and `proposals impact` show on your own notes what a setting, another search model or a proposal would change in search results, without writing anything.
 - Pull requests that change the ranking get a report of Korean, English and cross-language search results, and fail when one of them loses.
 - `recalled --record on` records on this computer which revision of a note went to which AI client, without any text or query, and `--show history` lists it. Off by default. (#477)
 - `recalled --show usage` adds up from that record the estimated tokens of the returned notes by client, note and day, with an estimated cost from your own `--price`. (#452)
 - `recalled --cite ID:REVISION --quote TEXT` compares a quotation of an AI client with the exact revision that it got and with the note as it is now. A correction is a draft that you confirm. (#476)
 - `recalled --rate useful --session SESSION` rates one answer, and `--show outcomes` compares AI clients and projects by your ratings alone. It says when there are too few. (#469)
+- Setup names the steps that are finished, the one where it stopped and what to do next. A second run keeps the chosen account and repository. At the end it offers to save, recall and delete one made-up note through your client.
+- `cli.py disk --projects` shows the bytes of each project: notes, history and trash. The preview of an import shows what it adds, and you can set a limit for warnings and one that nothing may pass. Without them nothing is limited.
+- `check_backup` reads a `.jsonl` backup a line at a time, so a large one no longer has to fit into memory. An import of one needs less memory too. What they report stays the same.
+- `claim_task` lets one AI client hold a task while it works on it. The claim ends by itself, and another client can then take the task over. An older version keeps the claim as a tag and does not enforce it. (#464)
+- `cli.py watch` lists which open tasks are affected when a task that they wait for is reopened or gets another due date. Scheduled reminders tell you once. (#465)
+- `issue_work` shows your own notes on a GitHub issue: the last verified step, blockers, open tasks and decisions, apart from the copied text of the issue. Attach a note with the tag `issue:OWNER/NAME#NUMBER`. (#462)
+- `draft_handoff` and `get_handoff` pass work from one AI client to another. You read and confirm the text first, it ends by itself, and it stays hidden when a note behind it may not be shown any more. An older version treats it as a digest. (#437)
 
 ### Changed
 

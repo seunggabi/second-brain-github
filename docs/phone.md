@@ -4,6 +4,8 @@ Apple's Shortcuts app opens GitHub's page for a new note with the text filled in
 
 **This was not tried on an iPhone.** The address and the import are tested on a computer with a stand-in for GitHub. The steps in Shortcuts are written from Apple's guide and may differ in detail.
 
+To search notes on the phone without a network, see [the phone copy](cli.md#search-notes-on-a-phone-without-a-network).
+
 ## Before
 
 ```sh
