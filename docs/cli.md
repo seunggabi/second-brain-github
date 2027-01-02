@@ -583,7 +583,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail` or `calendar_import` left a note out because you deleted it for good. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `mailbox`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail`, `mailbox` or `calendar_import` left a note out because you deleted it for good. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -703,6 +703,26 @@ The first command only shows what the file holds: the senders, the labels and th
 - `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
 A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository. An import into another `--project` does not know about it and saves the thread.
+
+### From an IMAP mailbox
+
+`mailbox` reads chosen days of a mailbox from its server instead of from a file. The rest is the same as above: the same filters, masks, threads and notes.
+
+```sh
+.venv/bin/python src/cli.py mailbox imap.example.org me@example.org --since 2026-01-01 --until 2026-01-31 --from alice
+```
+
+It asks for the password, shows the notes and saves them only when you answer `y`. It works only in a terminal. The MCP server, the dashboard and the jobs cannot start it.
+
+- **Use an app password**, with the least access that your provider offers, and delete it there when you are done. The password is not shown, not saved and not taken from an option or a variable. The server and your user name are not saved either. Sign-in with OAuth is not supported, so a provider that allows nothing else does not work.
+- **The mailbox stays as it is.** It is opened for reading only, and the messages stay unread. The connection is encrypted, and a certificate that does not fit the server stops it before the password is sent.
+- `--mailbox` is the folder, `INBOX` if not given. Gmail shows each label as a folder. Use the name that the server uses, with its parents, such as `Travel/Busan`. Spam and Trash are read only if you name them here.
+- `--limit` is the highest number of messages to read, the newest first, 200 if not given and at most that. `--from` and `--subject` choose among these. `over_the_limit` counts the rest, so choose fewer days if it is not 0.
+- A message over 10 MB is left out and counted under `too_large`. Attachments count for that, although they are not saved.
+- The messages are in a private temporary folder while the command runs.
+- Run it again to add new messages. They are known by their Message-ID, also after an import from a file and when the server numbers its messages again.
+
+This was tested with a mail server made for the tests, not yet with a real provider.
 
 ## GitHub issues and pull requests
 

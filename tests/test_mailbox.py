@@ -1,4 +1,8 @@
 """Mail of an IMAP server. The server runs in this process, and every message is made up."""
+import asyncio
+import contextlib
+import io
+import json
 import re
 import socketserver
 import ssl
@@ -8,6 +12,10 @@ import threading
 from pathlib import Path
 from unittest.mock import patch
 
+import brain
+import cli
+import dashboard
+import jobs
 import mail
 import mailbox
 from tests.test_mail import MailCase, message
@@ -199,3 +207,76 @@ class ImportTest(MailboxCase):
         self.assertEqual(sorted(n["status"] for n in found["notes"]), ["unchanged", "updated"])
         self.assertEqual(len(self.texts()), 2)
         self.assertEqual(sum("First words" in t and "An answer" in t for t in self.texts()), 1)
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class CommandTest(MailboxCase):
+    def run_it(self, server, *options, answers=("y",), password=PASSWORD, stdin=Terminal, stdout=Terminal):
+        """Return the exit code and all that was shown."""
+        trusted = ssl.create_default_context(cafile=CERTIFICATE)
+        place = tempfile.TemporaryDirectory()
+        self.addCleanup(place.cleanup)
+        with patch("sys.stdin", stdin()), contextlib.redirect_stdout(stdout()) as out, contextlib.redirect_stderr(io.StringIO()) as problems, \
+                patch("getpass.getpass", return_value=password) as self.asked, patch("builtins.input", side_effect=answers) as self.question, \
+                patch("mailbox.ssl.create_default_context", return_value=trusted), patch("tempfile.tempdir", place.name):
+            code = cli.main(["mailbox", "localhost", "me@example.org", "--port", str(server.server_address[1]), "--since", "2026-03-01", *options])
+        self.assertEqual(list(Path(place.name).rglob("*.eml")), [])
+        shown = out.getvalue() + problems.getvalue()
+        self.assertNotRegex(shown, r"plant|pass.word")
+        return code, shown
+
+    def test_it_saves_after_a_yes(self):
+        server = self.server({1: message("<1@x>", "Mail bob@example.com"), 2: message("<2@x>", "Soup", "Lunch")})
+        code, shown = self.run_it(server, "--subject", "trip")
+        self.assertEqual(code, 0, shown)
+        self.assertLess(shown.index("preview, nothing was written"), shown.index("status: done"))
+        self.assertNotIn("--apply", shown)
+        self.assertIn("found: 2", shown)
+        text, = self.texts()
+        self.assertIn("Mail [email address]", text)
+        # The mail is read once.
+        self.assertEqual(sum(n.startswith("LOGIN") for n in server.lines), 1)
+        everything = json.dumps(self.github.files)
+        for word in ("localhost", "me@example.org", "plant"):
+            self.assertNotIn(word, everything)
+        # There is nothing new, so it does not ask.
+        code, shown = self.run_it(server, "--subject", "trip", answers=())
+        self.assertEqual((code, "1 unchanged" in shown), (0, True), shown)
+
+    def test_anything_but_yes_saves_nothing(self):
+        for answer in ("", "n", "what", EOFError):
+            with self.subTest(answer):
+                code, shown = self.run_it(self.server({1: message("<1@x>")}), answers=[answer])
+                self.assertEqual((code, "Nothing was saved." in shown, self.texts()), (0, True, []), shown)
+        self.assertEqual(self.run_it(self.server({1: message("<1@x>")}), answers=[KeyboardInterrupt])[0], 130)
+        self.assertEqual(self.texts(), [])
+
+    def test_it_needs_a_terminal(self):
+        for where in (dict(stdin=io.StringIO), dict(stdout=io.StringIO)):
+            server = self.server({1: message("<1@x>")})
+            code, shown = self.run_it(server, **where)
+            self.assertEqual((code, "in a terminal" in shown, server.lines, self.asked.called), (1, True, [], False))
+
+    def test_errors_are_short(self):
+        code, shown = self.run_it(self.server({}), password="plant-other")
+        self.assertEqual((code, shown), (1, "error: The mail server refused the sign-in. Check the user and the app password.\n"))
+        code, shown = self.run_it(self.server({}))
+        self.assertEqual((code, "There is no message to show." in shown), (0, True), shown)
+        self.run_it(self.server({}), "--until", "yesterday")
+        self.assertFalse(self.asked.called)
+
+    def test_only_a_person_can_start_it(self):
+        source = Path(cli.__file__).parent
+        self.assertEqual([p.name for p in source.glob("*.py") if re.search(r"^\s*(?:import|from) .*\bmailbox\b", p.read_text("utf-8"), re.MULTILINE)], ["cli.py"])
+        names = {t.name for t in asyncio.run(brain.server.list_tools())} | set(dashboard.ACTIONS)
+        self.assertFalse([n for n in names if "mailbox" in n])
+        self.assertNotIn("mailbox", Path(jobs.__file__).read_text("utf-8"))
+        # A password in a command line can be read by every program of the computer.
+        with contextlib.redirect_stderr(io.StringIO()):
+            for option in ("--password=x", "--apply"):
+                with self.subTest(option), self.assertRaises(SystemExit):
+                    cli.main(["mailbox", "localhost", "me", "--since", "2026-03-01", option])
