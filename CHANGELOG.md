@@ -149,7 +149,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - The dashboard also speaks Spanish: choose it in **Settings**.
 - `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 - A guide to [erase text from the Git history](docs/erase-history.md) by hand, with what stays anyway and what the program does afterwards. The answer of `purge` and the privacy scan now link it in place of GitHub's guide. (#310)
-- When a note is refused only because a long name in it looks like a random token, the dashboard shows that part and lets you save the text as it is, once. Nothing else that looks like a secret can pass, and AI clients, commands and imports cannot use it.
+- When a note is refused only because a long name in it looks like a random token, the dashboard shows that part and lets you save the text as it is, once. Card numbers, labelled passwords and tokens of the formats that the filter knows are not offered. The MCP tools, commands, the local API and imports have no such way. It takes a request with the session token of the dashboard, which another program on your computer could use if it can read it.
+- `drill` passes a backup with notes that only the secret filter would keep out of an import, and names them in `import_would_refuse`. The report of an import also shows the project and the day of a refused note.
 
 ### Changed
 
