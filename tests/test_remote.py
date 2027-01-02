@@ -249,9 +249,9 @@ class AttackTest(RemoteTest):
         self.clock += 185
         text = self.web.get(wait.headers["location"].removeprefix(f"https://{HOST}")).text
         for words in ("<b>claude.ai</b>", "A code or a link that somebody sent you is an attack", "Say no if it is not the address of the program",
-                      "someone else may have opened the page", "3 minutes ago"):
+                      "someone else may have opened the page, and then they get the access", "the browser that opened this page is told to", "3 minutes ago"):
             self.assertIn(words, text)
-        for untrue in ("Whoever opened this page gets the access", "prove nothing", "where the browser runs"):
+        for untrue in ("Whoever opened this page gets the access", "prove nothing", "the browser takes the access", "where the browser runs"):
             self.assertNotIn(untrue, text)
 
     def test_the_address_is_whole_and_a_lookalike_shows(self):

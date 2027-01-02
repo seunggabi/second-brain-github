@@ -31,7 +31,7 @@ BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py --public-url https:
 ## Connect a program
 
 1. Give the program the address `https://memory.example.org/mcp`. It opens a page in your browser.
-2. The page shows what the program wants, how long ago it asked, a code, and the address that the browser takes the access to after a yes. It also shows a name, which the other side chose.
+2. The page shows what the program wants, how long ago it asked, a code, and the address that the browser is told to take the access to after a yes. It also shows a name, which the other side chose.
 3. Check that the address belongs to the program that you are connecting. `127.0.0.1` and `localhost` are a program on the computer where the browser runs. A letter that only looks like another one shows as `xn--`.
 4. On the computer that runs the server, type the code. Answer `y` only if you started this yourself just now and the address is right:
 
@@ -44,7 +44,7 @@ No password goes over the network. A code ends after 10 minutes, and five wrong 
 **Approve only when you started this yourself, just now, from your own program.** There are two attacks, and both work also when the page says Claude or ChatGPT:
 
 - **Somebody sends you a code.** They opened the page themselves. The address on it can be right, and still they take the access out of their own browser.
-- **Somebody sends you a link.** You open the page yourself, but the address is theirs, and the access goes there. Say no if the address is not the one of your program.
+- **Somebody sends you a link.** You open the page yourself, and the access goes to an address of theirs. The address can also be right, when they started it from their own account at the real service: then that account gets your notes. So say no to a link that somebody sent, whatever the address says.
 
 A program gets `read` first. When it wants to write, it asks again, and you decide again.
 

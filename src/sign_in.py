@@ -386,7 +386,7 @@ def allowed(scopes):
 
 # There are two attacks: somebody opens the page and sends the code, or sends a link that leads the access to an address of theirs.
 WRONG_PLACE = ("Say no if it is not the address of the program that you are connecting. A right address alone is no proof: "
-               "someone else may have opened the page.")
+               "someone else may have opened the page, and then they get the access.")
 ATTACK = ("Approve only when you started this yourself, just now, from your own program. A code or a link that somebody sent you "
           "is an attack, also when it says Claude or ChatGPT.")
 
@@ -427,7 +427,7 @@ def command(action, target="", every=False):
     code, asked = sessions.find(target)
     place, local = target_of(asked)
     print(f"A program that calls itself: {asked['name']}\nThe other side chose this name.\nIt wants to {allowed(asked['scopes'])}.\n"
-          f"Asked {ago(asked, sessions.now())}.\n\nAfter a yes the browser takes the access to this address:\n\n  {place}\n\n{local}{WRONG_PLACE}\n"
+          f"Asked {ago(asked, sessions.now())}.\n\nAfter a yes, the browser that opened the page is told to take the access to this address:\n\n  {place}\n\n{local}{WRONG_PLACE}\n"
           f"{ATTACK}", file=sys.stderr)
     yes = input(f"Did you start this yourself just now, from your own program, and does {place} belong to it? [y/N] ").strip().lower() == "y"
     sessions.decide(code, yes)
@@ -466,7 +466,7 @@ def routes(provider):
         place = "<wbr>".join(html.escape(place[i:i + 20]) for i in range(0, len(place), 20))
         return page("Waiting for the owner", f"<p>A program that calls itself <b>{html.escape(found['name'])}</b> wants to {allowed(found['scopes'])}. "
                     f"The other side chose this name. Asked {ago(found, provider.sessions.now())}.</p>"
-                    f"<p>After a yes the browser takes the access to this address:</p><p><b>{place}</b></p><p>{local}{WRONG_PLACE}</p>"
+                    f"<p>After a yes, the browser that opened this page is told to take the access to this address:</p><p><b>{place}</b></p><p>{local}{WRONG_PLACE}</p>"
                     f"<p><b>{ATTACK}</b></p><p>Then type on the computer that runs the server:</p>"
                     f"<pre>uv run --no-dev python src/cli.py remote approve {found['pairing'][:4]}-{found['pairing'][4:]}</pre>"
                     "<p>This page goes on by itself.</p>", refresh=3)

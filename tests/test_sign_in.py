@@ -179,10 +179,11 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("Evil [2J <b>", shown)
         self.assertIn("client.example", shown)
-        for words in ("A code or a link that somebody sent you is an attack", "Say no if it is not the address", "someone else may have opened",
+        for words in ("A code or a link that somebody sent you is an attack", "Say no if it is not the address", "someone else may have opened the page, and then they get the access", "the browser that opened the page is told to",
                       "Did you start this yourself just now, from your own program, and does client.example belong to it? [y/N]"):
             self.assertIn(words, shown)
         self.assertNotIn("Whoever opened", shown)
+        self.assertNotIn("the browser takes the access", shown)
         self.assertIn("seconds ago", shown)
         access, refresh = self.sessions.open("two", self.sessions.page(page)["secret"])
         rows = json.loads(self.run_command("sessions")[1])["sessions"]
